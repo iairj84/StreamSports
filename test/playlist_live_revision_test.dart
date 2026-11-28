@@ -5,13 +5,39 @@ import 'package:nox_iptv/services/catalog_database.dart';
 import 'package:nox_iptv/services/playlist_manager.dart';
 import 'package:nox_iptv/services/storage_service.dart';
 
+/// A manager whose merged live list comes from the harness, the way the layout
+/// and search fixtures supply theirs.
+class _ReplacedList extends PlaylistManager {
+  _ReplacedList(super.storage, super.db);
+  List<Channel> rows = [];
+  @override
+  List<Channel> get channels => rows;
+  @override
+  List<Channel> get visibleLiveChannels => rows;
+}
+
+Channel _channel(String name) => Channel(
+      id: 'p::c1',
+      rawId: 'c1',
+      playlistId: 'p',
+      name: name,
+      group: 'UK',
+      url: 'https://example.invalid/c1',
+    );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('a plain notify leaves the live revision alone', () async {
+
+  Future<PlaylistManager> newManager() async {
     SharedPreferences.setMockInitialValues({});
     final storage = StorageService();
     await storage.init();
     final manager = PlaylistManager(storage, CatalogDatabase());
+    return manager;
+  }
+
+  test('a plain notify leaves the live revision alone', () async {
+    final manager = await newManager();
     // Settle the first notify, which reports the initial (empty) catalogue.
     manager.notifyListeners();
     final live = manager.liveRevision;
@@ -28,20 +54,11 @@ void main() {
     manager.applyChannelNames();
     expect(manager.liveRevision, live);
   });
+
   test('an in-place rename outside applyChannelNames still bumps it', () async {
-    SharedPreferences.setMockInitialValues({});
-    final storage = StorageService();
-    await storage.init();
-    final manager = PlaylistManager(storage, CatalogDatabase());
+    final manager = await newManager();
     // Built before the baseline so construction itself is not what moves it.
-    final channel = Channel(
-      id: 'p::c1',
-      rawId: 'c1',
-      playlistId: 'p',
-      name: 'Provider name',
-      group: 'UK',
-      url: 'https://example.invalid/c1',
-    );
+    final channel = _channel('Provider name');
     manager.notifyListeners();
     final live = manager.liveRevision;
     manager.notifyListeners();
@@ -51,5 +68,22 @@ void main() {
     manager.notifyListeners();
     expect(manager.liveRevision, greaterThan(live),
         reason: 'A rename anywhere is new match input');
+  });
+
+  test('replacing the visible list bumps the live revision', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = StorageService();
+    await storage.init();
+    final manager = _ReplacedList(storage, CatalogDatabase());
+    manager.rows = [_channel('One')];
+    manager.notifyListeners();
+    final live = manager.liveRevision;
+    manager.notifyListeners();
+    expect(manager.liveRevision, live);
+    // A list replaced outside the manager's sessions must still count.
+    manager.rows = [];
+    manager.notifyListeners();
+    expect(manager.liveRevision, greaterThan(live),
+        reason: 'Consumers read the merged list, not the sessions');
   });
 }

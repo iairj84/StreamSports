@@ -511,7 +511,12 @@ class _SearchScreenState extends State<SearchScreen> {
     // hidden-group/hidden-channel filtering entirely, which would otherwise
     // let a restricted viewer search their way straight to a hidden
     // channel without ever un-hiding its group.
-    final liveKey = (playlist, playlist.liveRevision, q);
+    // The revision only moves for a catalogue change the manager can see.
+    // Key on the visible list too: a replaced (or emptied) list must
+    // recompute results even when nothing else marked the revision.
+    final visible = playlist.visibleLiveChannels;
+    final liveKey = (playlist, playlist.liveRevision, q, visible.length,
+        visible.isEmpty ? null : visible.first.id);
     if (_liveMatchesKey != liveKey) {
       _liveMatchesKey = liveKey;
       _liveMatches = playlist.visibleLiveChannels

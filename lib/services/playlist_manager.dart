@@ -175,6 +175,14 @@ class PlaylistManager extends ChangeNotifier {
         h = Object.hash(h, id);
       }
     }
+    // The merged view is what consumers read, and it can be replaced
+    // without going through a session (overrides, harnesses, a swap of
+    // the active viewer's lists). Length plus the ends is O(n) counting
+    // and no hashing, and catches an emptied or replaced list.
+    final visible = channels;
+    final empty = visible.isEmpty;
+    h = Object.hash(h, empty ? -1 : visible.length,
+        empty ? null : visible.first.id, empty ? null : visible.last.id);
     return h;
   }
 
