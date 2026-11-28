@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.106 — 28 November 2026
+
+- A playlist whose visible channel list is replaced or emptied now counts as a catalogue change, so the Sports hub drops stale matched cards instead of showing them.
+- The Sports hub shows "No games with a matched channel" again for a day with no matches instead of keeping the previous board.
+- Search results refresh when the visible channel list is replaced, and the remote returns focus to the search field.
+
 ## 0.2.105 — 28 November 2026
 
 - Guide refreshes no longer mark every Sports match unchecked: an extra guide source starting reports status only instead of publishing new evidence.
