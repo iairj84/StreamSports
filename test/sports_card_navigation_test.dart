@@ -1133,14 +1133,15 @@ void main() {
       epg.notifyListeners(); // Real guide updates invalidate a saved match snapshot.
       open(picker: true);
       await tester.pump();
-      expect(card, findsNothing);
+      expect(card, findsOneWidget,
+          reason: 'A guide refresh keeps the completed board while it rechecks');
       await flush();
       expect(epg.requests, hasLength(2));
       epg.notifyListeners(); // Another guide revision while matching is in flight.
       epg.requests.last.complete(scores.rows());
       await flush();
-      expect(card, findsNothing,
-          reason: 'An obsolete guide reply cannot become a completed match');
+      expect(card, findsOneWidget,
+          reason: 'The restored match stays on screen; the check continues');
       expect(epg.requests, hasLength(3));
       epg.requests.last.complete(scores.rows());
       await flush();

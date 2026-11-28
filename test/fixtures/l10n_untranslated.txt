@@ -140,6 +140,7 @@ Not reported
 Nothing to apply
 Nothing to change with these rules. Try turning one back on, or rename channels by hand.
 Now on {key}. Press another button, or Remove.
+Off leaves this playlist out of Sports channel matching. It stays available for browsing and adding channels by hand.
 OK / Select
 OK = stats and standings · ▶❚❚ = watch
 On-demand seeking
@@ -207,6 +208,7 @@ Scan a code with your phone to keep a backup there, or to send one to this devic
 Search again
 Search categories
 Search channels or on now
+Search in Sports hub
 Search your channels and type the new names.
 Select a row below to leave that channel alone.
 Selected extra guides run after each playlist guide update. Only missing listings are filled; your working guides and manual links stay intact.
