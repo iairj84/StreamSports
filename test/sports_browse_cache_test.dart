@@ -148,13 +148,13 @@ void main() {
     expect(cache.read('unguided', now)!.guideVersion, isNull);
   });
 
-  test('a visit earlier in the hour reuses the board without blanking it', () {
+  test('a visit before the evidence moves reuses the board unchecked', () {
     final long = ChannelMatch(channel, MatchReason.guide, 500,
         programme: EpgProgram(
             channelId: 'one',
             title: 'Everton v Leeds',
             start: now,
-            stop: now.add(const Duration(hours: 3))));
+            stop: now.add(const Duration(minutes: 30))));
     final live = SportsMatchSession()..updateInputs([game()], picks, 1, now);
     live.apply({
       'eng.1:one': [long]
@@ -163,9 +163,48 @@ void main() {
     final at = now.add(const Duration(minutes: 20));
     final restored = cache.read('long', at)!.restoreSession(at: at);
     restored.updateInputs([game()], picks, 1, at);
+    SportsMatchSession restoreAgain(DateTime when) {
+      final again = cache.read('long', when)!.restoreSession(at: when);
+      again.updateInputs([game()], picks, 1, when);
+      return again;
+    }
     expect(restored.matches['eng.1:one'], [long]);
-    expect(restored.checked, isEmpty, reason: 'aged evidence is rechecked');
-    expect(restored.recheckingCount, 1);
+    // Twenty minutes is not evidence of anything: the programme still runs, so
+    // the check stands and the board is reused without a background pass.
+    expect(restored.checked, {'eng.1:one'});
+    expect(restored.recheckingCount, 0);
+    // The programme stopping is what ends the check, not the clock.
+    final afterStop = now.add(const Duration(minutes: 31));
+    // Expired evidence is dropped, not merely queued: the card cannot offer a
+    // channel showing something else.
+    expect(restoreAgain(afterStop).checked, isEmpty);
+  });
+  test('a fixture whose programme has not started is reused, then rechecked '
+      'when it ends', () {
+    final upcoming = ChannelMatch(channel, MatchReason.guide, 500,
+        programme: EpgProgram(
+            channelId: 'one',
+            title: 'Everton v Leeds',
+            start: now.add(const Duration(minutes: 10)),
+            stop: now.add(const Duration(minutes: 40))));
+    final live = SportsMatchSession()..updateInputs([game()], picks, 1, now);
+    live.apply({
+      'eng.1:one': [upcoming]
+    }, live.identities, 1, now, complete: true);
+    cache.save('upcoming', live, [], 'signature', now, games: [game()]);
+    SportsMatchSession restoreAt(DateTime at) {
+      final restored = cache.read('upcoming', at)!.restoreSession(at: at);
+      restored.updateInputs([game()], picks, 1, at);
+      return restored;
+    }
+
+    // Before kick-off nothing has moved, so age alone must not recheck it.
+    final early = restoreAt(now.add(const Duration(minutes: 5)));
+    expect(early.matches['eng.1:one'], [upcoming]);
+    expect(early.recheckingCount, 0);
+    // Once the programme is over, the evidence is no longer current.
+    final later = restoreAt(now.add(const Duration(minutes: 45)));
+    expect(later.checked, isEmpty);
   });
 
   test('online boundary expires its event without discarding the snapshot', () {

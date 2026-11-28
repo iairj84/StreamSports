@@ -12,7 +12,7 @@ class Channel {
     required this.id,
     required this.rawId,
     required this.playlistId,
-    required this.name,
+    required String name,
     this.originalName,
     required this.group,
     required this.url,
@@ -36,7 +36,12 @@ class Channel {
     this.catchupMode,
     this.catchupDays,
     this.catchupSource,
-  });
+  }) : _name = name;
+
+  /// Bumped by every in-place change to a channel field that live-catalogue
+  /// consumers read. [PlaylistManager.liveRevision] fingerprints it, so a
+  /// rename is not invisible to Sports matching and the guide.
+  static int mutationEpoch = 0;
 
   /// Stable identifier: the M3U `tvg-id` when present (used to match EPG
   /// programmes), otherwise a generated fallback. Already prefixed with
@@ -66,7 +71,14 @@ class Channel {
   final String playlistId;
   /// Shown everywhere. A user rename (`ChannelRenames`) writes the display
   /// name here; [originalName] keeps the provider's so it can be restored.
-  String name;
+  String get name => _name;
+  set name(String value) {
+    if (value == _name) return;
+    _name = value;
+    mutationEpoch++;
+  }
+
+  String _name;
 
   /// The provider's own name, kept only while a rename is active.
   String? originalName;

@@ -165,4 +165,67 @@ void main() {
               }
             }));
   });
+  test('a supplementary source starting does not move the guide revisions',
+      () async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final dir = await Directory.systemTemp.createTemp('guide-status-only-');
+    const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(pathChannel, (_) async => dir.path);
+    SharedPreferences.setMockInitialValues({});
+    final storage = StorageService();
+    await storage.init();
+    final epg = EpgService(storage);
+    addTearDown(() async {
+      epg.dispose();
+      messenger.setMockMethodCallHandler(pathChannel, null);
+      await databaseFactory.deleteDatabase('${dir.path}/vesper_epg.db');
+      await dir.delete(recursive: true);
+    });
+    final now = DateTime.now().toUtc();
+    String stamp(DateTime d) =>
+        '${d.toIso8601String().replaceAll(RegExp(r'[-:T]'), '').substring(0, 14)} +0000';
+    String xml() =>
+        '<tv>'
+        '<programme channel="solo" start="${stamp(now.subtract(const Duration(hours: 1)))}" stop="${stamp(now.add(const Duration(hours: 1)))}"><title>Live programme</title></programme>'
+        '<programme channel="gap1" start="${stamp(now.subtract(const Duration(hours: 1)))}" stop="${stamp(now.add(const Duration(hours: 1)))}"><title>Gap one</title></programme>'
+        '<programme channel="gap2" start="${stamp(now.subtract(const Duration(hours: 1)))}" stop="${stamp(now.add(const Duration(hours: 1)))}"><title>Gap two</title></programme>'
+        '</tv>';
+    var supplementCalls = 0;
+    epg.startAutoRefresh(
+        360,
+        () => [
+              const EpgSource(
+                  url: 'https://example.invalid/solo',
+                  knownChannelIds: {'solo'})
+            ]);
+    epg.supplementarySources = () async {
+      supplementCalls++;
+      // Two extra sources: each one used to bump the evidence revision just
+      // by starting, which unchecked every Sports match.
+      return const [
+        EpgSource(
+            url: 'https://example.invalid/gap1', knownChannelIds: {'gap1'}),
+        EpgSource(
+            url: 'https://example.invalid/gap2', knownChannelIds: {'gap2'}),
+      ];
+    };
+    await http.runWithClient(() async {
+      await epg.refreshAll();
+      final revision = epg.changeRevision;
+      final guideRevision = epg.currentGuideRevision;
+      expect(epg.getCurrentProgram('gap2')?.title, 'Gap two');
+      // Identical data again: both supplementary sources start, report their
+      // status, and change nothing about the evidence.
+      await epg.refreshAll();
+      expect(supplementCalls, 2,
+          reason: 'One call per refresh, each returning both extra sources');
+      expect(epg.changeRevision, revision,
+          reason: 'Starting a supplementary source is not evidence');
+      expect(epg.currentGuideRevision, guideRevision,
+          reason: 'No programme row changed, so no guide revision either');
+    }, () => MockClient((_) async => http.Response(xml(), 200)));
+  });
 }

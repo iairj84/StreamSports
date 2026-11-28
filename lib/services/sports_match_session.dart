@@ -91,9 +91,10 @@ class SportsMatchSession {
         }
         final at = _checkedAt[entry.key];
         if (at == null) continue;
-        var until = at.add(const Duration(minutes: 5));
-        final boundary = sportsMatchBoundary(_games[entry.key]!, at);
-        if (boundary != null && boundary.isBefore(until)) until = boundary;
+        // Retention follows the fixture's own transitions - kick-off, end,
+        // programme start/stop, listing expiry - rather than a blanket five
+        // minutes that expired long before the evidence did.
+        final until = sportsMatchMemoryUntil(_games[entry.key]!, at);
         final retained = _RetainedMatch(
             fixture: _fixtures[entry.key]!,
             pickId: _pickIds[entry.key],
@@ -155,12 +156,23 @@ class SportsMatchSession {
         continue;
       }
       final at = _checkedAt[e.key];
-      // Age asks for another check; it never blanks what is already published.
-      // The card keeps the channels the viewer is about to press until a
-      // completed pass replaces them, or their evidence actually moves.
-      final aged =
-          at == null || now.difference(at) >= const Duration(minutes: 5);
-      if (aged && _completed.containsKey(e.key)) _stale.add(e.key);
+      // A check is only good until the evidence that produced it moves: the
+      // fixture's own boundary (kick-off - which is also the go-live
+      // transition - end, programme/listings transitions) or the matched
+      // programme stopping. Time passing by itself is not evidence of
+      // anything: rechecking a 7pm fixture at 2:15pm measured nothing the 2pm
+      // check did not.
+      final boundary = at == null ? null : sportsMatchBoundary(current[e.key]!, at);
+      final pastBoundary = boundary != null && !now.isBefore(boundary);
+      final programmeEnded = at != null &&
+          e.value.any((m) {
+            final stop = m.programme?.stop;
+            return stop != null && !stop.isAfter(now);
+          });
+      if ((at == null || pastBoundary || programmeEnded) &&
+          _completed.containsKey(e.key)) {
+        _stale.add(e.key);
+      }
       bool isUsable(ChannelMatch m) {
         if (picks is SportsMatchRejections &&
             sportsChannelRejected(

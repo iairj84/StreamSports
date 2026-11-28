@@ -120,6 +120,7 @@ class PlaylistManager extends ChangeNotifier {
   int get changeRevision => _changeRevision;
   int _liveRevision = 0;
   int get liveRevision => _liveRevision;
+  Object? _liveCatalogueStamp;
   List<Channel>? _visibleLiveSnapshot;
   final Map<String, List<M3uGroup>> _groupSnapshots = {};
   final Map<(String, String), List<M3uGroup>> _playlistGroupSnapshots = {};
@@ -145,9 +146,36 @@ class PlaylistManager extends ChangeNotifier {
     _groupSnapshots.clear();
     _playlistGroupSnapshots.clear();
     _changeRevision++;
-    _liveRevision++;
+    // Only the live catalogue can invalidate what the guide, Sports and the
+    // player picker read. A plain notify - a favourite toggled, a score, an
+    // artist/album library change - used to bump this as well, so every one of
+    // them looked like a new channel list and missed the Sports restore cache.
+    final stamp = _liveCatalogueStampOf();
+    if (stamp != _liveCatalogueStamp) {
+      _liveCatalogueStamp = stamp;
+      _liveRevision++;
+    }
     _visibleLiveSnapshot = null;
     _publishNotification();
+  }
+
+  /// Cheap structural fingerprint of everything [visibleLiveChannels] depends
+  /// on: which sessions contribute, their channel lists (identity and length,
+  /// so a reload/append counts), renames, and the hidden group/channel sets.
+  int _liveCatalogueStampOf() {
+    var h = Channel.mutationEpoch;
+    for (final s in _sessions) {
+      final list = s.hasCatalog ? s.liveChannels : s.channels;
+      h = Object.hash(
+          h, s.profile.id, s.profile.enabled, identityHashCode(list), list.length);
+      for (final group in s.hiddenGroups) {
+        h = Object.hash(h, group);
+      }
+      for (final id in s.hiddenChannels) {
+        h = Object.hash(h, id);
+      }
+    }
+    return h;
   }
 
   void _publishNotification() {

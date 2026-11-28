@@ -510,7 +510,9 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
       for (var i = 0; i < extras.length; i++) {
         final source = extras[i];
         refreshStatus = 'Filling guide gaps · ${i + 1}/${extras.length}';
-        notifyListeners();
+        // Status text only: a source starting must not look like changed
+        // guide evidence, or every Sports match is rechecked per source.
+        _notifyStatus();
         final count = await _refreshOne(source.url,
             knownChannelIds: source.knownChannelIds,
             knownChannelNames: source.knownChannelNames,

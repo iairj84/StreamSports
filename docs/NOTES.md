@@ -1196,3 +1196,67 @@ the whole cache.
 Staleness is unchanged: five-minute ageing, guide-revision invalidation and
 the completed-signature check all still decide what gets rechecked. This
 change only decides what stays visible while that happens.
+
+## A supplementary guide source starting is not new evidence
+
+`EpgService` bumps `changeRevision` in `notifyListeners()` and only in the
+evidence paths. The supplementary-source loop in `_runRefresh` wanted a status
+line ("Filling guide gaps · 2/3") and reached for the plain notify, so every
+extra source published a new revision before it had fetched anything. Sports
+reads that revision as "the guide moved" and unchecks every match, which is why
+the board looked like it was re-searching itself on each refresh. The loop now
+calls `_notifyStatus()`, the same status-only path the rest of the pipeline
+uses; evidence still reaches the revision through `_reloadCaches` reporting a
+real change. `currentGuideRevision` was already gated on `evidenceChanged`, so
+nothing else had to move.
+
+## A structural fingerprint for the live catalogue
+
+`PlaylistManager.notifyListeners()` used to bump `liveRevision` unconditionally,
+but most notifications are not about the channel list at all: a favourite, a
+score batch, a library rescan, a loading phase. The Sports hub keys its restore
+cache and its catalogue check on that revision, so each of those looked like a
+new catalogue and the cached board was never a hit.
+
+The revision now moves only when a fingerprint changes: per session, the
+contributing list's identity and length (a reload replaces the list, an append
+only grows it), the enabled flag, and the hidden group/channel sets.
+Identity-and-length is deliberate - hashing 80k channel names on every
+notification would cost more than the matching it guards.
+
+That leaves the one mutation a structural fingerprint cannot see: renames.
+`Channel.name` is the only mutable catalogue field (`url` and `group` are
+`final`), so it is now a setter that bumps a static `Channel.mutationEpoch` when
+the value actually changes; the constructor writes the backing field directly so
+loading a catalogue does not count as a mutation. The fingerprint includes the
+epoch, so a direct `channel.name = ...` anywhere - including code that never
+touches `ChannelRenames.apply` - still invalidates matching. Rename is also the
+only path that needed this: a different URL is a different `Channel` object.
+
+`changeRevision` still moves on every notify; only the revision that means
+"the catalogue changed" is narrowed. `_visibleLiveSnapshot` is still cleared
+every time, so screens that read channels directly keep seeing fresh data.
+
+## Time passing is not evidence
+
+A completed Sports match was considered stale after five minutes and queued for
+a background recheck. That rule cannot tell a 7pm fixture checked at 2pm from a
+live game whose channels just rotated: it rechecked the 2pm fixture at 2:05,
+2:10, 2:15 while measuring nothing new.
+
+The check now expires on evidence instead: the next transition in
+`sportsMatchBoundary` (kick-off, fixture end, F1 build-up, listing
+start/stop/expiry) or the matched programme's stop. Kick-off doubles as the
+go-live transition, so an explicit "did it just go live" branch was removed once
+the boundary covered it - it could only be true when the boundary had already
+passed. Guide programmes are checked for their stop directly because
+`sportsMatchBoundary` only sees a programme attached to an online listing.
+
+Retention follows the same vocabulary: `sportsMatchMemoryUntil` replaces the
+`checkedAt + 5 minutes` expiry, so a retained card lives until the fixture's own
+next transition instead of evaporating early. Age still never blanks a card:
+the viewer keeps the channels they are about to press until a completed pass
+replaces them, and once a programme stops it is dropped rather than queued,
+because a card offering a channel that now shows something else is worse than
+no card.
+
