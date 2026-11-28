@@ -1269,3 +1269,18 @@ replaces them, and once a programme stops it is dropped rather than queued,
 because a card offering a channel that now shows something else is worse than
 no card.
 
+
+## A layout choice is a catalogue event even when nothing changes
+
+The live-catalogue fingerprint infers everything else from what it can see:
+list identity and length, hidden sets, channel names, the merged view. Layout
+is the exception, and instrumentation showed why. `setCategoryLayout` writes
+the folder flag to storage and then rewrites the profile, but when the profile
+already said `organised` and the flag was flipped back to what the app started
+with, the net state was identical - so no fingerprint moved and no revision was
+published, while the viewer had just asked for a different grouping.
+
+`setCategoryLayout` therefore bumps the profile revision itself, before the
+profile write. It is a user action that regroups the catalogue, not a derived
+observable, and a fingerprint that tries to detect it by diffing values will
+keep missing the cases where the values come back to where they started.

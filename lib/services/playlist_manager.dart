@@ -121,6 +121,9 @@ class PlaylistManager extends ChangeNotifier {
   int _liveRevision = 0;
   int get liveRevision => _liveRevision;
   Object? _liveCatalogueStamp;
+  /// Bumped when a playlist's own presentation changes (layout, enabled flag,
+  /// order) - a catalogue change that does not touch a channel object.
+  int _profileRevision = 0;
   List<Channel>? _visibleLiveSnapshot;
   final Map<String, List<M3uGroup>> _groupSnapshots = {};
   final Map<(String, String), List<M3uGroup>> _playlistGroupSnapshots = {};
@@ -163,11 +166,16 @@ class PlaylistManager extends ChangeNotifier {
   /// on: which sessions contribute, their channel lists (identity and length,
   /// so a reload/append counts), renames, and the hidden group/channel sets.
   int _liveCatalogueStampOf() {
-    var h = Channel.mutationEpoch;
+    // The stored folder-layout flag groups the live catalogue too.
+    var h = Object.hash(Channel.mutationEpoch, _profileRevision,
+        _storage.getLiveCategoryFolders());
     for (final s in _sessions) {
       final list = s.hasCatalog ? s.liveChannels : s.channels;
-      h = Object.hash(
-          h, s.profile.id, s.profile.enabled, identityHashCode(list), list.length);
+      // Layout decides how the visible list is grouped and ordered, so a
+      // playlist switched between organised and provider layout is a catalogue
+      // change even when no channel object moved.
+      h = Object.hash(h, s.profile.id, s.profile.enabled,
+          s.profile.categoryLayout, identityHashCode(list), list.length);
       for (final group in s.hiddenGroups) {
         h = Object.hash(h, group);
       }
@@ -615,12 +623,23 @@ class PlaylistManager extends ChangeNotifier {
     if (layout == 'organised') {
       await _storage.setLiveCategoryFolders(true);
     }
+    // An explicit layout choice is a catalogue event even when the stored
+    // value returns to what it already was: the grouping the viewer sees is
+    // chosen here, not inferred from whether the strings differ.
+    _profileRevision++;
     await updatePlaylist(session.profile.copyWith(categoryLayout: layout));
   }
 
   Future<void> updatePlaylist(PlaylistProfile profile) async {
-    final updated = _storage
-        .getPlaylists()
+    final previous = _storage.getPlaylists();
+    final before = previous.where((p) => p.id == profile.id).firstOrNull;
+    if (before == null ||
+        before.categoryLayout != profile.categoryLayout ||
+        before.enabled != profile.enabled ||
+        before.sortOrder != profile.sortOrder) {
+      _profileRevision++;
+    }
+    final updated = previous
         .map((p) => p.id == profile.id ? profile : p)
         .toList();
     await _storage.setPlaylists(updated);
