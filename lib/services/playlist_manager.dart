@@ -283,6 +283,20 @@ class PlaylistManager extends ChangeNotifier {
   bool isPlaylistEnabled(String playlistId) =>
       _sessionFor(playlistId)?.profile.enabled ?? false;
 
+  /// Whether Sports hub may match events against this playlist's channels.
+  /// Unknown playlists count as searched: a catalogue still restoring must
+  /// not lose coverage to a flag nobody has read yet.
+  bool isSearchedInSports(String playlistId) =>
+      _sessionFor(playlistId)?.profile.includeSports ?? true;
+
+  /// Playlists the hub may not suggest by itself. They stay in its channel
+  /// index and in [visibleLiveChannels], so hand search and browsing still
+  /// reach them.
+  Set<String> get sportsSearchExcludedPlaylistIds => {
+        for (final p in profiles)
+          if (!p.includeSports) p.id,
+      };
+
   /// True if an enabled playlist supplies a category catalogue — gates library UI
   /// (the TV Shows tab, Full Catalog Sync, etc.). With a mixed M3U +
   /// portal setup, that UI shows up because at least one playlist can use
@@ -655,6 +669,15 @@ class PlaylistManager extends ChangeNotifier {
     await _catalogDb.clearForPlaylist(playlistId);
     if (_foregroundSession?.profile.id == playlistId) _foregroundSession = null;
     notifyListeners();
+  }
+
+  /// Only Sports matching reads this. Browsing, the guide and manual channel
+  /// search keep using the playlist, so turning it off never hides content.
+  Future<void> setPlaylistSearchedInSports(
+      String playlistId, bool included) async {
+    final session = _sessionFor(playlistId);
+    if (session == null || session.profile.includeSports == included) return;
+    await updatePlaylist(session.profile.copyWith(includeSports: included));
   }
 
   Future<void> setPlaylistEnabled(String playlistId, bool enabled) async {

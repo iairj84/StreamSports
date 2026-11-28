@@ -311,6 +311,18 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
                               onTap: () =>
                                   choosePlaylistContent(context, profile)),
                         ],
+                        const SizedBox(height: 8),
+                        SettingsPanel(children: [
+                          TvSwitchListTile(
+                              key: const ValueKey('playlist-sports-search'),
+                              title: Text(tr('Search in Sports hub')),
+                              subtitle: Text(tr(
+                                  'Off leaves this playlist out of Sports channel matching. It stays available for browsing and adding channels by hand.')),
+                              value: profile.includeSports,
+                              onChanged: (value) => playlist
+                                  .setPlaylistSearchedInSports(
+                                      profile.id, value)),
+                        ]),
                         const SizedBox(height: 20),
                         _RefreshPlaylistsTile(playlistId: profile.id),
                         const SizedBox(height: 12),

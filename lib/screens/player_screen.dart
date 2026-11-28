@@ -25,6 +25,7 @@ import '../services/remote_controls.dart';
 import '../widgets/player_scores_panel.dart';
 import '../models/sports.dart';
 import '../services/sports_channel_matcher.dart';
+import '../utils/sports_automatic_scope.dart';
 import '../services/storage_service.dart';
 import '../widgets/subtitle_overlay.dart';
 import '../widgets/player_side_panel.dart';
@@ -267,8 +268,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
     try {
       await matcher.prepare(SportsChannelMatcher.matchChannels(playlist,
           preferredId: storage.getSportsPreferredPlaylistId()));
-      final matches =
-          await matcher.matchDay([game], SportsChannelPicks.load(storage));
+      final matches = automaticSportsMatches(
+          await matcher.matchDay([game], SportsChannelPicks.load(storage)),
+          playlist);
       final channel = matches.values
           .expand((rows) => rows)
           .where((row) => row.isConfident)

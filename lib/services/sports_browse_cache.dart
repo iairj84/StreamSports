@@ -29,7 +29,8 @@ class SportsBrowseCache with WidgetsBindingObserver {
       Object? signature, DateTime now,
       {required Iterable<SportsGame> games,
       Object? guideDiscovery,
-      DateTime? guideDiscoveryUntil}) {
+      DateTime? guideDiscoveryUntil,
+      Object? guideVersion}) {
     // Bound memory independently of the number of enabled leagues/days.
     if (session.identities.length > 2000) return;
     final until = now.add(retention);
@@ -44,8 +45,12 @@ class SportsBrowseCache with WidgetsBindingObserver {
     _entries[key] = SportsBrowseSnapshot(session.copy(),
         List.unmodifiable(guideGames), signature, now, until, boundaries,
         guideDiscovery: guideDiscovery,
-        guideDiscoveryUntil: guideDiscoveryUntil);
-    while (_entries.length > 2) {
+        guideDiscoveryUntil: guideDiscoveryUntil,
+        guideVersion: guideVersion);
+    // Four, not two: the key carries the day and the preferred playlist, so
+    // one viewer normally holds up to four variants and the oldest was being
+    // dropped while it was still the board they were about to return to.
+    while (_entries.length > 4) {
       _entries.remove(_entries.keys.first);
     }
   }
@@ -57,7 +62,7 @@ class SportsBrowseCache with WidgetsBindingObserver {
 class SportsBrowseSnapshot {
   SportsBrowseSnapshot(this._session, this.guideGames, this.signature,
       this.savedAt, this.expiresAt, this._boundaries,
-      {this.guideDiscovery, this.guideDiscoveryUntil});
+      {this.guideDiscovery, this.guideDiscoveryUntil, this.guideVersion});
   final SportsMatchSession _session;
   final List<SportsGame> guideGames;
   final Object? signature;
@@ -68,6 +73,11 @@ class SportsBrowseSnapshot {
   /// not rescan the whole day for the event list it already has.
   final Object? guideDiscovery;
   final DateTime? guideDiscoveryUntil;
+
+  /// The guide the board was matched against. The matches survive a guide
+  /// refresh; the events discovered from that guide do not, so a restoring
+  /// route compares this with its own version before trusting them.
+  final Object? guideVersion;
 
   /// Every route owns its mutable state. Restoring never extends evidence age.
   SportsMatchSession restoreSession({DateTime? at}) {

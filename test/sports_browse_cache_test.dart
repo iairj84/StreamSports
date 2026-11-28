@@ -119,13 +119,15 @@ void main() {
     cache.save('today', session, [], 'signature', now, games: [game()]);
     expect(
         cache.read('today', now.subtract(const Duration(seconds: 1))), isNull);
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 6; i++) {
       cache.save(i, session, [], 's', now, games: [game()]);
     }
-    expect(cache.read(0, now), isNull);
-    expect(cache.read(1, now), isNotNull);
-    cache.didHaveMemoryPressure();
     expect(cache.read(1, now), isNull);
+    expect(cache.read(2, now), isNotNull,
+        reason: 'Four boards survive their sibling scopes');
+    expect(cache.read(5, now), isNotNull);
+    cache.didHaveMemoryPressure();
+    expect(cache.read(2, now), isNull);
   });
   test('partial results survive a route change without becoming completed', () {
     final partial = SportsMatchSession()..updateInputs([game()], picks, 1, now);
@@ -138,6 +140,14 @@ void main() {
     expect(cache.read('partial', now)!.guideGames, hasLength(1));
     expect(cache.read('partial', now)!.signature, isNull);
   });
+  test('a snapshot keeps the guide version it was matched against', () {
+    cache.save('guided', session, [], 's', now,
+        games: [game()], guideVersion: ('rev', 3));
+    expect(cache.read('guided', now)!.guideVersion, ('rev', 3));
+    cache.save('unguided', session, [], 's', now, games: [game()]);
+    expect(cache.read('unguided', now)!.guideVersion, isNull);
+  });
+
   test('a visit earlier in the hour reuses the board without blanking it', () {
     final long = ChannelMatch(channel, MatchReason.guide, 500,
         programme: EpgProgram(

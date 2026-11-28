@@ -1137,3 +1137,62 @@ The counting is a pure `BufferingFailoverWatcher` fed the health sampler's
 phase and seconds, which is what the tests exercise. The numbers are not tuned
 on real hardware yet: ten minutes and three seconds are the starting point,
 and a field report should decide whether they stay.
+
+## Sports search is a per-playlist choice
+
+A playlist is all-or-nothing today: enabling it feeds Live TV, the guide,
+manual search and Sports. When one provider dump is large and its sports
+listings are noise, the only lever was turning the whole playlist off, which
+also removed its channels from browsing.
+
+The switch lives on `PlaylistProfile.includeSports` and defaults to true. It
+deliberately does not filter the matcher's index: the hub's picker searches
+by hand across every playlist, so the index, the guide id scope and the title
+search keep it. `automaticSportsMatches` narrows suggestions where they are
+consumed instead - the hub's progressive hints, applied batches, discovery
+matches and My Teams lookups, then multiview and the player's own game
+lookup. A saved pick from a switched-off playlist survives, because it is the
+viewer's choice rather than a suggestion.
+
+The cost is honest: narrowing at the consumer leaves the scoring work for a
+switched-off playlist inside a hub pass, and only removes the cards it would
+have produced. Filtering inside the matcher would skip that work, but it would
+also hide the playlist from the picker's hand search, which is the behaviour
+the switch must not change.
+
+An unknown playlist id counts as searched on purpose: during restore the
+catalogue is incomplete, and defaulting the other way would silently drop
+coverage for every playlist the manager had not loaded yet.
+
+The switch does not make the hub stop rechecking what it does search. Event
+checks age out after five minutes and a guide revision starts a new pass;
+that is the cost of keeping a channel card honest, not the flag this note
+describes.
+
+## Returning to the hub keeps the board across a guide refresh
+
+The browse cache used to fold both guide revisions into its read key, so any
+guide update - a provider EPG refresh, a resync, one edited channel - threw
+away every completed match and the hub started over with an empty screen.
+One changed row cost the whole day's work, which is what "go back and wait
+again" was.
+
+The key now holds catalogue (playlist), day and preferred playlist only, and
+the snapshot records the guide it was matched against. On restore the session
+always comes back; `guideGames`, the completed-discovery marker and its
+expiry are restored only when the guide still matches. That keeps the two
+kinds of evidence apart: a match is the viewer's channel card and survives a
+guide revision (updateInputs ages it and the next pass rechecks in the
+background), while a discovered fixture exists only because of the guide rows
+that named it.
+
+The snapshot cap moved from two to four. Today the hub is the only writer,
+and the key varies by day and preferred playlist, so two slots meant a
+day-change or a preference edit could drop the board someone was about to
+return to. Four leaves room for those variants without unbounded memory: a
+snapshot is bounded by the 2000-identity guard and memory pressure clears
+the whole cache.
+
+Staleness is unchanged: five-minute ageing, guide-revision invalidation and
+the completed-signature check all still decide what gets rechecked. This
+change only decides what stays visible while that happens.

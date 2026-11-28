@@ -29,6 +29,7 @@ class PlaylistProfile {
     this.includeLive = true,
     this.includeMovies = true,
     this.includeSeries = true,
+    this.includeSports = true,
     this.categoryLayout = 'auto',
     required this.sortOrder,
     this.liveSortOrder,
@@ -187,6 +188,12 @@ class PlaylistProfile {
   /// Content supplied by this playlist; independent of main-tab visibility.
   final bool includeLive, includeMovies, includeSeries;
 
+  /// Whether Sports hub may match events against this playlist's channels.
+  /// Off leaves the playlist browsable and searchable by hand; it only keeps
+  /// its channels out of Sports channel matching, so a large provider dump
+  /// can stay on the device without slowing every hub visit down.
+  final bool includeSports;
+
   PlaylistProfile copyWith({
     String? userAgent,
     String? name,
@@ -209,6 +216,7 @@ class PlaylistProfile {
     bool? includeLive,
     bool? includeMovies,
     bool? includeSeries,
+    bool? includeSports,
     String? categoryLayout,
     int? sortOrder,
     // Nullable fields that need their own "was this even passed" flag —
@@ -252,6 +260,7 @@ class PlaylistProfile {
         includeLive: includeLive ?? this.includeLive,
         includeMovies: includeMovies ?? this.includeMovies,
         includeSeries: includeSeries ?? this.includeSeries,
+        includeSports: includeSports ?? this.includeSports,
         categoryLayout: categoryLayout ?? this.categoryLayout,
         sortOrder: sortOrder ?? this.sortOrder,
         liveSortOrder:
@@ -292,6 +301,7 @@ class PlaylistProfile {
         'includeLive': includeLive,
         'includeMovies': includeMovies,
         'includeSeries': includeSeries,
+        'includeSports': includeSports,
         'categoryLayout': categoryLayout,
         'sortOrder': sortOrder,
         'liveSortOrder': liveSortOrder,
@@ -334,6 +344,8 @@ class PlaylistProfile {
         includeLive: json['includeLive'] as bool? ?? true,
         includeMovies: json['includeMovies'] as bool? ?? true,
         includeSeries: json['includeSeries'] as bool? ?? true,
+        // Absent in playlists saved before the switch existed: searched.
+        includeSports: json['includeSports'] as bool? ?? true,
         categoryLayout:
             const {'provider', 'organised'}.contains(json['categoryLayout'])
                 ? json['categoryLayout'] as String

@@ -1178,6 +1178,10 @@ class SportsChannelMatcher {
   /// finds a channel. Every caller must use this order — the index
   /// signature folds channels in order, so a different order rebuilds the
   /// whole index even when the channels are identical.
+  ///
+  /// A playlist with Sports search turned off is still indexed here. The hub's
+  /// picker searches by hand across every playlist, so only automatic
+  /// suggestions are narrowed - see [prepare]'s `automaticOffPlaylists`.
   static List<Channel> matchChannels(PlaylistManager playlist,
       {String? preferredId}) {
     final all = playlist.visibleLiveChannels;

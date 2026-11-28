@@ -414,9 +414,8 @@ void main() {
     expect(find.textContaining('Channels: checked'), findsOneWidget);
     final scope = '${sportsCalendarDay(scores.start, 0).toIso8601String()}:'
         '${savedSportsLeagues(storage).map((l) => l.id).join(',')}';
-    // The browse key carries the preferred playlist and versions guide
-    // evidence without lastUpdated: a no-change refresh must not invalidate
-    // coverage.
+    // The browse key no longer carries the guide: a refresh keeps the board
+    // and drops only the cards discovered from the old guide.
     final snapshot = SportsBrowseCache.shared.read((
       storage,
       storage.getSportsPreferredPlaylistId(),
@@ -429,7 +428,6 @@ void main() {
       storage.getActiveViewerId(),
       sportsCalendarDay(scores.start, 0),
       playlist.liveRevision,
-      (epg.changeRevision, epg.currentGuideRevision),
     ), scores.start);
     expect(snapshot, isNotNull);
     final identities = snapshot!.restoreSession().identities;

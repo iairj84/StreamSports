@@ -1,6 +1,7 @@
 import '../models/sports_favorites_filter.dart';
 import 'dart:math' as math;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import '../utils/sports_automatic_scope.dart';
 import '../utils/sports_browse_selection.dart';
 import '../widgets/sports_schedule_panel.dart';
 import '../widgets/sports_event_controls.dart';
@@ -451,7 +452,6 @@ class _SportsScreenState extends State<SportsScreen>
         _storage.getActiveViewerId(),
         _day,
         context.read<PlaylistManager>().liveRevision,
-        _guideVersion,
       );
 
   void _restoreRecentMatches() {
@@ -462,6 +462,11 @@ class _SportsScreenState extends State<SportsScreen>
     }
     if (cached == null) return;
     _matchSession = cached.restoreSession(at: _now);
+    // A guide refresh no longer costs the board: the completed matches stay
+    // on screen, updateInputs marks them stale, and the next pass rechecks
+    // them in the background. Only cards discovered *from* the old guide are
+    // dropped - their evidence is the thing that changed.
+    if (cached.guideVersion != _guideVersion) return;
     _guideGames = cached.guideGames;
     _guidePlaylistRevision = context.read<PlaylistManager>().liveRevision;
     _indexedPlaylistRevision = _guidePlaylistRevision;
@@ -1082,7 +1087,8 @@ class _SportsScreenState extends State<SportsScreen>
               _guideGames, completedSignature, _now,
               games: _games,
               guideDiscovery: _completedGuideDiscovery,
-              guideDiscoveryUntil: _guideDiscoveryUntil);
+              guideDiscoveryUntil: _guideDiscoveryUntil,
+              guideVersion: _guideVersion);
           if (const bool.fromEnvironment('IPTV_PROFILE_SPORTS')) {
             debugPrint(
                 'IPTV_SPORTS saved events=${_games.length} guide=${_guideGames.length} checked=${_checkedGames.length} version=$_guideVersion');
@@ -1148,7 +1154,9 @@ class _SportsScreenState extends State<SportsScreen>
         final rejected = _picks.rejectedKeysFor(game);
         accepted[key] = matches[key]!
             .where((m) =>
-                !sportsChannelRejected(rejected, m.channel.id, m.programme))
+                !sportsChannelRejected(rejected, m.channel.id, m.programme) &&
+                (m.reason == MatchReason.pick ||
+                    playlist.isSearchedInSports(m.channel.playlistId)))
             .toList();
       }
       changed = _matchSession.apply(
@@ -1219,7 +1227,8 @@ class _SportsScreenState extends State<SportsScreen>
       final revision = playlist.liveRevision;
       final identities = _matchSession.identities;
       final guideVersion = _guideVersion;
-      void publishHints(Map<String, List<ChannelMatch>> early) {
+      void publishHints(Map<String, List<ChannelMatch>> rows) {
+        final early = automaticSportsMatches(rows, playlist);
         if (!_currentMatchScope(scope) ||
             revision != playlist.liveRevision ||
             guideVersion != _guideVersion) {
@@ -1338,8 +1347,9 @@ class _SportsScreenState extends State<SportsScreen>
       }
       final guideKeys =
           batch.where((g) => g.isGuideEvent).map(_gameKey).toSet();
-      void apply(Map<String, List<ChannelMatch>> matches,
+      void apply(Map<String, List<ChannelMatch>> rows,
           {bool complete = false}) {
+        var matches = automaticSportsMatches(rows, playlist);
         if (!_currentMatchScope(scope) ||
             playlist.liveRevision != revision ||
             _guideVersion != guideVersion) {
@@ -1395,7 +1405,8 @@ class _SportsScreenState extends State<SportsScreen>
                 _browseCacheKey, _matchSession, _guideGames, null, now,
                 games: _games,
                 guideDiscovery: _completedGuideDiscovery,
-                guideDiscoveryUntil: _guideDiscoveryUntil);
+                guideDiscoveryUntil: _guideDiscoveryUntil,
+                guideVersion: _guideVersion);
             _lastProgressSnapshot = now;
           }
           setState(() {});
@@ -1435,13 +1446,16 @@ class _SportsScreenState extends State<SportsScreen>
               if (_currentMatchScope(scope) &&
                   playlist.liveRevision == revision &&
                   _guideVersion == guideVersion &&
-                  _matchSession.apply(fallback, expected, revision, _now,
+                  _matchSession.apply(
+                      automaticSportsMatches(fallback, playlist), expected,
+                      revision, _now,
                       complete: true)) {
                 SportsBrowseCache.shared.save(
                     _browseCacheKey, _matchSession, _guideGames, null, _now,
                     games: _games,
                     guideDiscovery: _completedGuideDiscovery,
-                    guideDiscoveryUntil: _guideDiscoveryUntil);
+                    guideDiscoveryUntil: _guideDiscoveryUntil,
+                    guideVersion: _guideVersion);
                 setState(() {});
               }
             }
@@ -2242,7 +2256,10 @@ class _SportsScreenState extends State<SportsScreen>
     final playlist = context.read<PlaylistManager>();
     await playlist.ensureLiveChannelsLoaded();
     await _matcher.prepare(_matchChannels(playlist));
-    return _matcher.matchDay(games, _picks, includePossible: includePossible);
+    return automaticSportsMatches(
+        await _matcher.matchDay(games, _picks,
+            includePossible: includePossible),
+        playlist);
   }
 
   /// OK on a card: straight to the stream when a channel is matched (your

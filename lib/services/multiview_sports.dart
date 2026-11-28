@@ -2,6 +2,7 @@ import '../models/channel.dart';
 import '../models/sports.dart';
 import 'epg_service.dart';
 import 'playlist_manager.dart';
+import '../utils/sports_automatic_scope.dart';
 import 'sports_channel_matcher.dart';
 import 'sports_follows.dart';
 import 'sports_service.dart';
@@ -64,8 +65,9 @@ class MultiviewSports {
     await playlist.ensureLiveChannelsLoaded();
     await matcher.prepare(SportsChannelMatcher.matchChannels(playlist,
         preferredId: storage.getSportsPreferredPlaylistId()));
-    final matches =
-        await matcher.matchDay(games, SportsChannelPicks.load(storage));
+    final matches = automaticSportsMatches(
+        await matcher.matchDay(games, SportsChannelPicks.load(storage)),
+        playlist);
     return [
       for (final g in games)
         if (matches[SportsChannelPicks.eventKey(g)] case final m?
