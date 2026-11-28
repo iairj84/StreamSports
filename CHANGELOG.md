@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.104 — 28 November 2026
+
+- Add a per-playlist "Search in Sports hub" switch, off by default for nobody: every playlist keeps searching until it is turned off.
+- A switched-off playlist still feeds browsing, the guide and the hub picker's hand search; only automatic suggestions drop it, and a channel you picked yourself survives.
+- Returning to the hub keeps its completed channel matches when the guide has refreshed, rechecking them in the background instead of starting from an empty board.
+- Keep four hub snapshots instead of two, so a day or preferred-playlist variant cannot push out the board you were about to return to.
+
 ## 0.2.103 — 25 November 2026
 
 - Add five true-black team palettes: Red October (Phillies), Orange Friday (Giants), Philly Special (Eagles), Death Valley (Clemson) and Happy Valley (Penn State).
