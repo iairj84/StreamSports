@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.107 — 28 November 2026
+
+- Sports matches are rechecked on their fixture's own horizon - five minutes while live or about to start, half an hour later today, six hours once over - instead of every five minutes for everything.
+- A fixture hours from kick-off is no longer rechecked all afternoon, while a live match still refreshes when its channels rotate.
+- A playlist whose visible channel list is replaced or emptied drops its stale matched cards, so a day with no matches shows the empty state again.
+- Search results refresh when the visible channel list is replaced, and the remote returns focus to the search field.
+
 ## 0.2.106 — 28 November 2026
 
 - A playlist whose visible channel list is replaced or emptied now counts as a catalogue change, so the Sports hub drops stale matched cards instead of showing them.
