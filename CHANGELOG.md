@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.108 — 28 November 2026
+
+- Switching a playlist between organised and provider layout now always refreshes the live catalogue, even when the stored setting ends up where it started.
+- Sports matches are rechecked on their fixture's own horizon rather than every five minutes, so a fixture hours away is no longer rechecked all afternoon.
+- A playlist whose visible channel list is replaced or emptied drops stale matched cards, and a day with no matches shows the empty state again.
+- Search results refresh when the visible channel list is replaced, and the remote returns focus to the search field.
+
 ## 0.2.107 — 28 November 2026
 
 - Sports matches are rechecked on their fixture's own horizon - five minutes while live or about to start, half an hour later today, six hours once over - instead of every five minutes for everything.
