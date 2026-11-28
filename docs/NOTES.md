@@ -1244,13 +1244,22 @@ a background recheck. That rule cannot tell a 7pm fixture checked at 2pm from a
 live game whose channels just rotated: it rechecked the 2pm fixture at 2:05,
 2:10, 2:15 while measuring nothing new.
 
-The check now expires on evidence instead: the next transition in
-`sportsMatchBoundary` (kick-off, fixture end, F1 build-up, listing
-start/stop/expiry) or the matched programme's stop. Kick-off doubles as the
-go-live transition, so an explicit "did it just go live" branch was removed once
-the boundary covered it - it could only be true when the boundary had already
-passed. Guide programmes are checked for their stop directly because
-`sportsMatchBoundary` only sees a programme attached to an online listing.
+The check now expires on the fixture's own memory horizon,
+`sportsMatchMemoryUntil`: five minutes while it is live or about to start,
+thirty minutes for one later today, six hours once it is over, and never past
+a known transition (kick-off, fixture end, F1 build-up, listing
+start/stop/expiry). Kick-off doubles as the go-live transition, so an explicit
+"did it just go live" branch was removed once the boundary covered it - it
+could only be true when the boundary had already passed.
+
+A first attempt dropped time-based expiry altogether and rechecked only on
+`checkedAt`-relative boundaries. `sports_match_session_test` caught it: a live
+match whose programme runs for hours has no nearby boundary, so its card
+would never be rechecked while its channels rotate. The horizon keeps the
+part that matters - a live or imminent fixture is still cheap to recheck -
+and drops the part that did not: a fixture hours away is no longer rechecked
+all afternoon. Programme end is still not a recheck trigger; it withdraws the
+evidence through `_programmeIsFresh`.
 
 Retention follows the same vocabulary: `sportsMatchMemoryUntil` replaces the
 `checkedAt + 5 minutes` expiry, so a retained card lives until the fixture's own

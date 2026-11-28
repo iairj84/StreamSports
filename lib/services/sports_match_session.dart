@@ -156,23 +156,16 @@ class SportsMatchSession {
         continue;
       }
       final at = _checkedAt[e.key];
-      // A check is only good until the evidence that produced it moves: the
-      // fixture's own boundary (kick-off - which is also the go-live
-      // transition - end, programme/listings transitions) or the matched
-      // programme stopping. Time passing by itself is not evidence of
-      // anything: rechecking a 7pm fixture at 2:15pm measured nothing the 2pm
-      // check did not.
-      final boundary = at == null ? null : sportsMatchBoundary(current[e.key]!, at);
-      final pastBoundary = boundary != null && !now.isBefore(boundary);
-      final programmeEnded = at != null &&
-          e.value.any((m) {
-            final stop = m.programme?.stop;
-            return stop != null && !stop.isAfter(now);
-          });
-      if ((at == null || pastBoundary || programmeEnded) &&
-          _completed.containsKey(e.key)) {
-        _stale.add(e.key);
-      }
+      // Recheck when the fixture's own memory horizon ends: five minutes
+      // while it is live or about to start, half an hour later today, six
+      // hours once over, and never past a known transition (kick-off, end,
+      // programme or listing change). A blanket five minutes rechecked
+      // tomorrow's fixtures all afternoon; no horizon at all would leave a
+      // live match unchecked after its channels rotated.
+      final game = current[e.key]!;
+      final due = at == null ||
+          !now.isBefore(sportsMatchMemoryUntil(game, at));
+      if (due && _completed.containsKey(e.key)) _stale.add(e.key);
       bool isUsable(ChannelMatch m) {
         if (picks is SportsMatchRejections &&
             sportsChannelRejected(

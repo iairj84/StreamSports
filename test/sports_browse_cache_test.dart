@@ -25,12 +25,14 @@ void main() {
   SportsGame game(
           {String id = 'one',
           String away = 'Leeds',
-          List<SportsBroadcast> online = const []}) =>
+          List<SportsBroadcast> online = const [],
+          DateTime? start,
+          GameState state = GameState.live}) =>
       SportsGame(
           id: id,
           league: sportsLeagueById('eng.1')!,
-          start: now,
-          state: GameState.live,
+          start: start ?? now,
+          state: state,
           statusText: 'Live',
           onlineBroadcasts: online,
           home: const SportsTeam(
@@ -155,17 +157,20 @@ void main() {
             title: 'Everton v Leeds',
             start: now,
             stop: now.add(const Duration(minutes: 30))));
-    final live = SportsMatchSession()..updateInputs([game()], picks, 1, now);
+    // Hours from kick-off: the check is not due again for half an hour.
+    final far = game(
+        start: now.add(const Duration(hours: 3)), state: GameState.pre);
+    final live = SportsMatchSession()..updateInputs([far], picks, 1, now);
     live.apply({
       'eng.1:one': [long]
     }, live.identities, 1, now, complete: true);
-    cache.save('long', live, [], 'signature', now, games: [game()]);
+    cache.save('long', live, [], 'signature', now, games: [far]);
     final at = now.add(const Duration(minutes: 20));
     final restored = cache.read('long', at)!.restoreSession(at: at);
-    restored.updateInputs([game()], picks, 1, at);
+    restored.updateInputs([far], picks, 1, at);
     SportsMatchSession restoreAgain(DateTime when) {
       final again = cache.read('long', when)!.restoreSession(at: when);
-      again.updateInputs([game()], picks, 1, when);
+      again.updateInputs([far], picks, 1, when);
       return again;
     }
     expect(restored.matches['eng.1:one'], [long]);
@@ -187,14 +192,16 @@ void main() {
             title: 'Everton v Leeds',
             start: now.add(const Duration(minutes: 10)),
             stop: now.add(const Duration(minutes: 40))));
-    final live = SportsMatchSession()..updateInputs([game()], picks, 1, now);
+    final far = game(
+        start: now.add(const Duration(hours: 3)), state: GameState.pre);
+    final live = SportsMatchSession()..updateInputs([far], picks, 1, now);
     live.apply({
       'eng.1:one': [upcoming]
     }, live.identities, 1, now, complete: true);
-    cache.save('upcoming', live, [], 'signature', now, games: [game()]);
+    cache.save('upcoming', live, [], 'signature', now, games: [far]);
     SportsMatchSession restoreAt(DateTime at) {
       final restored = cache.read('upcoming', at)!.restoreSession(at: at);
-      restored.updateInputs([game()], picks, 1, at);
+      restored.updateInputs([far], picks, 1, at);
       return restored;
     }
 
