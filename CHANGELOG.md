@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.105 — 28 November 2026
+
+- Guide refreshes no longer mark every Sports match unchecked: an extra guide source starting reports status only instead of publishing new evidence.
+- A plain app notification (a favourite, a score, library metadata) no longer looks like a new channel list, so returning to the Sports hub restores its board instead of starting a fresh match pass.
+- Channel renames now go through a single field that marks the live catalogue dirty, so an in-place rename anywhere still triggers Sports matching.
+- Sports matches are rechecked when their evidence moves - kick-off, fixture end, programme or listing transitions, a stopped programme - rather than every five minutes.
+
 ## 0.2.104 — 28 November 2026
 
 - Add a per-playlist "Search in Sports hub" switch, off by default for nobody: every playlist keeps searching until it is turned off.
