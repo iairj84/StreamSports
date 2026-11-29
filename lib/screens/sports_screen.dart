@@ -1135,12 +1135,27 @@ class _SportsScreenState extends State<SportsScreen>
     );
   }
 
-  Future<void> _rematch([int? token, String reason = 'Auto · coverage']) {
+  /// The catalogue restore and the guide cache, whichever finishes last. The
+  /// first matching pass must not run before them: `EpgService.init` publishes
+  /// one revision when it finishes, and a pass started before it matched an
+  /// empty guide and was then queued again by that revision, so a cold open
+  /// cost two passes for one unchanged guide.
+  Future<void> _startupReady() async {
+    final playlist = context.read<PlaylistManager>();
+    final epg = context.read<EpgService>();
+    await playlist.whenRestored;
+    await epg.initialCacheReady;
+  }
+
+  Future<void> _rematch([int? token, String reason = 'Auto · coverage']) async {
     if (!_events ||
         _sportsPanelOpen ||
         (token != null && token != _loadToken)) {
-      return Future.value();
+      return;
     }
+    await _startupReady();
+    // The wait can outlive the screen or its scope; nothing may run after it.
+    if (!mounted || !_events || _sportsPanelOpen) return;
     final scope = _matchScope;
     _syncMatchInputs();
     return _matchWork.request(() async {

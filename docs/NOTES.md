@@ -1469,3 +1469,22 @@ that cost nothing.
 Test: a tick answered with the same game object proves the card widget is still
 the same instance and the identity counter did not move; reverting either guard
 fails it.
+
+## The first pass waits for the guide it will read
+
+`EpgService.init` ends with one `notifyListeners`, which bumps `changeRevision`
+and with it the `_guideVersion` the Sports matching signature contains. That is
+deliberate - it publishes the cache the app just loaded - but a hub opened
+before it finished matched against the empty cache and was queued again when
+the revision landed: two passes for a guide nobody had changed.
+
+`_rematch` now waits for `playlist.whenRestored` and `epg.initialCacheReady`
+before it builds its signature. `initialCacheReady` joins an init `main` already
+started and never starts one, so a screen cannot open a database on its own
+behalf, and a harness with no init in flight waits on a completed future.
+Scores are untouched: `_load` still fetches and paints rows immediately, and
+only matching waits.
+
+The test holds `initialCacheReady` open, opens the hub, and asserts no pass ran
+while the board already showed its event. Without the gate the same run starts
+two passes.
