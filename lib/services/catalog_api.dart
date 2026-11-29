@@ -8,6 +8,11 @@ import '../models/xtream_series.dart';
 /// Authentication and playback commands remain owned by the provider.
 abstract class CatalogApi {
   int? get maxConnections;
+
+  /// Connections the provider reported as open at the last successful
+  /// [authenticate] — null when the provider doesn't report one.
+  int? get activeConnections;
+
   DateTime? get expiryDate;
   Future<void> authenticate();
   Future<List<XtreamCategory>> getLiveCategories();

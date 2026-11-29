@@ -1335,3 +1335,24 @@ The test pins it on the catalogue-load counter: a first visit indexes once, a
 same-guide return indexes nothing, and a return after `epg.notifyListeners()`
 still indexes nothing while the board fills and the day's events are fetched
 again.
+
+## A connection count is a snapshot, not a gauge
+
+The playlist details panel could tell you how many connections the account
+allows but not how many were in use - the number that actually explains a
+provider refusing a stream on a one-connection login. Xtream's login response
+carries it as `user_info.active_cons` through the same `player_api.php` call the
+app already makes, so showing it costs no extra request.
+
+It lives on the profile beside `maxConnections` and is read from there, which
+means it is as old as the last successful authentication: Refresh playlist
+reconnects through the same load, so that is the action that moves it, and
+nothing polls it. A live gauge would mean an extra API call while the screen is
+open, per playlist, for a number panels compute lazily anyway; the snapshot
+answers what the row is for - was something else holding my slot?
+
+Zero is meaningful here, unlike `max_connections`, where 0 conventionally means
+unlimited: `active_cons: 0` says nothing was streaming anywhere. A panel that
+omits the field clears the stored value instead of leaving a stale number
+behind, the same rule the expiry date already follows. Stalker portals report no
+such field, so their playlists never show the row.

@@ -23,7 +23,8 @@ import 'sports_details_panel_test.dart' show Details;
 import 'sports_teams_screen_test.dart' show RecordingStandings;
 
 class RefreshPlaylists extends PlaylistManager {
-  RefreshPlaylists(super.storage, super.catalogDb);
+  RefreshPlaylists(super.storage, super.catalogDb, {this.activeConnections});
+  final int? activeConnections;
   final updates = <String?>[];
   final m3u = <String>[];
   Completer<void>? pending;
@@ -37,7 +38,9 @@ class RefreshPlaylists extends PlaylistManager {
               mode: 'xtream',
               xtreamServer: 'https://provider.example.test',
               sortOrder: 0,
-              createdAt: DateTime(2026)),
+              createdAt: DateTime(2026),
+              maxConnections: activeConnections == null ? null : 2,
+              activeConnections: activeConnections),
         PlaylistProfile(
             id: 'm3u',
             name: 'M3U',
@@ -625,6 +628,19 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('playlist details show the panel active connection count',
+      (tester) async {
+    final manager =
+        RefreshPlaylists(storage, CatalogDatabase(), activeConnections: 1);
+    addTearDown(manager.dispose);
+    await open(tester, const PlaylistManagerScreen(), playlist: manager);
+    await tester.tap(find.text('Playlist one'));
+    await tester.pumpAndSettle();
+    expect(find.text('Max connections'), findsOneWidget);
+    expect(find.text('Active connections'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
       'playlist update dialog owns remote input, cancels safely and updates only selected playlist',

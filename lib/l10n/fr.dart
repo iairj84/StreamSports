@@ -712,6 +712,7 @@ const Map<String, String> kFr = {
   'Server': "Serveur",
   'Expires': "Expiration",
   'Max connections': "Connexions max.",
+  'Active connections': "Connexions actives",
   'Backup Servers': "Serveurs de secours",
   'None yet. If your provider gave you more than one server address for this same account, add them here and this playlist will try them in order whenever the main one can\'t be reached.':
       "Aucun. Si votre fournisseur vous a donné plus d'une adresse de serveur pour ce compte, ajoutez-les ici : la liste les essaiera dans l'ordre quand la principale ne répond pas.",

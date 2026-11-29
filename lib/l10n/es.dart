@@ -709,6 +709,7 @@ const Map<String, String> kEs = {
   'Server': "Servidor",
   'Expires': "Caduca",
   'Max connections': "Conexiones máx.",
+  'Active connections': "Conexiones activas",
   'Backup Servers': "Servidores de respaldo",
   'None yet. If your provider gave you more than one server address for this same account, add them here and this playlist will try them in order whenever the main one can\'t be reached.':
       "Ninguno todavía. Si tu proveedor te dio más de una dirección de servidor para esta misma cuenta, añádelas aquí y la lista las probará en orden cuando la principal no responda.",

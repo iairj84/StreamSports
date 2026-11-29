@@ -45,6 +45,7 @@ void main() {
   String? failAction;
   bool malformed = false;
   Object auth = 1;
+  String? activeCons = '1';
   String liveName = 'Live';
   int active = 0, peak = 0;
   setUp(() async {
@@ -56,6 +57,7 @@ void main() {
     failAction = null;
     malformed = false;
     auth = 1;
+    activeCons = '1';
     liveName = 'Live';
     active = 0;
     peak = 0;
@@ -76,7 +78,8 @@ void main() {
               'user_info': {
                 'auth': auth,
                 'status': 'Active',
-                'max_connections': '1'
+                'max_connections': '1',
+                if (activeCons != null) 'active_cons': activeCons
               }
             },
           'get_live_categories' => [
@@ -144,6 +147,21 @@ void main() {
     expect(session.liveChannels.single.name, 'Live fixture');
     expect(session.liveCategories.single.name, 'Live');
     expect(requests, ['auth', 'get_live_categories', 'get_live_streams']);
+  });
+
+  test('the panel connection count is saved for the details panel on every update',
+      () async {
+    await session.runFullCatalogSync();
+    expect(storage.getPlaylists().single.activeConnections, 1,
+        reason: 'The Refresh action re-authenticates, which should store it.');
+    // A later update replaces the snapshot, including back to zero.
+    activeCons = '0';
+    await session.loadFromCatalog();
+    expect(storage.getPlaylists().single.activeConnections, 0);
+    // A panel that stops reporting it clears the stale number.
+    activeCons = null;
+    await session.loadFromCatalog();
+    expect(storage.getPlaylists().single.activeConnections, isNull);
   });
 
   test('explicit account rejection does not retry backup servers', () async {

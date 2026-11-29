@@ -787,6 +787,19 @@ class PlaylistSession {
             .toList();
         await storage.setPlaylists(updated);
       }
+      // How many connections the panel had open at this login — including
+      // streams other devices hold. "Refresh playlist" goes through this
+      // same load, so that is how the details panel's count moves; a panel
+      // that stops reporting the field clears it. See
+      // PlaylistProfile.activeConnections' doc comment.
+      if (api.activeConnections != profile.activeConnections) {
+        profile.activeConnections = api.activeConnections;
+        final updated = storage
+            .getPlaylists()
+            .map((p) => p.id == profile.id ? profile : p)
+            .toList();
+        await storage.setPlaylists(updated);
+      }
 
       if (!profile.includeLive) {
         liveChannels = [];

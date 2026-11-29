@@ -13,6 +13,7 @@ void main() {
   Object auth = 1;
   String status = 'Active';
   Object? expiry;
+  Object? activeCons = '0';
   String? bodyOverride;
   int responseCode = 200;
   bool bom = false;
@@ -22,6 +23,7 @@ void main() {
     auth = 1;
     status = 'Active';
     expiry = null;
+    activeCons = '0';
     bodyOverride = null;
     responseCode = 200;
     bom = false;
@@ -46,6 +48,7 @@ void main() {
               'auth': auth,
               'status': status,
               'max_connections': '2',
+              if (activeCons != null) 'active_cons': activeCons,
               'exp_date': expiry,
             }
           },
@@ -101,6 +104,26 @@ void main() {
       expect(requests, hasLength(1));
     });
   }
+
+  test('XC reads the panel connection count, including zero and a panel that omits it',
+      () async {
+    activeCons = '3';
+    final busy = api();
+    await busy.authenticate();
+    expect(busy.activeConnections, 3);
+    // Zero is a real answer (nothing streaming), unlike max_connections' 0.
+    activeCons = 0;
+    final idle = api();
+    await idle.authenticate();
+    expect(idle.activeConnections, 0);
+    // Missing or unusable values become null instead of a fabricated count.
+    for (final value in [null, 'many', '-1']) {
+      activeCons = value;
+      final silent = api();
+      await silent.authenticate();
+      expect(silent.activeConnections, isNull, reason: '$value');
+    }
+  });
 
   test('XC accepts casing and outer whitespace in an active status', () async {
     status = ' active ';

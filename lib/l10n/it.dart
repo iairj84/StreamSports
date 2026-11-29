@@ -710,6 +710,7 @@ const Map<String, String> kIt = {
   'Server': "Server",
   'Expires': "Scadenza",
   'Max connections': "Connessioni max.",
+  'Active connections': "Connessioni attive",
   'Backup Servers': "Server di riserva",
   'None yet. If your provider gave you more than one server address for this same account, add them here and this playlist will try them in order whenever the main one can\'t be reached.':
       "Nessuno. Se il provider ti ha dato più indirizzi di server per questo stesso account, aggiungili qui: la lista li proverà in ordine quando quello principale non risponde.",

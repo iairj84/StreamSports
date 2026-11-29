@@ -392,7 +392,11 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
                             if (profile.maxConnections != null)
                               _DetailRow(
                                   label: tr('Max connections'),
-                                  value: '${profile.maxConnections}')
+                                  value: '${profile.maxConnections}'),
+                            if (profile.activeConnections != null)
+                              _DetailRow(
+                                  label: tr('Active connections'),
+                                  value: '${profile.activeConnections}')
                           ] else
                             _DetailRow(
                                 label: tr('M3U URL'),

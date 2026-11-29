@@ -57,6 +57,13 @@ class XtreamApiService extends CatalogApi {
   @override
   int? maxConnections;
 
+  /// From the account's own `user_info.active_cons` — how many connections
+  /// the panel had open when [authenticate] last ran. Null when the panel
+  /// doesn't report it. Zero is a real answer here, unlike [maxConnections]'
+  /// "0 means unlimited" convention: no stream was running anywhere.
+  @override
+  int? activeConnections;
+
   /// From the account's own `user_info.exp_date` (an epoch-seconds
   /// string) — null until [authenticate] runs, and also left null if the
   /// field is missing, unparseable, or "0" (some panels use that for a
@@ -146,6 +153,12 @@ class XtreamApiService extends CatalogApi {
     maxConnections = (rawMaxConnections != null && rawMaxConnections > 0)
         ? rawMaxConnections
         : null;
+    // A panel that omits `active_cons` clears the count rather than leaving a
+    // stale number on the playlist screen — same rule as a missing `exp_date`.
+    final parsedActive =
+        int.tryParse(userInfo['active_cons']?.toString() ?? '');
+    activeConnections =
+        (parsedActive != null && parsedActive >= 0) ? parsedActive : null;
     final rawExpDate = int.tryParse(userInfo['exp_date']?.toString() ?? '');
     expiryDate =
         (rawExpDate != null && rawExpDate > 0 && rawExpDate <= 8640000000000)

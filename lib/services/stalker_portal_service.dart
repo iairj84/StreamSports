@@ -102,6 +102,10 @@ class StalkerPortalService extends CatalogApi {
   final _waitingRequests = <Completer<void>>[];
   @override
   int? maxConnections;
+  /// Stalker portals expose no live connection count through this API, so
+  /// this stays null and the details panel never shows the row for one.
+  @override
+  int? activeConnections;
   @override
   DateTime? expiryDate;
   final Duration requestTimeout;

@@ -39,6 +39,7 @@ class PlaylistProfile {
     required this.createdAt,
     this.expiresAt,
     this.maxConnections,
+    this.activeConnections,
     List<String>? backupServers,
     this.lastWorkingServer,
     String? userAgent,
@@ -144,6 +145,14 @@ class PlaylistProfile {
   /// local decoder capacity.
   int? maxConnections;
 
+  /// Connections the provider reported as in use at the last successful
+  /// authentication (`user_info.active_cons`), including streams held by
+  /// other devices. A snapshot, not a live count: "Refresh playlist"
+  /// re-authenticates and therefore re-reads it. Null when the panel
+  /// doesn't report the field. Zero is meaningful here (unlike
+  /// [maxConnections]'s "0 means unlimited") — nothing was streaming.
+  int? activeConnections;
+
   /// Alternate server URLs for this same account, tried in order when
   /// [xtreamServer] itself can't be reached (see
   /// `PlaylistSession.connectWithFallback`). Same username/password —
@@ -234,6 +243,7 @@ class PlaylistProfile {
     int? syncFrequencyDays,
     DateTime? expiresAt,
     int? maxConnections,
+    int? activeConnections,
     List<String>? backupServers,
     String? lastWorkingServer,
   }) =>
@@ -274,6 +284,7 @@ class PlaylistProfile {
         createdAt: createdAt,
         expiresAt: expiresAt ?? this.expiresAt,
         maxConnections: maxConnections ?? this.maxConnections,
+        activeConnections: activeConnections ?? this.activeConnections,
         backupServers: backupServers ?? List<String>.from(this.backupServers),
         lastWorkingServer: lastWorkingServer ?? this.lastWorkingServer,
       );
@@ -311,6 +322,7 @@ class PlaylistProfile {
         'createdAt': createdAt.toIso8601String(),
         'expiresAt': expiresAt?.toIso8601String(),
         'maxConnections': maxConnections,
+        'activeConnections': activeConnections,
         'backupServers': backupServers,
         'lastWorkingServer': lastWorkingServer,
       };
@@ -362,6 +374,7 @@ class PlaylistProfile {
             ? null
             : DateTime.tryParse(json['expiresAt'] as String),
         maxConnections: json['maxConnections'] as int?,
+        activeConnections: json['activeConnections'] as int?,
         backupServers: (json['backupServers'] as List?)
                 ?.map((e) => e.toString())
                 .where((s) => s.isNotEmpty)
