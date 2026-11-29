@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.119 — 29 November 2026
+
+- Returning to the Sports hub can no longer re-run channel matching just because an internal map was rebuilt: the saved match signature now compares a plain revision number.
+- Nothing visible changes; a board you return to is reused exactly as before.
+
 ## 0.2.118 — 29 November 2026
 
 - Opening the Sports hub during startup no longer matches the guide twice: the first pass waits for the guide cache to finish loading, so a cold open costs one pass instead of two.
