@@ -971,17 +971,25 @@ class _SportsScreenState extends State<SportsScreen>
     }
     final service = widget.scores ?? SportsService.instance;
     final scoreError = service.errorForDay(_eventLeagues, day);
-    if (!background) {
+    // A poll has nothing to publish unless it clears a failure that is on
+    // screen or reports a different feed error; its rows paint the board when
+    // they arrive. Rebuilding the whole screen for an empty update was the rest
+    // of what a quiet tick cost.
+    if (!background || _channelError != null || scoreError != _scoreError) {
       setState(() {
-        // A check the viewer started supersedes any previous channel failure;
-        // the pass's own outcome replaces this immediately. A background poll
-        // must leave it alone: clearing it made a matching failure that had not
-        // gone away blink off and back on every thirty seconds.
+        // A fresh check supersedes any previous channel failure, whichever load
+        // started it; the pass's own outcome replaces this immediately. Keeping
+        // the old failure across a poll was tried and reverted: after a resume
+        // the status has to fall back to the new scan, and a queued pass that
+        // starts right after a failure needs this clear to report its own
+        // outcome - see docs/NOTES.md, "A poll is not a verdict".
         _channelError = null;
-        _loading = true;
-        _error = null;
-        _nextGame = null;
-        _nextGameLooked = false;
+        if (!background) {
+          _loading = true;
+          _error = null;
+          _nextGame = null;
+          _nextGameLooked = false;
+        }
         // Only a viewer-initiated load replaces the board with cached events; a
         // refresh and a poll both keep what is on screen until new rows arrive.
         if (!silent) {
@@ -991,10 +999,6 @@ class _SportsScreenState extends State<SportsScreen>
         }
         _scoreError = scoreError;
       });
-    } else if (scoreError != _scoreError) {
-      // The only thing a poll changes before its rows arrive is the feed error
-      // it reports, so repaint for that and nothing else.
-      setState(() => _scoreError = scoreError);
     }
     // Warm the existing channel/guide cache during score downloads, even on
     // a cold open. The same coalesced queue handles arriving score batches.

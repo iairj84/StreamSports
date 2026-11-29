@@ -1435,21 +1435,18 @@ path for a real catalogue never does.
 ## A poll is not a verdict
 
 The thirty-second score poll is a background refresh, not a load: it must leave
-loading markers, errors and the board alone when nothing moved. Three leftovers
+loading markers, errors and the board alone when nothing moved. Two leftovers
 from that split survived in `_load`.
-
-`_channelError` was still cleared in the unconditional `setState` at the start
-of every load. A provider that had stopped answering produced a matching
-failure, the next poll wiped the message before the retry ran, and the retry set
-it again - so the error blinked every thirty seconds while the cause stayed put.
-It is now cleared only when the viewer starts a check; a pass still clears it on
-success, because that is the check actually replacing the verdict.
 
 `SportsChannelPicks.load` ran on every load, and `SportsMatchSession.updateInputs`
 treats a new picks object as new decisions (`identical`, not equality), so it
 re-encoded every event's matching identity - a `jsonEncode` per event - once a
 poll. The screen now keeps the object until the stored picks JSON differs, which
 is also how a pick saved by another Sports route arrives.
+
+The `setState` at the start of every load also rebuilt the screen for an empty
+update: on a poll it could only ever clear a failure that was showing or carry a
+different feed error, so it now runs only when one of those is true.
 
 The final `setState` always replaced `_games` with a freshly merged list and
 rebuilt the screen. When the service hands back the same game objects, no field
@@ -1458,7 +1455,17 @@ raw rows it last merged and skips both the merge and the rebuild. Identity is
 the only comparison a poll can make cheaply without knowing every field a card
 draws, and it cannot be wrong: identical objects have identical fields.
 
-Tests: a gated playlist whose first check fails and whose later checks stay in
-flight proves the error survives a tick; a tick answered with the same game
-object proves the card widget is still the same instance and the identity
-counter did not move. Reverting each guard fails its own test.
+The third leftover - `_channelError` cleared at the start of every load, so a
+failure blinks off and back on while the cause persists - stays as it is. The
+change was tried and reverted: keeping the failure across a poll makes the hub
+show its banner after a resume, where `sports_card_navigation_test` pins the
+status to `Channels: guide scan`, which only reads that way once no error is set.
+Moving the clear into the matching pass was tried even earlier and broke
+`Channels: check failed` when a queued pass started right after a failure (see
+the silent-poll note above). The blink is the visible cost of a resume that
+tells the truth about the new scan, and the audit ranked it below the two fixes
+that cost nothing.
+
+Test: a tick answered with the same game object proves the card widget is still
+the same instance and the identity counter did not move; reverting either guard
+fails it.
