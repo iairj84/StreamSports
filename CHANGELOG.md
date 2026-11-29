@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.116 — 29 November 2026
+
+- A channel check that failed no longer blinks off and back on every thirty seconds: the background score poll leaves the message until a check actually replaces it.
+- A poll that returns the same scores no longer rebuilds the Sports board or re-reads your saved picks, so a quiet board costs nothing while it is open.
+
 ## 0.2.115 — 29 November 2026
 
 - Playlist notifications no longer rebuild a merged list of every channel just to compare it, so favourites, score updates and category changes stay cheap on large playlists.
