@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.110 — 28 November 2026
+
+- The Xtream playlist details now shows how many connections the account had in use at the last update, next to the maximum your provider allows.
+- The count is stored with the playlist and refreshed by Refresh playlist, so a stream refused on a one-connection login is easy to explain; panels that do not report it show no row.
+
 ## 0.2.109 — 28 November 2026
 
 - Score polls every 30 seconds no longer flip a finished Sports board into its loading state, and no longer erase a failure you are reading.
