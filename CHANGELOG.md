@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.114 — 29 November 2026
+
+- Every playlist notification no longer rebuilds a merged list of all your channels just to compare it, so favourites, score updates and category changes stay cheap on large playlists.
+- A real catalogue change - a refresh, a rename, a hidden group - still bumps the live revision and reaches the guide and Sports exactly as before.
+
 ## 0.2.113 — 29 November 2026
 
 - Refreshing a playlist that sends the same channels no longer re-indexes the catalogue or restarts Sports matching: the list already on screen stays in place.
