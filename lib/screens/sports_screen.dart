@@ -136,6 +136,14 @@ class _SportsScreenState extends State<SportsScreen>
   late final StorageService _storage;
   late final SportsChannelMatcher _matcher;
   late SportsChannelPicks _picks;
+  /// The stored picks JSON [_picks] was parsed from. A poll compares it before
+  /// rebuilding the object, so an unchanged poll keeps the same instance and
+  /// the match session can reuse every event's encoded identity.
+  String? _picksSource;
+  /// The raw score rows the board was last merged from. A poll that hands back
+  /// these same objects cannot have changed a field, so neither the merge nor
+  /// the rebuild is repeated.
+  List<SportsGame> _scoreRows = const [];
   late SportsFollows _follows;
   SportsFavoritesFilter _favoritesFilter = SportsFavoritesFilter.all;
   SportsFavoritesFilter _browseFavoritesFilter = SportsFavoritesFilter.all;
@@ -279,6 +287,17 @@ class _SportsScreenState extends State<SportsScreen>
     // beside the games it is flipping between.
     final redZone = _redZoneCard(day);
     return redZone == null ? merged : [redZone, ...merged];
+  }
+
+  /// True when [next] differs from [current] by length or object identity.
+  /// Identical game objects cannot differ in a field, which is what lets a
+  /// poll skip re-merging and rebuilding a board that has not moved.
+  static bool _replacedGames(List<SportsGame> next, List<SportsGame> current) {
+    if (next.length != current.length) return true;
+    for (var i = 0; i < next.length; i++) {
+      if (!identical(next[i], current[i])) return true;
+    }
+    return false;
   }
 
   List<SportsGame> _withExtras(List<SportsGame> games, DateTime day) =>
@@ -764,6 +783,7 @@ class _SportsScreenState extends State<SportsScreen>
     _storage = context.read<StorageService>();
     _matcher = SportsChannelMatcher.shared(context.read<EpgService>());
     _picks = SportsChannelPicks.load(_storage);
+    _picksSource = _storage.getSportsChannelPicks();
     _follows = SportsFollows.load(_storage);
     _leagues = _savedLeagues();
     _browseFavoritesFilter = _favoritesFilter;
@@ -930,7 +950,14 @@ class _SportsScreenState extends State<SportsScreen>
               : 'Loading sports';
     }
     // Another Sports route (including multiview) may have changed a saved pick.
-    _picks = SportsChannelPicks.load(_storage);
+    // Re-parse only when the stored decisions moved: replacing the object on
+    // every poll made the session treat all picks as changed and re-encode
+    // every event's matching identity for nothing.
+    final picksSource = _storage.getSportsChannelPicks();
+    if (picksSource != _picksSource) {
+      _picksSource = picksSource;
+      _picks = SportsChannelPicks.load(_storage);
+    }
     _pullActivity.value = null;
     if (!silent) _channelActivity.value = null;
     final day = _day;
@@ -943,24 +970,32 @@ class _SportsScreenState extends State<SportsScreen>
           null; // In-flight work for another day will discard its result.
     }
     final service = widget.scores ?? SportsService.instance;
-    setState(() {
-      // A fresh check supersedes any previous channel failure, whichever load
-      // started it; the pass's own outcome replaces this immediately.
-      _channelError = null;
-      if (!background) {
+    final scoreError = service.errorForDay(_eventLeagues, day);
+    if (!background) {
+      setState(() {
+        // A check the viewer started supersedes any previous channel failure;
+        // the pass's own outcome replaces this immediately. A background poll
+        // must leave it alone: clearing it made a matching failure that had not
+        // gone away blink off and back on every thirty seconds.
+        _channelError = null;
         _loading = true;
         _error = null;
         _nextGame = null;
         _nextGameLooked = false;
-      }
-      // Only a viewer-initiated load replaces the board with cached events; a
-      // refresh and a poll both keep what is on screen until new rows arrive.
-      if (!silent) {
-        _games =
-            _withExtras(service.cachedGamesForDay(_eventLeagues, day), day);
-      }
-      _scoreError = service.errorForDay(_eventLeagues, day);
-    });
+        // Only a viewer-initiated load replaces the board with cached events; a
+        // refresh and a poll both keep what is on screen until new rows arrive.
+        if (!silent) {
+          final cached = service.cachedGamesForDay(_eventLeagues, day);
+          _scoreRows = cached;
+          _games = _withExtras(cached, day);
+        }
+        _scoreError = scoreError;
+      });
+    } else if (scoreError != _scoreError) {
+      // The only thing a poll changes before its rows arrive is the feed error
+      // it reports, so repaint for that and nothing else.
+      setState(() => _scoreError = scoreError);
+    }
     // Warm the existing channel/guide cache during score downloads, even on
     // a cold open. The same coalesced queue handles arriving score batches.
     unawaited(_rematch(token));
@@ -989,7 +1024,10 @@ class _SportsScreenState extends State<SportsScreen>
               debugPrint(
                   'IPTV_SPORTS scores=progress events=${games.length} ms=${audit.elapsedMilliseconds}');
             }
-            setState(() => _games = _withExtras(games, day));
+            setState(() {
+              _scoreRows = games;
+              _games = _withExtras(games, day);
+            });
             _ensureInitialFocus();
             unawaited(_rematch(token, 'Auto · new events'));
           });
@@ -1013,15 +1051,26 @@ class _SportsScreenState extends State<SportsScreen>
           'IPTV_SPORTS scores=done events=${games.length} ms=${audit.elapsedMilliseconds}');
     }
     _scoreActivity.value = null;
-    setState(() {
-      _scoreError = service.errorForDay(_eventLeagues, day);
-      _games = _withExtras(games, day);
-      _loading = false;
+    final nextScoreError = service.errorForDay(_eventLeagues, day);
+    // A poll that hands back the same game objects cannot have moved a score,
+    // a clock or a status, so the merged board and every card on it stay as
+    // they are. Rebuilding both was what a quiet tick still cost.
+    if (background &&
+        nextScoreError == _scoreError &&
+        !_replacedGames(games, _scoreRows)) {
       _lastLoadCompleted = _now;
-      _error = _games.isEmpty ? _scoreError : null;
-      final heroKey = _heroGame == null ? null : _gameKey(_heroGame!);
-      _heroGame = _games.where((g) => _gameKey(g) == heroKey).firstOrNull;
-    });
+    } else {
+      setState(() {
+        _scoreError = nextScoreError;
+        _scoreRows = games;
+        _games = _withExtras(games, day);
+        _loading = false;
+        _lastLoadCompleted = _now;
+        _error = _games.isEmpty ? _scoreError : null;
+        final heroKey = _heroGame == null ? null : _gameKey(_heroGame!);
+        _heroGame = _games.where((g) => _gameKey(g) == heroKey).firstOrNull;
+      });
+    }
     _ensureInitialFocus();
     // Saved choices, channel names and broadcasters are available first;
     // the more expensive guide lookup can then enrich those results.

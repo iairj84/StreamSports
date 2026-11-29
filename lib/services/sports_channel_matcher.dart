@@ -1859,9 +1859,21 @@ class SportsChannelMatcher {
     return changed;
   }
 
+  /// How many event identities have been encoded. A pass that reuses its picks
+  /// and its game models must not add to this; a poll that rebuilt either did.
+  @visibleForTesting
+  static int identityComputations = 0;
+
   /// Inputs that affect channel evidence. Score/clock updates deliberately do
   /// not invalidate matching; fixture, broadcast and manual-pick changes do.
   static String matchingIdentity(SportsGame g, SportsMatchPicks picks,
+      {bool includeBroadcasts = true, bool includePick = true}) {
+    identityComputations++;
+    return _matchingIdentity(g, picks,
+        includeBroadcasts: includeBroadcasts, includePick: includePick);
+  }
+
+  static String _matchingIdentity(SportsGame g, SportsMatchPicks picks,
           {bool includeBroadcasts = true, bool includePick = true}) =>
       jsonEncode([
         g.league.id,

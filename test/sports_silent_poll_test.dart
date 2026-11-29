@@ -22,6 +22,7 @@ import 'package:nox_iptv/services/sports_service.dart';
 import 'package:nox_iptv/services/storage_service.dart';
 import 'package:nox_iptv/utils/route_observer.dart';
 import 'package:nox_iptv/utils/tv_theme.dart';
+import 'package:nox_iptv/widgets/sports_activity_status.dart';
 
 import 'live_layout_test_support.dart';
 
@@ -76,6 +77,21 @@ class _HeldScores extends SportsService {
     final request = Completer<List<SportsGame>>();
     requests.add(request);
     return request.future;
+  }
+}
+
+/// The first channel check fails outright; later ones stay in flight until the
+/// test opens the gate, so a poll can be observed while a failure is on screen.
+class _GatedPlaylist extends LayoutPlaylist {
+  _GatedPlaylist(super.storage, super.db);
+
+  final gate = Completer<void>();
+  int checks = 0;
+
+  @override
+  Future<void> ensureLiveChannelsLoaded() async {
+    if (++checks == 1) throw StateError('provider offline');
+    await gate.future;
   }
 }
 
@@ -194,6 +210,134 @@ void main() {
     expect(find.text('2'), findsWidgets,
         reason: 'The polled score still reaches the cards');
     expect(_status(tester), contains('Events: loaded'));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    SportsChannelMatcher.disposeShared();
+    await tester.pump(const Duration(minutes: 21));
+  });
+
+  testWidgets('a poll keeps a channel failure the viewer is reading',
+      (tester) async {
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    setLayoutPreferences({'sports_online_extras': false});
+    final storage = StorageService();
+    await storage.init();
+    await storage.setSportsAddedLeagues(['nhl']);
+    await storage.setSportsLeagues(['nhl']);
+    await storage.setSportsChannelFilter('all');
+    final prefs = AppPreferences(storage);
+    await prefs.init();
+    prefs.isTelevision = true;
+    final playlist = _GatedPlaylist(storage, CatalogDatabase());
+    addTearDown(() {
+      if (!playlist.gate.isCompleted) playlist.gate.complete();
+    });
+    final playback = LayoutPlayback(storage, playlist);
+    final guide = LayoutEpg(storage);
+    final scores = _HeldScores();
+    addTearDown(() {
+      playlist.dispose();
+      guide.dispose();
+      prefs.dispose();
+    });
+    Future<void> flush() async {
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    await tester
+        .pumpWidget(_hub(storage, prefs, playlist, playback, guide, scores));
+    await tester.pump();
+    for (final request in scores.requests) {
+      if (!request.isCompleted) request.complete([scores.game('0')]);
+    }
+    await flush();
+    String? channelError() => tester
+        .widget<SportsActivityStatus>(find.byType(SportsActivityStatus).first)
+        .channelError;
+    expect(channelError(), isNotNull,
+        reason: 'The failed check is reported, not hidden');
+
+    // The tick starts a new check, which is still running. The failure stays
+    // until that check actually replaces it: clearing it here flashed the
+    // error off and back on every thirty seconds while the provider stayed
+    // unreachable.
+    await tester.pump(const Duration(seconds: 31));
+    expect(channelError(), isNotNull,
+        reason: 'A poll is not a verdict on the last channel check');
+
+    playlist.gate.complete();
+    for (final request in scores.requests) {
+      if (!request.isCompleted) request.complete([scores.game('0')]);
+    }
+    await flush();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    SportsChannelMatcher.disposeShared();
+    await tester.pump(const Duration(minutes: 21));
+  });
+
+  testWidgets('a poll that hands back the same games rebuilds nothing',
+      (tester) async {
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    setLayoutPreferences({'sports_online_extras': false});
+    final storage = StorageService();
+    await storage.init();
+    await storage.setSportsAddedLeagues(['nhl']);
+    await storage.setSportsLeagues(['nhl']);
+    await storage.setSportsChannelFilter('all');
+    final prefs = AppPreferences(storage);
+    await prefs.init();
+    prefs.isTelevision = true;
+    final playlist = LayoutPlaylist(storage, CatalogDatabase());
+    final playback = LayoutPlayback(storage, playlist);
+    final guide = LayoutEpg(storage);
+    final scores = _HeldScores();
+    addTearDown(() {
+      playlist.dispose();
+      guide.dispose();
+      prefs.dispose();
+    });
+    Future<void> flush() async {
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+    }
+
+    // The same object the service will hand back on the next tick.
+    final live = scores.game('1');
+    await tester
+        .pumpWidget(_hub(storage, prefs, playlist, playback, guide, scores));
+    await tester.pump();
+    for (final request in scores.requests) {
+      if (!request.isCompleted) request.complete([live]);
+    }
+    await flush();
+    final cards = find.byWidgetPredicate((w) =>
+        w.key is ValueKey<String> &&
+        (w.key as ValueKey<String>).value.startsWith('card-nhl:'));
+    expect(cards, findsWidgets);
+    final card = tester.widget<Widget>(cards.first);
+    final identities = SportsChannelMatcher.identityComputations;
+
+    await tester.pump(const Duration(seconds: 31));
+    for (final request in scores.requests) {
+      if (!request.isCompleted) request.complete([live]);
+    }
+    await flush();
+    expect(identical(tester.widget<Widget>(cards.first), card), isTrue,
+        reason: 'No score, clock or status moved, so the card is untouched');
+    expect(SportsChannelMatcher.identityComputations, identities,
+        reason: 'The poll reuses the picks and models it already had');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     SportsChannelMatcher.disposeShared();

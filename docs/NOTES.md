@@ -1431,3 +1431,34 @@ empty, so reading it there is free - and it keeps a harness that supplies its
 own list, as the layout fixtures do, able to clear it and still bump the
 revision. That is now the only case that reads the getter, and the notification
 path for a real catalogue never does.
+
+## A poll is not a verdict
+
+The thirty-second score poll is a background refresh, not a load: it must leave
+loading markers, errors and the board alone when nothing moved. Three leftovers
+from that split survived in `_load`.
+
+`_channelError` was still cleared in the unconditional `setState` at the start
+of every load. A provider that had stopped answering produced a matching
+failure, the next poll wiped the message before the retry ran, and the retry set
+it again - so the error blinked every thirty seconds while the cause stayed put.
+It is now cleared only when the viewer starts a check; a pass still clears it on
+success, because that is the check actually replacing the verdict.
+
+`SportsChannelPicks.load` ran on every load, and `SportsMatchSession.updateInputs`
+treats a new picks object as new decisions (`identical`, not equality), so it
+re-encoded every event's matching identity - a `jsonEncode` per event - once a
+poll. The screen now keeps the object until the stored picks JSON differs, which
+is also how a pick saved by another Sports route arrives.
+
+The final `setState` always replaced `_games` with a freshly merged list and
+rebuilt the screen. When the service hands back the same game objects, no field
+on the board can have changed, so the poll compares object identity against the
+raw rows it last merged and skips both the merge and the rebuild. Identity is
+the only comparison a poll can make cheaply without knowing every field a card
+draws, and it cannot be wrong: identical objects have identical fields.
+
+Tests: a gated playlist whose first check fails and whose later checks stay in
+flight proves the error survives a tick; a tick answered with the same game
+object proves the card widget is still the same instance and the identity
+counter did not move. Reverting each guard fails its own test.
