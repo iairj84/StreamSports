@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.118 — 29 November 2026
+
+- Opening the Sports hub during startup no longer matches the guide twice: the first pass waits for the guide cache to finish loading, so a cold open costs one pass instead of two.
+- Scores still appear straight away; only channel matching waits for the guide.
+
 ## 0.2.117 — 29 November 2026
 
 - A poll that returns the same scores no longer rebuilds the Sports board or re-reads your saved picks, so a quiet board costs nothing while it is open.
