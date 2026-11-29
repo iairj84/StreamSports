@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.111 — 28 November 2026
+
+- Each Xtream playlist's details panel now has a check button beside Active connections that re-reads the count from your provider with a single login request, without updating the playlist or interrupting anything playing.
+- A failed check keeps the last known number and reports it, and a panel that does not report the field shows a dash.
+
 ## 0.2.110 — 28 November 2026
 
 - The Xtream playlist details now shows how many connections the account had in use at the last update, next to the maximum your provider allows.
