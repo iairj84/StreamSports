@@ -790,6 +790,11 @@ class SportsChannelMatcher {
   final _relatedCache = <String, (List<int>, DateTime)>{};
   String? _preparedFor;
   int? _catalogueFingerprint;
+
+  /// Day passes started, so a test can tell a refresh that ran silently from
+  /// one that never ran at all.
+  @visibleForTesting
+  int dayPasses = 0;
   SportsMatchDiskCache? _diskCache;
   Object? _discoveryKey;
   DateTime? _discoveryUntil;
@@ -1916,6 +1921,7 @@ class SportsChannelMatcher {
       void Function(SportsWorkProgress)? onStatus,
       void Function(List<SportsGame>)? onGuideEvents,
       void Function(SportsGuideDiscovery)? onGuideProgress}) async {
+    dayPasses++;
     if (!includeGuide || (onGuideEvents == null && onGuideProgress == null)) {
       return _matchDayProgressive(games, picks,
           limit: limit,

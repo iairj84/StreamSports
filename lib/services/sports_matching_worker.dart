@@ -710,6 +710,7 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
           void Function(List<SportsGame>)? onGuideEvents,
           void Function(SportsGuideDiscovery)? onGuideProgress}) =>
       _run(() async {
+        dayPasses++;
         await _ensureIndex(onStatus);
         await _syncGuide(onStatus, includeGuide);
         var discoverInMatcher =

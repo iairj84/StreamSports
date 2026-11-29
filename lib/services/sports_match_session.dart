@@ -69,6 +69,22 @@ class SportsMatchSession {
 
   int get recheckingCount => _stale.length;
 
+  /// True while [checked] omits results only because they aged out: the next
+  /// pass refreshes known answers rather than examining anything new.
+  bool get hasDueRechecks => _stale.isNotEmpty;
+
+  /// True once this event has any completed check recorded, even one that has
+  /// since aged out of [checked]. Cards use it to tell "never examined" from
+  /// "examined, now being refreshed": only the first is still pending, so an
+  /// aged result keeps its channels and its place in the Possible filter while
+  /// the silent re-check runs. It clears when the evidence that produced the
+  /// result stops being usable, which is a real reset.
+  bool wasCompleted(String key) => _completed.containsKey(key);
+
+  /// Events holding a completed check, stale ones included - what the board has
+  /// an answer for, as opposed to [checked], which is the work left.
+  int get completedCount => _completed.length;
+
   void updateInputs(List<SportsGame> games, SportsMatchPicks picks,
       int catalogue, DateTime now,
       {Object? evidenceVersion}) {

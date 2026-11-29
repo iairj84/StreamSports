@@ -189,7 +189,11 @@ class _SportsScreenState extends State<SportsScreen>
   final _moreEventsActivity = ValueNotifier<bool>(false);
   final _activityReason = ValueNotifier<String>('Loading sports');
   final _pullActivity = ValueNotifier<String?>(null);
-  bool _pending(SportsGame g) => !_checkedGames.contains(_gameKey(g));
+  // A card is pending only until this event has ever completed a check. An
+  // aged result being refreshed keeps its channels; treating "due again" as
+  // "not checked" used to flash every live card back to a spinner each time
+  // its five-minute memory ran out. See SportsMatchSession.wasCompleted.
+  bool _pending(SportsGame g) => !_matchSession.wasCompleted(_gameKey(g));
   void _onChannelActivity() {
     // Only stage changes notify visible card footers. Per-entry counters never
     // rebuild the grid, player or every pending card.
@@ -1093,9 +1097,18 @@ class _SportsScreenState extends State<SportsScreen>
           _checkedGames.length == _games.length) {
         return;
       }
+      // Known answers past their horizon are refreshed without touching the
+      // board: same inputs, every event already has a result. Only new evidence
+      // or a new event is worth a spinner and a status label.
+      final dueOnly = signature == _lastMatchSignature &&
+          _matchSession.hasDueRechecks &&
+          !_games.any((g) => !_matchSession.wasCompleted(_gameKey(g)));
       try {
-        if (!_loading && !_matching) _activityReason.value = reason;
-        final completedSignature = await _matchVisibleGames(scope);
+        if (!_loading && !_matching && !dueOnly) {
+          _activityReason.value = reason;
+        }
+        final completedSignature =
+            await _matchVisibleGames(scope, silent: dueOnly);
         // Record completed work even if a score poll queued a follow-up. The
         // follow-up compares actual evidence inputs and usually becomes a no-op.
         if (completedSignature != null &&
@@ -1187,17 +1200,24 @@ class _SportsScreenState extends State<SportsScreen>
     return true;
   }
 
-  Future<Object?> _matchVisibleGames(String scope) async {
+  /// [silent] marks a refresh of results that only aged out. It runs the same
+  /// matching work but publishes no progress, so nothing on screen changes
+  /// (see [_pending]): no spinner, no "Channels: … events left", no card
+  /// entering or leaving the Possible filter for work the viewer did not ask
+  /// for and cannot see the result of until it lands.
+  Future<Object?> _matchVisibleGames(String scope, {bool silent = false}) async {
     final audit = const bool.fromEnvironment('IPTV_PROFILE_SPORTS')
         ? (Stopwatch()..start())
         : null;
     var lastAudit = -1000;
     if (audit != null) {
-      debugPrint('IPTV_SPORTS pass=start events=${_games.length}');
+      debugPrint(
+          'IPTV_SPORTS pass=${silent ? 'refresh' : 'start'} events=${_games.length}');
     }
-    if (!_matching) setState(() => _matching = true);
+    if (!_matching && !silent) setState(() => _matching = true);
     final playlist = context.read<PlaylistManager>();
     void status(SportsWorkProgress update) {
+      if (silent) return;
       if (audit != null && audit.elapsedMilliseconds - lastAudit >= 1000) {
         lastAudit = audit.elapsedMilliseconds;
         debugPrint(
@@ -3642,7 +3662,10 @@ class _SportsScreenState extends State<SportsScreen>
             pull: _pullActivity,
             active: active,
             eventCount: _games.length,
-            checkedCount: _checkedGames.length,
+            // Completed answers, not the work left: during a silent refresh
+            // `_checkedGames` shrinks for a moment and would otherwise report
+            // "not all checked" without anything actually missing.
+            checkedCount: _matchSession.completedCount,
             error: _channelError ?? _scoreError,
             refreshButton: _buildScoreRefresh()),
       );

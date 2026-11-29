@@ -1210,6 +1210,28 @@ uses; evidence still reaches the revision through `_reloadCaches` reporting a
 real change. `currentGuideRevision` was already gated on `evidenceChanged`, so
 nothing else had to move.
 
+## An aged result is refreshed, not reset
+
+Sports remembered each fixture's match past its own transitions, but "due
+again" and "never checked" were the same fact to the screen: any result that
+aged out of `SportsMatchSession.checked` made the card pending again, so every
+live fixture flashed back to a spinner and re-entered the Possible filter each
+time its five-minute memory ran out. Nothing was wrong with the matches - the
+published flag simply meant two things.
+
+A completed check now stays completed for display purposes
+(`wasCompleted`/`completedCount`) even when it is stale, and `checked` keeps
+its meaning as the work left to do. The session exposes `hasDueRechecks`, and a
+pass forced only by aged results - same signature, no event without a completed
+check - runs silent: no `_matching` state, no progress in the status line. The
+board is byte-identical before and after, so the safety net for channel
+rotation stays in place without being visible.
+
+Blanking the whole pass instead would lose that safety net; raising the live
+horizon would only make the churn rarer, not gone. The remaining feedback for a
+finished event with no coverage is the Possible filter dropping it once, which
+is its documented promise ("events still being checked").
+
 ## A structural fingerprint for the live catalogue
 
 `PlaylistManager.notifyListeners()` used to bump `liveRevision` unconditionally,
