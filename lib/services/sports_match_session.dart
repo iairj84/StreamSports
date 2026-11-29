@@ -19,6 +19,14 @@ class SportsMatchSession {
   int get retainedEventCount => _retained.length;
   void discardHiddenResults() => _retained.clear();
   Map<String, String> identities = const {};
+  int _identitiesRevision = 0;
+
+  /// Bumped whenever [identities] changes content. A matching signature can
+  /// compare this int instead of the map, which only compared equal while the
+  /// same instance was kept: a refactor that rebuilt an equal map would have
+  /// silently looked like new evidence and cost a pass for nothing.
+  int get identitiesRevision => _identitiesRevision;
+
   Map<String, String> _fixtures = const {};
   Map<String, SportsGame> _games = const {};
   Map<String, String?> _pickIds = const {};
@@ -38,6 +46,7 @@ class SportsMatchSession {
   SportsMatchSession copy() =>
       SportsMatchSession(maxRetainedEvents: maxRetainedEvents)
         ..identities = identities
+        .._identitiesRevision = _identitiesRevision
         .._fixtures = _fixtures
         .._games = _games
         .._pickIds = _pickIds
@@ -230,7 +239,10 @@ class SportsMatchSession {
     _evidenceVersions.removeWhere((key, _) => !kept.containsKey(key));
     _stale.removeWhere(
         (key) => !kept.containsKey(key) || !_completed.containsKey(key));
-    if (!mapEquals(identities, ids)) identities = ids;
+    if (!mapEquals(identities, ids)) {
+      identities = ids;
+      _identitiesRevision++;
+    }
     if (!mapEquals(_fixtures, fixtures)) _fixtures = fixtures;
     _games = current;
     _pickIds = pickIds;

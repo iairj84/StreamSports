@@ -1131,7 +1131,10 @@ class _SportsScreenState extends State<SportsScreen>
       playlist.liveRevision,
       guide.changeRevision,
       guide.currentGuideRevision,
-      _matchSession.identities
+      // The encoded identities as a revision int, not the map itself: the old
+      // signature compared equal only because updateInputs kept one Map instance
+      // for equal content, which any future refactor could have broken quietly.
+      _matchSession.identitiesRevision
     );
   }
 

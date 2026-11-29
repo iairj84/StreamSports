@@ -523,4 +523,28 @@ void main() {
         -100);
     expect(sportsAnchorDelta({'a': 0, 'b': 100}, {}, 125, 100), 0);
   });
+  test('the identities revision tracks content, not the map instance', () {
+    // Same evidence on a new model: the encoded identities are equal, so the
+    // revision a matching signature carries must not move.
+    final revision = session.identitiesRevision;
+    final identities = session.identities;
+    session.updateInputs([game()], _Picks(), 1, now);
+    expect(session.identitiesRevision, revision,
+        reason: 'Equal evidence is not a new pass');
+    expect(session.identities, same(identities),
+        reason: 'The map is reused for equal content');
+
+    // New evidence has to move the revision; the map instance alone used to be
+    // the whole signal, which is what a refactor could have broken quietly.
+    session.updateInputs([game(away: 'Leeds United')], _Picks(), 1, now);
+    expect(session.identitiesRevision, greaterThan(revision));
+    expect(session.identities, isNot(same(identities)));
+  });
+  test('a copy keeps the identities revision its signature was saved with',
+      () {
+    complete([strong]);
+    final copy = session.copy();
+    expect(copy.identitiesRevision, session.identitiesRevision);
+    expect(copy.identities, session.identities);
+  });
 }

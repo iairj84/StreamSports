@@ -1488,3 +1488,22 @@ only matching waits.
 The test holds `initialCacheReady` open, opens the hub, and asserts no pass ran
 while the board already showed its event. Without the gate the same run starts
 two passes.
+
+## A signature is not a place for object identity
+
+The Sports matching signature contained `_matchSession.identities`, a `Map`. It
+compared equal only because `updateInputs` keeps the same map instance when the
+encoded identities are equal (`mapEquals` before replacing). That is a real
+guarantee today, but it lives in another class: a refactor that rebuilt an equal
+map, or a copy that recreated it, would make the signature look different and
+run a full pass for evidence that had not changed.
+
+`SportsMatchSession.identitiesRevision` is now the signal. It increments in the
+same branch that replaces the map and nowhere else, and `copy()` carries it, so
+a restored board's saved signature still matches the session it came from. The
+screen puts that int in the signature instead of the map, which also keeps the
+signature cheap to compare on a big day.
+
+The test pins both directions: equal evidence on a new model leaves the revision
+and the map instance alone, new evidence moves both, and a copy keeps the
+revision it was saved with. Dropping the increment fails it.
