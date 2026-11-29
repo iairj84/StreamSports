@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.113 — 29 November 2026
+
+- Refreshing a playlist that sends the same channels no longer re-indexes the catalogue or restarts Sports matching: the list already on screen stays in place.
+- A refresh that does change channels still replaces them, so renames, removals and new channels reach the guide and Sports exactly as before.
+
 ## 0.2.112 — 29 November 2026
 
 - Live cards no longer flash back to a spinner every few minutes: a result that merely ages out is now refreshed in the background, with no channel-check status and no card leaving the Possible filter.
