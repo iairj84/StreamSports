@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.112 — 29 November 2026
+
+- Live cards no longer flash back to a spinner every few minutes: a result that merely ages out is now refreshed in the background, with no channel-check status and no card leaving the Possible filter.
+- Live fixtures are still re-checked on their five-minute horizon, so the rotation safety net is unchanged; the board only changes if the new result differs.
+
 ## 0.2.111 — 28 November 2026
 
 - Each Xtream playlist's details panel now has a check button beside Active connections that re-reads the count from your provider with a single login request, without updating the playlist or interrupting anything playing.
