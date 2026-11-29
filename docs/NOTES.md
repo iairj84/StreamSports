@@ -1422,8 +1422,12 @@ The merge is a pure function of the sessions, same order and same
 last id it saw. Same answer, no allocation. Count plus the ends still catches an
 emptied or replaced merge.
 
-The test counts reads of the getter itself: a manager that tallies `channels`
-notifies four times and must still read it zero times. With the old line the
-count is one, which is exactly the regression this pins down - and a harness
-that overrides `channels` no longer needs the stamp to notice, because nothing
-in the manager reads that override any more.
+The test counts reads of the getter itself: a manager with a loaded playlist
+notifies three times and must not read `channels` once. With the old line the
+count climbs on every notification, which is exactly the regression this pins.
+
+A manager with no sessions at all has nothing to walk. In the app its merge is
+empty, so reading it there is free - and it keeps a harness that supplies its
+own list, as the layout fixtures do, able to clear it and still bump the
+revision. That is now the only case that reads the getter, and the notification
+path for a real catalogue never does.

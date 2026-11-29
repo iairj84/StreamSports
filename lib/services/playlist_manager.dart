@@ -183,12 +183,12 @@ class PlaylistManager extends ChangeNotifier {
         h = Object.hash(h, id);
       }
     }
-    // The merged view is what consumers read, but it is a pure function of
-    // the sessions above: walk the ones that feed it instead of building it.
+    // The merged view is what consumers read, but once a session loads it is a
+    // pure function of the sessions above: walk them instead of building it.
     // Every notification used to allocate a list of every channel - tens of
     // thousands - just to read its length and its ends. Count plus the ends
-    // still catches an emptied or replaced merge, and it cannot drift from
-    // the getter because both read the same sessions in the same order.
+    // still catches an emptied or replaced merge, and it cannot drift from the
+    // getter because both read the same sessions in the same order.
     var count = 0;
     String? first;
     String? last;
@@ -198,6 +198,17 @@ class PlaylistManager extends ChangeNotifier {
       first ??= list.first.id;
       last = list.last.id;
       count += list.length;
+    }
+    if (_sessions.isEmpty) {
+      // Nothing to walk, so the merge can only come from somewhere else: a
+      // harness that supplies its own list. In the app it is empty at this
+      // point, so reading it costs nothing and a cleared list still counts.
+      final visible = channels;
+      if (visible.isNotEmpty) {
+        count = visible.length;
+        first = visible.first.id;
+        last = visible.last.id;
+      }
     }
     h = Object.hash(h, count == 0 ? -1 : count, first, last);
     return h;

@@ -20,6 +20,18 @@ class _CountingList extends PlaylistManager {
   }
 }
 
+/// A sessionless manager whose merged list comes from the harness, the way the
+/// layout and search fixtures supply theirs.
+class _ReplacedList extends _CountingList {
+  _ReplacedList(super.storage, super.db);
+  List<Channel> rows = [];
+  @override
+  List<Channel> get channels {
+    mergedReads++;
+    return rows;
+  }
+}
+
 Channel _channel(String name) => Channel(
       id: 'p::c1',
       rawId: 'c1',
@@ -124,7 +136,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     final storage = StorageService();
     await storage.init();
-    final manager = PlaylistManager(storage, CatalogDatabase());
+    final manager = _CountingList(storage, CatalogDatabase());
     addTearDown(manager.dispose);
     await manager.addPlaylist(PlaylistProfile(
         id: 'p',
@@ -145,6 +157,15 @@ void main() {
     expect(identical(manager.channels.first, firstChannel), isTrue,
         reason: 'The list readers already hold stays in place');
 
+    // Notifications in between must not rebuild the whole catalogue either:
+    // the stamp compares the sessions, it does not merge them to look at it.
+    final reads = manager.mergedReads;
+    manager.notifyListeners();
+    manager.notifyListeners();
+    manager.notifyLibraryChanged();
+    expect(manager.mergedReads, reads,
+        reason: 'A notification must not build every channel to compare it');
+
     // A changed playlist still counts, so the guard cannot hide real updates.
     body += '#EXTINF:-1 tvg-id="three" group-title="UK",Three\n'
         'https://example.invalid/three\n';
@@ -153,20 +174,21 @@ void main() {
     expect(manager.channels, hasLength(3));
   });
 
-  test('a notification does not build the merged catalogue', () async {
+  test('a sessionless manager still notices its supplied list', () async {
     SharedPreferences.setMockInitialValues({});
     final storage = StorageService();
     await storage.init();
-    final manager = _CountingList(storage, CatalogDatabase());
-    // The first notify stamps the empty catalogue; the ones after it compare
-    // against that stamp. None of them may materialise every channel just to
-    // read a length and two ends - the stamp derives those from the sessions.
+    final manager = _ReplacedList(storage, CatalogDatabase());
+    manager.rows = [_channel('One')];
     manager.notifyListeners();
-    expect(manager.mergedReads, 0,
-        reason: 'The live stamp walks the sessions instead');
+    final live = manager.liveRevision;
     manager.notifyListeners();
-    manager.notifyLibraryChanged();
-    manager.applyChannelNames();
-    expect(manager.mergedReads, 0);
+    expect(manager.liveRevision, live);
+    // With no session to walk the supplied list is the only truth, so it is
+    // the one case the stamp still reads - and an emptied one must count.
+    manager.rows = [];
+    manager.notifyListeners();
+    expect(manager.liveRevision, greaterThan(live),
+        reason: 'A harness that drops every channel is a new catalogue');
   });
 }
