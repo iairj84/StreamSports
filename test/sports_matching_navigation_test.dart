@@ -430,9 +430,11 @@ void main() {
       playlist.liveRevision,
     ), scores.start);
     expect(snapshot, isNotNull);
-    final identities = snapshot!.restoreSession().identities;
-    expect(identities.length, greaterThan(1),
+    final restored = snapshot!.restoreSession();
+    expect(restored.identities.length, greaterThan(1),
         reason: 'The saved pass includes the newly discovered guide fixture');
+    // The signature carries the identities revision, and a restored session
+    // keeps it, so a saved board still compares equal to its own inputs.
     expect(
         snapshot.signature,
         (
@@ -440,7 +442,7 @@ void main() {
           playlist.liveRevision,
           epg.changeRevision,
           epg.currentGuideRevision,
-          identities,
+          restored.identitiesRevision,
         ),
         reason:
             'Queued work compares the completed inputs, not the initial ones');
