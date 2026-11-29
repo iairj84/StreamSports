@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.117 — 29 November 2026
+
+- A poll that returns the same scores no longer rebuilds the Sports board or re-reads your saved picks, so a quiet board costs nothing while it is open.
+- Channel checking itself is unchanged: a resume still reports the fresh guide scan, and a failed check still says so.
+
 ## 0.2.116 — 29 November 2026
 
 - A channel check that failed no longer blinks off and back on every thirty seconds: the background score poll leaves the message until a check actually replaces it.
