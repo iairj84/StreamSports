@@ -726,6 +726,40 @@ class PlaylistSession {
     await storage.setPlaylists(updated);
   }
 
+  Future<void>? _connectionCheckFlight;
+
+  /// Re-reads only the account's connection usage: one login request, no
+  /// catalogue work. The playlist screen's check action uses this so that
+  /// answering "is something else holding my connection?" never costs a full
+  /// update and never touches what is already loaded or playing.
+  Future<void> refreshConnectionCount() => _connectionCheckFlight ??=
+      _refreshConnectionCount()
+          .whenComplete(() => _connectionCheckFlight = null);
+
+  Future<void> _refreshConnectionCount() async {
+    // Only Xtream reports `active_cons`; a portal has no equivalent field.
+    if (!profile.isXtream) return;
+    final api = await _connectWithFallback();
+    try {
+      await _storeActiveConnections(api.activeConnections);
+    } finally {
+      api.dispose();
+    }
+    onNotify();
+  }
+
+  /// Shared by a full load and [refreshConnectionCount], so both write the
+  /// same field the same way.
+  Future<void> _storeActiveConnections(int? value) async {
+    if (value == profile.activeConnections) return;
+    profile.activeConnections = value;
+    final updated = storage
+        .getPlaylists()
+        .map((p) => p.id == profile.id ? profile : p)
+        .toList();
+    await storage.setPlaylists(updated);
+  }
+
   Future<void> _commitPortalCache({bool keepLibraryMetadata = false}) async {
     if (!profile.isStalker) return;
     final identity = portalConnectionIdentity(profile);
@@ -788,18 +822,9 @@ class PlaylistSession {
         await storage.setPlaylists(updated);
       }
       // How many connections the panel had open at this login — including
-      // streams other devices hold. "Refresh playlist" goes through this
-      // same load, so that is how the details panel's count moves; a panel
-      // that stops reporting the field clears it. See
-      // PlaylistProfile.activeConnections' doc comment.
-      if (api.activeConnections != profile.activeConnections) {
-        profile.activeConnections = api.activeConnections;
-        final updated = storage
-            .getPlaylists()
-            .map((p) => p.id == profile.id ? profile : p)
-            .toList();
-        await storage.setPlaylists(updated);
-      }
+      // streams other devices hold. A panel that stops reporting the field
+      // clears it. See PlaylistProfile.activeConnections' doc comment.
+      await _storeActiveConnections(api.activeConnections);
 
       if (!profile.includeLive) {
         liveChannels = [];

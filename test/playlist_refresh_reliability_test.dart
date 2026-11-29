@@ -164,6 +164,27 @@ void main() {
     expect(storage.getPlaylists().single.activeConnections, isNull);
   });
 
+  test('an on-demand connection check is one login request, not an update',
+      () async {
+    await session.runFullCatalogSync();
+    requests.clear();
+    activeCons = '0';
+    await session.refreshConnectionCount();
+    expect(requests, ['auth']);
+    expect(storage.getPlaylists().single.activeConnections, 0);
+    expect(session.liveChannels.single.name, 'Live fixture',
+        reason: 'The loaded catalogue must survive a connection check.');
+    expect(session.error, isNull);
+  });
+
+  test('a failed connection check keeps the last known count', () async {
+    await session.runFullCatalogSync();
+    failAction = 'auth';
+    await expectLater(session.refreshConnectionCount(), throwsException);
+    expect(storage.getPlaylists().single.activeConnections, 1);
+    expect(session.liveChannels.single.name, 'Live fixture');
+  });
+
   test('explicit account rejection does not retry backup servers', () async {
     auth = '0';
     session.profile = session.profile

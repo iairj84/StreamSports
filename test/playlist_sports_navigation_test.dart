@@ -25,6 +25,7 @@ import 'sports_teams_screen_test.dart' show RecordingStandings;
 class RefreshPlaylists extends PlaylistManager {
   RefreshPlaylists(super.storage, super.catalogDb, {this.activeConnections});
   final int? activeConnections;
+  final connectionChecks = <String>[];
   final updates = <String?>[];
   final m3u = <String>[];
   Completer<void>? pending;
@@ -58,6 +59,10 @@ class RefreshPlaylists extends PlaylistManager {
 
   @override
   Future<void> loadPlaylist(String playlistId) async => m3u.add(playlistId);
+
+  @override
+  Future<void> refreshConnectionCount(String playlistId) async =>
+      connectionChecks.add(playlistId);
 }
 
 class PendingDetails extends Details {
@@ -639,6 +644,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Max connections'), findsOneWidget);
     expect(find.text('Active connections'), findsOneWidget);
+    await tester.ensureVisible(find.byTooltip('Check connections'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Check connections'));
+    await tester.pumpAndSettle();
+    expect(manager.connectionChecks, ['one'],
+        reason: 'The row checks just this playlist, not the catalogue.');
     expect(tester.takeException(), isNull);
   });
 

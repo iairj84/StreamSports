@@ -1344,12 +1344,20 @@ provider refusing a stream on a one-connection login. Xtream's login response
 carries it as `user_info.active_cons` through the same `player_api.php` call the
 app already makes, so showing it costs no extra request.
 
-It lives on the profile beside `maxConnections` and is read from there, which
-means it is as old as the last successful authentication: Refresh playlist
-reconnects through the same load, so that is the action that moves it, and
-nothing polls it. A live gauge would mean an extra API call while the screen is
-open, per playlist, for a number panels compute lazily anyway; the snapshot
-answers what the row is for - was something else holding my slot?
+It lives on the profile beside `maxConnections` and is read from there, so it
+is as old as the last successful authentication: Refresh playlist reconnects
+through the same load, and the row carries its own check action that issues
+just the login request, so nothing polls it on a timer. A live gauge would mean
+repeated API calls while the screen is open, per playlist, for a number panels
+compute lazily anyway; a snapshot plus an on-demand check answers what the row
+is for - was something else holding my slot? - without turning a settings page
+into a monitor.
+
+The check reuses `_connectWithFallback` for the login alone and disposes the
+client it made: it never calls `loadFromCatalog`, so it cannot replace the live
+catalogue, restart a playing stream, or fail the playlist into an error state
+when the panel is momentarily unreachable. A failed check keeps the last known
+number rather than blanking the row.
 
 Zero is meaningful here, unlike `max_connections`, where 0 conventionally means
 unlimited: `active_cons: 0` says nothing was streaming anywhere. A panel that

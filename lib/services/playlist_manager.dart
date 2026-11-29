@@ -798,6 +798,12 @@ class PlaylistManager extends ChangeNotifier {
   /// by both a brand-new playlist's first add and re-saving an existing
   /// one's edited login details. Sets [_foregroundSession] so
   /// `CatalogSyncBody`'s progress fields reflect this specific playlist.
+  /// Re-reads one Xtream playlist's connection usage without reloading its
+  /// catalogue — one login request, see
+  /// [PlaylistSession.refreshConnectionCount].
+  Future<void> refreshConnectionCount(String playlistId) =>
+      _sessionFor(playlistId)?.refreshConnectionCount() ?? Future.value();
+
   Future<void> loadPlaylist(String playlistId) async {
     final session = _sessionFor(playlistId);
     if (session == null) return;

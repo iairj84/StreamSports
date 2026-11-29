@@ -176,6 +176,28 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  bool _checkingConnections = false;
+
+  /// The row's own check: one login request, no catalogue reload, so a
+  /// viewer can ask "is something else holding my connection?" without
+  /// paying for an update. See PlaylistSession.refreshConnectionCount.
+  Future<void> _refreshConnectionCount(
+      PlaylistManager playlist, PlaylistProfile profile) async {
+    if (_checkingConnections) return;
+    setState(() => _checkingConnections = true);
+    try {
+      await playlist.refreshConnectionCount(profile.id);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(
+                tr('Could not check connections. Please try again.'))));
+      }
+    } finally {
+      if (mounted) setState(() => _checkingConnections = false);
+    }
+  }
+
   Future<void> _promptForBackupServer(
       BuildContext context, PlaylistManager playlist) async {
     final controller = TextEditingController();
@@ -393,10 +415,24 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
                               _DetailRow(
                                   label: tr('Max connections'),
                                   value: '${profile.maxConnections}'),
-                            if (profile.activeConnections != null)
-                              _DetailRow(
-                                  label: tr('Active connections'),
-                                  value: '${profile.activeConnections}')
+                            _DetailRow(
+                                label: tr('Active connections'),
+                                value: profile.activeConnections == null
+                                    ? '—'
+                                    : '${profile.activeConnections}',
+                                trailing: _checkingConnections
+                                    ? const Padding(
+                                        padding: EdgeInsets.only(left: 8),
+                                        child: SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2)))
+                                    : TvAppBarButton.icon(
+                                        icon: Icons.refresh,
+                                        tooltip: tr('Check connections'),
+                                        onTap: () => _refreshConnectionCount(
+                                            playlist, profile)))
                           ] else
                             _DetailRow(
                                 label: tr('M3U URL'),
@@ -586,11 +622,16 @@ class _BackupServerRow extends StatelessWidget {
 }
 
 class _DetailRow extends StatelessWidget {
-  const _DetailRow({required this.label, required this.value, this.valueColor});
+  const _DetailRow(
+      {required this.label,
+      required this.value,
+      this.valueColor,
+      this.trailing});
 
   final String label;
   final String value;
   final Color? valueColor;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -607,6 +648,7 @@ class _DetailRow extends StatelessWidget {
               child: Text(value,
                   style:
                       TextStyle(fontFamily: 'monospace', color: valueColor))),
+          if (trailing != null) trailing!,
         ],
       ),
     );
