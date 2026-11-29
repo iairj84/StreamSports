@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.109 — 28 November 2026
+
+- Score polls every 30 seconds no longer flip a finished Sports board into its loading state, and no longer erase a failure you are reading.
+- The Sports hub keeps its channel index when only the guide changed, so returning after a guide refresh rechecks evidence without re-indexing every channel first.
+
 ## 0.2.108 — 28 November 2026
 
 - Switching a playlist between organised and provider layout now always refreshes the live catalogue, even when the stored setting ends up where it started.
