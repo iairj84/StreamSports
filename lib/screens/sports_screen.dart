@@ -462,14 +462,18 @@ class _SportsScreenState extends State<SportsScreen>
     }
     if (cached == null) return;
     _matchSession = cached.restoreSession(at: _now);
+    final playlistRevision = context.read<PlaylistManager>().liveRevision;
+    // The channel index belongs to the playlist, not the guide. A guide refresh
+    // leaves the catalogue it was built from usable, so the next pass rechecks
+    // evidence without indexing every channel again first.
+    _indexedPlaylistRevision = playlistRevision;
     // A guide refresh no longer costs the board: the completed matches stay
     // on screen, updateInputs marks them stale, and the next pass rechecks
     // them in the background. Only cards discovered *from* the old guide are
     // dropped - their evidence is the thing that changed.
     if (cached.guideVersion != _guideVersion) return;
     _guideGames = cached.guideGames;
-    _guidePlaylistRevision = context.read<PlaylistManager>().liveRevision;
-    _indexedPlaylistRevision = _guidePlaylistRevision;
+    _guidePlaylistRevision = playlistRevision;
     _lastMatchSignature = cached.signature;
     // The snapshot's guide events came from a completed scan for this exact
     // playlist and guide revision, so returning to the hub does not rescan

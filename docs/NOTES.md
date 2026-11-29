@@ -1313,3 +1313,25 @@ Board replacement stayed on `!silent` rather than `!background`: a refresh is
 `silent`, and swapping in `cachedGamesForDay` emptied the board it was
 refreshing (`unexpected scores failure retains events and permits retry` caught
 it).
+
+
+## The channel index outlives the guide it was built beside
+
+Returning to the hub restores a snapshot of the last completed board, and used
+to throw the whole restore away when the guide had changed: the early return
+sat above the playlist fields as well as the guide fields. The playlist side is
+not guide evidence - `_indexedPlaylistRevision` says which channel catalogue
+the matcher's index was prepared from, and a guide refresh says nothing about
+that catalogue. Re-indexing every channel to recheck a guide was the most
+expensive part of the return after a background guide refresh.
+
+Restore now records `_indexedPlaylistRevision` from the playlist before the
+guide comparison and returns only for the guide-derived fields (`_guideGames`,
+`_guidePlaylistRevision`, `_lastMatchSignature`, the discovery marker and its
+horizon). The pass still rescans the guide for event coverage - that evidence
+did change - and skips `prepare` because the catalogue did not.
+
+The test pins it on the catalogue-load counter: a first visit indexes once, a
+same-guide return indexes nothing, and a return after `epg.notifyListeners()`
+still indexes nothing while the board fills and the day's events are fetched
+again.
