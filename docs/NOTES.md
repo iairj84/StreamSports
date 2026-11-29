@@ -1284,3 +1284,32 @@ published, while the viewer had just asked for a different grouping.
 profile write. It is a user action that regroups the catalogue, not a derived
 observable, and a fingerprint that tries to detect it by diffing values will
 keep missing the cases where the values come back to where they started.
+
+
+## A score poll is not a load
+
+The hub polls scores every 30 seconds while it is visible, and the poll went
+through the same path as a cold open: `_load(silent: true)` still set
+`_loading`, cleared `_error` and `_channelError`, and published feed progress
+into `_scoreActivity`. The status line reads all four, so a background tick
+relabelled a finished board as `Loading sports` / `Events: loading 0%` /
+`Channels: waiting` every half minute, and a documented failure the viewer was
+reading disappeared on the next tick.
+
+`_load` now derives `background = silent && !forceRefresh`. A background poll
+leaves the loading state, the score-level error and the progress notifier
+alone; it still fetches, still applies rows, still rechecks matches. A
+refresh (`silent` plus `forceRefresh`, which is what the refresh button and
+pull-to-refresh use) keeps the whole load path, so the spinner and the
+`Refreshing sports` reason still appear when the viewer asked for them.
+
+`_channelError` is the exception and is still cleared by every load: a fresh
+channel check supersedes the previous one's failure, and the test that pins
+`Channels: guide scan` on resume depends on that. Clearing it in the matching
+pass instead broke `Channels: check failed` when a queued pass started right
+after a failure, so the clearing stayed where the load already did it.
+
+Board replacement stayed on `!silent` rather than `!background`: a refresh is
+`silent`, and swapping in `cachedGamesForDay` emptied the board it was
+refreshing (`unexpected scores failure retains events and permits retry` caught
+it).

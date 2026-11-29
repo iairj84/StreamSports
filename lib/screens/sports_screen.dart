@@ -909,6 +909,11 @@ class _SportsScreenState extends State<SportsScreen>
     _lastLoadStarted = _now;
     _lastLoadCompleted = null;
     final token = ++_loadToken;
+    // A background score poll is not a load. Taking the loading state would
+    // relabel the status line and every pending card on each tick, and clearing
+    // the errors would erase a failure the viewer is reading. A refresh (silent
+    // plus forceRefresh) is the viewer's own action and keeps the full path.
+    final background = silent && !forceRefresh;
     if (!_matching) {
       _activityReason.value = forceRefresh
           ? 'Refreshing sports'
@@ -931,16 +936,22 @@ class _SportsScreenState extends State<SportsScreen>
     }
     final service = widget.scores ?? SportsService.instance;
     setState(() {
-      _loading = true;
-      _error = null;
-      _scoreError = service.errorForDay(_eventLeagues, day);
+      // A fresh check supersedes any previous channel failure, whichever load
+      // started it; the pass's own outcome replaces this immediately.
       _channelError = null;
+      if (!background) {
+        _loading = true;
+        _error = null;
+        _nextGame = null;
+        _nextGameLooked = false;
+      }
+      // Only a viewer-initiated load replaces the board with cached events; a
+      // refresh and a poll both keep what is on screen until new rows arrive.
       if (!silent) {
         _games =
             _withExtras(service.cachedGamesForDay(_eventLeagues, day), day);
       }
-      _nextGame = null;
-      _nextGameLooked = false;
+      _scoreError = service.errorForDay(_eventLeagues, day);
     });
     // Warm the existing channel/guide cache during score downloads, even on
     // a cold open. The same coalesced queue handles arriving score batches.
@@ -958,7 +969,11 @@ class _SportsScreenState extends State<SportsScreen>
               !_backgrounded &&
               !_sportsPanelOpen,
           onStatus: (status) {
-            if (mounted && token == _loadToken) _scoreActivity.value = status;
+            // Progress belongs to the cold-open and refresh states; a poll
+            // reports into the same notifier the status line reads.
+            if (mounted && token == _loadToken && !background) {
+              _scoreActivity.value = status;
+            }
           },
           onProgress: (games) {
             if (!mounted || token != _loadToken || games.isEmpty) return;
