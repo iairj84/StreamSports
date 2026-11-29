@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.120 — 29 November 2026
+
+- Returning to the Sports hub compares its saved matches by a plain revision number, so an internal rebuild cannot trigger a needless channel pass.
+- No visible change; a board you return to is reused exactly as before.
+
 ## 0.2.119 — 29 November 2026
 
 - Returning to the Sports hub can no longer re-run channel matching just because an internal map was rebuilt: the saved match signature now compares a plain revision number.
