@@ -183,14 +183,23 @@ class PlaylistManager extends ChangeNotifier {
         h = Object.hash(h, id);
       }
     }
-    // The merged view is what consumers read, and it can be replaced
-    // without going through a session (overrides, harnesses, a swap of
-    // the active viewer's lists). Length plus the ends is O(n) counting
-    // and no hashing, and catches an emptied or replaced list.
-    final visible = channels;
-    final empty = visible.isEmpty;
-    h = Object.hash(h, empty ? -1 : visible.length,
-        empty ? null : visible.first.id, empty ? null : visible.last.id);
+    // The merged view is what consumers read, but it is a pure function of
+    // the sessions above: walk the ones that feed it instead of building it.
+    // Every notification used to allocate a list of every channel - tens of
+    // thousands - just to read its length and its ends. Count plus the ends
+    // still catches an emptied or replaced merge, and it cannot drift from
+    // the getter because both read the same sessions in the same order.
+    var count = 0;
+    String? first;
+    String? last;
+    for (final s in _enabledSessionsSortedFor('tv')) {
+      final list = s.hasCatalog ? s.liveChannels : s.channels;
+      if (list.isEmpty) continue;
+      first ??= list.first.id;
+      last = list.last.id;
+      count += list.length;
+    }
+    h = Object.hash(h, count == 0 ? -1 : count, first, last);
     return h;
   }
 

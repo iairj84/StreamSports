@@ -1403,3 +1403,27 @@ unlimited: `active_cons: 0` says nothing was streaming anywhere. A panel that
 omits the field clears the stored value instead of leaving a stale number
 behind, the same rule the expiry date already follows. Stalker portals report no
 such field, so their playlists never show the row.
+
+## A fingerprint does not need the list it fingerprints
+
+`PlaylistManager.notifyListeners` compares a structural stamp so a change that
+cannot touch the live catalogue leaves `liveRevision` alone. Favourites, scores,
+loading phases and library metadata all notify; none of them are new channels.
+
+The stamp hashed the sessions, then called the merged `channels` getter and kept
+only its length, first id and last id. `channels` is not a field: it expands
+every enabled session's live list into a fresh list, so that line allocated a
+list of every channel - tens of thousands on a big provider - on every
+notification, to read three values and throw the list away.
+
+The merge is a pure function of the sessions, same order and same
+`hasCatalog ? liveChannels : channels` choice, so the stamp now walks
+`_enabledSessionsSortedFor('tv')`, adds up lengths and remembers the first and
+last id it saw. Same answer, no allocation. Count plus the ends still catches an
+emptied or replaced merge.
+
+The test counts reads of the getter itself: a manager that tallies `channels`
+notifies four times and must still read it zero times. With the old line the
+count is one, which is exactly the regression this pins down - and a harness
+that overrides `channels` no longer needs the stamp to notice, because nothing
+in the manager reads that override any more.

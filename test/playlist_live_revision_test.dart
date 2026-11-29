@@ -9,15 +9,15 @@ import 'package:nox_iptv/services/playlist_manager.dart';
 import 'package:nox_iptv/services/playlist_session.dart';
 import 'package:nox_iptv/services/storage_service.dart';
 
-/// A manager whose merged live list comes from the harness, the way the layout
-/// and search fixtures supply theirs.
-class _ReplacedList extends PlaylistManager {
-  _ReplacedList(super.storage, super.db);
-  List<Channel> rows = [];
+/// A manager that counts how often anything asks for the merged live list.
+class _CountingList extends PlaylistManager {
+  _CountingList(super.storage, super.db);
+  int mergedReads = 0;
   @override
-  List<Channel> get channels => rows;
-  @override
-  List<Channel> get visibleLiveChannels => rows;
+  List<Channel> get channels {
+    mergedReads++;
+    return super.channels;
+  }
 }
 
 Channel _channel(String name) => Channel(
@@ -153,20 +153,20 @@ void main() {
     expect(manager.channels, hasLength(3));
   });
 
-  test('replacing the visible list bumps the live revision', () async {
+  test('a notification does not build the merged catalogue', () async {
     SharedPreferences.setMockInitialValues({});
     final storage = StorageService();
     await storage.init();
-    final manager = _ReplacedList(storage, CatalogDatabase());
-    manager.rows = [_channel('One')];
+    final manager = _CountingList(storage, CatalogDatabase());
+    // The first notify stamps the empty catalogue; the ones after it compare
+    // against that stamp. None of them may materialise every channel just to
+    // read a length and two ends - the stamp derives those from the sessions.
     manager.notifyListeners();
-    final live = manager.liveRevision;
+    expect(manager.mergedReads, 0,
+        reason: 'The live stamp walks the sessions instead');
     manager.notifyListeners();
-    expect(manager.liveRevision, live);
-    // A list replaced outside the manager's sessions must still count.
-    manager.rows = [];
-    manager.notifyListeners();
-    expect(manager.liveRevision, greaterThan(live),
-        reason: 'Consumers read the merged list, not the sessions');
+    manager.notifyLibraryChanged();
+    manager.applyChannelNames();
+    expect(manager.mergedReads, 0);
   });
 }
