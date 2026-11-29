@@ -134,6 +134,7 @@ class PlaylistSession {
   List<Channel> get channels => _channels;
   set channels(List<Channel> value) {
     ChannelRenames.apply(value);
+    if (_sameChannels(_channels, value)) return;
     _channels = value;
     _m3uIndex = null;
   }
@@ -166,12 +167,17 @@ class PlaylistSession {
       channel.isFavorite = favorites.contains(channel.id);
       channel.epgIdOverride = epgIdOverrides[channel.rawId];
     }
+    // A sync that parsed the same channels keeps the list already published:
+    // the setters compare content and refuse the replacement, so the group
+    // index built here is equal to the one in use and is not published either.
     if (xtream) {
+      final previous = _liveChannels;
       liveChannels = loaded;
-      _liveIndex = groups;
+      if (!identical(_liveChannels, previous)) _liveIndex = groups;
     } else {
+      final previous = _channels;
       channels = loaded;
-      _m3uIndex = groups;
+      if (!identical(_channels, previous)) _m3uIndex = groups;
     }
   }
 
@@ -181,6 +187,7 @@ class PlaylistSession {
   List<Channel> get liveChannels => _liveChannels;
   set liveChannels(List<Channel> value) {
     ChannelRenames.apply(value);
+    if (_sameChannels(_liveChannels, value)) return;
     _liveChannels = value;
     _liveIndex = null;
   }
@@ -1785,6 +1792,41 @@ _XtreamCategoriesDecoded _decodeXtreamCategoriesBatch(
     vodCategories: vodCategories,
     seriesCategories: seriesCategories,
   );
+}
+
+/// True when [next] carries the same provider content and viewer stamps as
+/// [current], so the loaded list can stay published.
+///
+/// Compared field by field on purpose: [PlaylistManager.liveRevision]
+/// fingerprints the list instance, so accepting an equal re-parse would bump
+/// every live consumer into a full re-index and re-match for a sync that
+/// changed nothing. A field that readers use and this check ignores would be
+/// the opposite bug - a real change that nothing notices - which is the same
+/// reason [Channel.mutationEpoch] exists for in-place edits. Keep the two in
+/// step.
+bool _sameChannels(List<Channel> current, List<Channel> next) {
+  if (identical(current, next)) return true;
+  if (current.length != next.length) return false;
+  for (var i = 0; i < next.length; i++) {
+    final a = current[i], b = next[i];
+    if (a.id != b.id ||
+        a.rawId != b.rawId ||
+        a.name != b.name ||
+        a.originalName != b.originalName ||
+        a.group != b.group ||
+        a.url != b.url ||
+        a.logoUrl != b.logoUrl ||
+        a.epgKey != b.epgKey ||
+        a.epgIdOverride != b.epgIdOverride ||
+        a.isFavorite != b.isFavorite ||
+        a.catchupMode != b.catchupMode ||
+        a.catchupDays != b.catchupDays ||
+        a.catchupSource != b.catchupSource ||
+        !mapEquals(a.httpHeaders, b.httpHeaders)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /// Isolate entry point: reads a cached channel list straight from disk, so

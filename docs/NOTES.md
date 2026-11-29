@@ -1232,6 +1232,23 @@ horizon would only make the churn rarer, not gone. The remaining feedback for a
 finished event with no coverage is the Possible filter dropping it once, which
 is its documented promise ("events still being checked").
 
+## A re-parse that changed nothing is not a refresh
+
+`liveRevision` fingerprints each session's list instance, so a reload that
+parsed the same channels into new objects looked like a brand-new catalogue:
+Sports re-indexed every channel and re-matched the day for a sync the provider
+had not changed at all. `PlaylistSession` now compares the incoming list with
+the one already published and refuses the replacement when the content matches,
+keeping the old objects and the group index in place. A different list still
+replaces and still bumps the revision.
+
+The compared fields are listed explicitly rather than derived, because the risk
+runs both ways: a field readers use that the check ignores would be a real
+change nothing notices - the failure `Channel.mutationEpoch` exists to prevent
+for in-place edits - while comparing too much only costs a replacement. The
+list lives next to that comment so the next field added to `Channel` is an
+decision, not an oversight.
+
 ## A structural fingerprint for the live catalogue
 
 `PlaylistManager.notifyListeners()` used to bump `liveRevision` unconditionally,
