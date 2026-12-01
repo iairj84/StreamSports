@@ -3,9 +3,9 @@ from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cut_release import (asset_name, bump_pubspec, changelog_entry, insert_changelog_entry,
-                         next_release_version, note_bullets, release_body, release_title,
-                         tag_name, version_label)
+from cut_release import (asset_name, build_command, bump_pubspec, changelog_entry,
+                         check_apk_version, insert_changelog_entry, next_release_version,
+                         note_bullets, release_body, release_title, tag_name, version_label)
 
 
 class CutReleaseTests(unittest.TestCase):
@@ -83,6 +83,31 @@ class CutReleaseTests(unittest.TestCase):
         self.assertIn('54014889 bytes', body)
         self.assertIn('https://github.com/iairj84/StreamSports/releases/latest/download/'
                       'StreamSports-beta.apk', body)
+
+
+class ApkVersionTests(unittest.TestCase):
+    def test_the_build_names_itself(self):
+        command = build_command('0.2.121', 2614)
+        self.assertIn('--build-name=0.2.121', command)
+        self.assertIn('--build-number=2614', command)
+        self.assertIn('flutter build apk --release', command)
+
+    def test_a_matching_apk_is_accepted(self):
+        check_apk_version(('0.2.121', 2614), '0.2.121', 2614)
+        check_apk_version(None, '0.2.121', 2614)
+
+    def test_an_apk_built_for_an_earlier_release_is_rejected(self):
+        # The 0.2.119/0.2.120 cut published a 0.2.118 build, so every install
+        # reported the old version and the updater offered the same update again.
+        with self.assertRaises(ValueError) as raised:
+            check_apk_version(('0.2.118', 2611), '0.2.120', 2613)
+        message = str(raised.exception)
+        self.assertIn('0.2.118 (2611)', message)
+        self.assertIn('0.2.120 (2613)', message)
+
+    def test_a_stale_version_name_alone_is_rejected(self):
+        with self.assertRaises(ValueError):
+            check_apk_version(('0.2.119', 2613), '0.2.120', 2613)
 
 
 class ReleaseBranchTests(unittest.TestCase):

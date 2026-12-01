@@ -65,10 +65,13 @@ python3 tools/cut_release.py --notes-file release-notes.txt  # bump, changelog, 
   fixed before the release is reported as delivered.
 - Poll background jobs about every 60 seconds; longer sleeps just add idle
   time after the job already finished.
-- Release in as few passes as possible: build the APK, review the
-  `tools/audit_apk.py` findings, then run `cut_release.py` with
-  `--skip-build --accept-audit-findings` once the only findings are the
-  known checkout-path matches. If a run stops after bumping, revert with
+- Release in as few passes as possible: run `cut_release.py` with
+  `--accept-audit-findings` once the only findings are the known
+  checkout-path matches. It bumps, builds with the new version pinned, and
+  reads the version back out of the APK before publishing, so a build can
+  no longer carry an older version under a newer tag. `--skip-build` reuses
+  whatever is under `build/` and is refused when that APK names another
+  version; if a run stops after bumping, revert with
   `git checkout -- pubspec.yaml CHANGELOG.md` before retrying so the
   version does not bump twice.
 

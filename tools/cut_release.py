@@ -5,8 +5,13 @@ Usage (from the beta branch): python3 tools/cut_release.py --notes-file NOTES.tx
 Steps, stopping at the first failure:
   1. Bump the patch version and build number in pubspec.yaml.
   2. Add the notes as a new CHANGELOG.md section.
-  3. flutter build apk --release --target-platform android-arm,android-arm64
+  3. flutter build apk --release --target-platform android-arm,android-arm64,
+     with --build-name/--build-number pinned to the version just bumped.
   4. Audit the APK with tools/audit_apk.py; findings need --accept-audit-findings.
+     Also read the version the APK's manifest actually carries and refuse to
+     publish it when that disagrees with the release: a build made before the
+     bump would ship the previous build under the new number, and the in-app
+     updater would then offer the same version forever.
   5. Commit the two edited files, push the commit to the beta branch, create and
      push the annotated tag.
   6. Publish a prerelease holding the versioned APK.
@@ -30,6 +35,7 @@ helper.
 import argparse
 import datetime
 import hashlib
+import os
 import re
 from pathlib import Path
 import shutil
@@ -43,8 +49,10 @@ from publish_beta_mirror import (API, call, failure, github_token,
                                  latest_download_url, parse_pubspec_version, publish,
                                  repository_slug)
 
-BUILD_COMMAND = 'flutter build apk --release --target-platform android-arm,android-arm64'
+BUILD_COMMAND = ('flutter build apk --release --target-platform android-arm,android-arm64'
+                 ' --build-name={version} --build-number={build}')
 APK = Path('build/app/outputs/flutter-apk/app-release.apk')
+PACKAGE_LINE = re.compile(r"versionCode='(\d+)'.*?versionName='([^']*)'")
 
 # A build rewrites these with platform line endings; restore them before committing.
 GENERATED = {
@@ -216,13 +224,68 @@ def uncommitted_paths(root):
     return paths
 
 
-def build(root):
+def build_command(version, build):
+    """The build names itself, so the APK cannot disagree with the release."""
+    return BUILD_COMMAND.format(version=version, build=build)
+
+
+def build(root, version, build):
     executable = shutil.which('bash')
     if executable is None:
         raise ValueError('bash is required to run the Flutter build.')
-    print(f'$ {BUILD_COMMAND}')
-    if subprocess.run([executable, '-c', BUILD_COMMAND], cwd=root).returncode != 0:
+    command = build_command(version, build)
+    print(f'$ {command}')
+    if subprocess.run([executable, '-c', command], cwd=root).returncode != 0:
         raise ValueError('The release build failed.')
+
+
+def badging_tool():
+    """aapt2/aapt, for reading the version an APK was built with."""
+    for name in ('aapt2', 'aapt2.exe', 'aapt', 'aapt.exe'):
+        found = shutil.which(name)
+        if found:
+            return found
+    sdk = os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT')
+    if sdk:
+        candidates = sorted(Path(sdk).glob('build-tools/*/aapt2*'), reverse=True)
+        for candidate in candidates:
+            if candidate.suffix in ('', '.exe') and candidate.is_file():
+                return str(candidate)
+    return None
+
+
+def apk_version(apk):
+    """(versionName, versionCode) from the APK's manifest, or None if unreadable.
+
+    The label baked into the artifact is the only proof of what a published
+    APK is; the checkout's pubspec says what the next release should be.
+    """
+    tool = badging_tool()
+    if tool is None:
+        return None
+    result = subprocess.run([tool, 'dump', 'badging', str(apk)], capture_output=True,
+                            text=True, check=False)
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        if line.startswith('package:'):
+            match = PACKAGE_LINE.search(line)
+            if match:
+                return match.group(2), int(match.group(1))
+    return None
+
+
+def check_apk_version(found, version, build):
+    """Refuse an APK built for another release."""
+    if found is None:
+        return
+    name, code = found
+    if name == version and code == build:
+        return
+    raise ValueError(
+        f'The APK is {name} ({code}), not {version_label(version, build)}. '
+        'It was built for an earlier release; rebuild it (drop --skip-build) '
+        'or the updater will keep offering this version after it installs.')
 
 
 def audit(root, apk):
@@ -308,7 +371,7 @@ def cut(root, args):
         print(f'  asset           {asset}')
         print(f'  changelog       ## {version} — {date} ({len(notes)} bullet(s))')
         print(f'  commit          Release {version_label(version, build_number)}')
-        print(f'  build           {"reuse existing APK" if args.skip_build else BUILD_COMMAND}')
+        print(f'  build           {"reuse existing APK" if args.skip_build else build_command(version, build_number)}')
         print('  audit           tools/audit_apk.py'
               + (' (findings accepted)' if args.accept_audit_findings else ''))
         print(f'  publish         prerelease {tag} with {asset}')
@@ -329,10 +392,17 @@ def cut(root, args):
             changelog_before, changelog_entry(version, date, notes)))
 
         if not args.skip_build:
-            build(root)
+            build(root, version, build_number)
         apk = root / APK
         if not apk.is_file():
             raise ValueError(f'{APK} is missing; build it first or drop --skip-build.')
+        found = apk_version(apk)
+        if found is None and args.skip_build:
+            print('warning: cannot read the APK version (no aapt2); make sure it '
+                  f'was built for {version_label(version, build_number)}.')
+        check_apk_version(found, version, build_number)
+        if found:
+            print(f'APK carries {found[0]} ({found[1]}).')
         result = audit(root, apk)
         if result['findings'] and not args.accept_audit_findings:
             raise ValueError(f"{len(result['findings'])} audit finding(s) need review before "

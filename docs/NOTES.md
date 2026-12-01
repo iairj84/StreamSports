@@ -1507,3 +1507,26 @@ signature cheap to compare on a big day.
 The test pins both directions: equal evidence on a new model leaves the revision
 and the map instance alone, new evidence moves both, and a copy keeps the
 revision it was saved with. Dropping the increment fails it.
+
+## A published APK names itself
+
+0.2.119 and 0.2.120 published the same bytes, and both said 0.2.118 (2611) in
+their manifest. `flutter build apk` had been run before the version bump, so the
+APK carried the previous release, and `cut_release.py --skip-build` attached it
+under the new tag. Installing "0.2.120" therefore installed 0.2.118 again: the
+app reported the old build, the updater saw a newer version, and every device
+offered the same update forever. Two releases and three installs per device went
+into that loop, and `audit_apk.py` could not see it - it scans entries and
+filenames, not manifest metadata.
+
+The build now pins its identity: `--build-name` and `--build-number` are passed
+from the version being released, so the manifest follows the release rather than
+whatever `pubspec.yaml` said when the build happened to start. The cut then reads
+the label back with `aapt2 dump badging` and refuses to publish a mismatch, which
+turns a silent delivery failure into an error at the moment of cutting. `aapt2`
+comes from `ANDROID_HOME/build-tools`; a machine without it only warns, since a
+machine without the Android SDK cannot build the APK either. `--skip-build` stays
+for emergencies but no longer bypasses the check.
+
+The rule this leaves: the only proof of what a release carries is the version
+inside the artifact. A checkout's `pubspec.yaml` states an intention.
