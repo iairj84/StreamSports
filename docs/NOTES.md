@@ -1530,3 +1530,28 @@ for emergencies but no longer bypasses the check.
 
 The rule this leaves: the only proof of what a release carries is the version
 inside the artifact. A checkout's `pubspec.yaml` states an intention.
+
+## A preview reads the cache, not the provider
+
+The organisation picker explained both layouts in one sentence and regrouped
+the whole rail the moment one was chosen, so the only way to judge "Organise
+with StreamSports" was to pick it and look. The picker now offers a preview
+built from the categories already cached for that playlist: no provider
+request, no catalogue rebuild, nothing written.
+
+It calls the same `buildLiveCategoryTree(..., 'organised')` the rail calls
+instead of re-deriving folders for display. A second renderer would drift from
+the first, and a preview that disagrees with the result is worse than no
+preview. That includes the tree's compaction: a folder holding a single child
+is collapsed, so the preview shows `Formula 1` rather than a `Sports` wrapper
+the rail would never show.
+
+The groups are read when the dialog opens, not when the picker builds, because
+a playlist that finishes loading while the screen is open must preview what it
+now has. The dialog stops after 400 rows and says so: a large provider can yield
+thousands, and the point is the shape of the tree, not an exhaustive listing.
+
+It previews Live TV only, and now says so in the button and the dialog. The
+picker also drives Movies and Series, but those are classified by
+`LibraryCategoryTree`, not this tree, so previewing them here would either show
+something the user will not get or need a second vocabulary on the same dialog.

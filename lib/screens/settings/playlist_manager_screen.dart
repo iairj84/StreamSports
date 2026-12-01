@@ -503,6 +503,8 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
                           const SizedBox(height: 16),
                           PlaylistOrganisationPicker(
                               value: playlist.categoryLayoutFor(profile.id),
+                              groups: () => playlist.groupsForPlaylist(
+                                  profile.id, 'tv'),
                               onChanged: playlist.isLoading
                                   ? null
                                   : (v) => playlist.setCategoryLayout(

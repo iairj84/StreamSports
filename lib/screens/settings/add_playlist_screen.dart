@@ -1501,6 +1501,14 @@ class _AddPlaylistScreenState extends State<AddPlaylistScreen> {
                                             .categoryLayoutFor(
                                                 widget.editPlaylistId!)
                                         : _categoryLayout,
+                                    // A playlist being added has no cached
+                                    // categories to preview yet.
+                                    groups: widget.editPlaylistId == null
+                                        ? null
+                                        : () => context
+                                            .read<PlaylistManager>()
+                                            .groupsForPlaylist(
+                                                widget.editPlaylistId!, 'tv'),
                                     onChanged: playlist.isLoading || _saving
                                         ? null
                                         : (v) => setState(
