@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.124 — 1 December 2026
+
+- US and Canadian playlists now file a plain Football category under American football; Soccer, UK and Arabic Football stay in the renamed Football (soccer) folder, and its channels say so too.
+- NCAAF, NCAA Football, College Football, NCAAB and College Basketball now fold into American football and Basketball instead of falling through to a region guide.
+
 ## 0.2.123 — 1 December 2026
 
 - Choosing a playlist organisation now shows the organised Live TV folders it would produce, from the categories already on the device, before you commit to it.
