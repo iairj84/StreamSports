@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.125 — 1 December 2026
+
+- The folder that groups Sky Sports, TNT Sports, DAZN, ESPN+ and Flo Sports is now called Sports networks, so it no longer shares its name with the generic Sports channels collection. Two entries in Sports no longer read the same.
+
 ## 0.2.124 — 1 December 2026
 
 - US and Canadian playlists now file a plain Football category under American football; Soccer, UK and Arabic Football stay in the renamed Football (soccer) folder, and its channels say so too.
