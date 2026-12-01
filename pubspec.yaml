@@ -1,7 +1,7 @@
 name: nox_iptv
 description: "StreamSports - an M3U/EPG IPTV player with live TV, sports, movies and series for Android phones, boxes and TVs."
 publish_to: 'none'
-version: 0.2.126+2619
+version: 0.2.127+2620
 
 environment:
   # Preserve the package language version; locked dependencies require Dart 3.12+.

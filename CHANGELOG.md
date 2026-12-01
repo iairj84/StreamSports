@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.127 — 1 December 2026
+
+- Sports now has a 4K sports row that gathers the sports channels out of the provider's 4K and 8K bucket - ESPN 4K, Sky Sports 4K, NBA TV 8K and similar - while the bucket itself stays exactly as it was. Both sizes share one row when the provider has both.
+
 ## 0.2.126 — 1 December 2026
 
 - Sports channels and Sports networks are now one folder: the generic sports bundle sits inside Sports networks alongside Sky Sports, TNT Sports, DAZN, ESPN+ and Flo Sports, so Sports no longer lists two rows for the same thing.
