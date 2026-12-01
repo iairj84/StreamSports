@@ -65,7 +65,7 @@ void main() {
     ('🏈 NFL Sunday Ticket', 'NFL Sunday Ticket', 'NFL Network'),
     ('⚾️ MLB.tv', 'MLB.tv', 'MLB Network'),
     ('🏒 NHL Center Ice', 'NHL Center Ice', 'NHL Network'),
-    ('UK| Football ᴳᴬᴺᴶᴬ', 'Football channels', 'Sky Sports Football'),
+    ('UK| Football ᴳᴬᴺᴶᴬ', 'Football (soccer) channels', 'Sky Sports Football'),
   ]) {
     test(
         '$label puts dedicated networks before event feeds and respects visibility',
@@ -205,11 +205,16 @@ void main() {
       'Live events & PPV'
     ]);
     final sports = tree.singleWhere((n) => n.label == 'Sports');
-    expect(sports.children.take(5).map((n) => n.label),
-        ['Football', 'Formula 1', 'Sports channels', 'Motorsport', 'Rugby']);
+    expect(sports.children.take(5).map((n) => n.label), [
+      'Football (soccer)',
+      'Formula 1',
+      'Sports channels',
+      'Motorsport',
+      'Rugby'
+    ]);
     final football = sports.children.first;
     expect(football.children.take(3).map((n) => n.label),
-        ['Football channels', 'Premier League', 'UEFA']);
+        ['Football (soccer) channels', 'Premier League', 'UEFA']);
     expect(sports.children.any((n) => n.label == 'Leagues & college'), isFalse);
     expect(liveCategoryPath('🏀 NBA League Pass'), ['Sports', 'Basketball']);
     expect(liveCategoryPath('⚾️ MLB.tv'), ['Sports', 'Baseball']);
@@ -403,7 +408,8 @@ void main() {
   });
 
   for (final sliver in [false, true]) {
-    testWidgets('retained categories follow organisation settings, sliver=$sliver',
+    testWidgets(
+        'retained categories follow organisation settings, sliver=$sliver',
         (tester) async {
       SharedPreferences.setMockInitialValues({});
       final storage = StorageService();
@@ -420,10 +426,15 @@ void main() {
             sliver: sliver,
             playlistName: (id) => id,
             rowBuilder: (group, label) => Text(label ?? group.title));
-        return MaterialApp(home: Scaffold(body: SizedBox(width: 230,
-            child: sliver ? CustomScrollView(slivers: [folders])
-                : SingleChildScrollView(child: folders))));
+        return MaterialApp(
+            home: Scaffold(
+                body: SizedBox(
+                    width: 230,
+                    child: sliver
+                        ? CustomScrollView(slivers: [folders])
+                        : SingleChildScrollView(child: folders))));
       }
+
       await tester.pumpWidget(page());
       await tester.pumpAndSettle();
       final retained = tester.element(find.byType(LiveCategoryFolders));

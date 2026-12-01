@@ -1555,3 +1555,37 @@ It previews Live TV only, and now says so in the button and the dialog. The
 picker also drives Movies and Series, but those are classified by
 `LibraryCategoryTree`, not this tree, so previewing them here would either show
 something the user will not get or need a second vocabulary on the same dialog.
+
+## "Football" is two games, so the region decides
+
+The raw-category mapper reads titles, and one title is genuinely ambiguous:
+"Football" is the American game in US and Canadian lineups and soccer
+everywhere else. The sport rules had no idea where a category came from, so a
+`US| FOOTBALL` dump - NFL channels, to its provider - landed under `Football`
+next to `Soccer`, while `American football` sat nearly empty.
+
+`providerSportCollection` now takes the region `parseProviderCategory` already
+extracted. A bare `football` (or `football channels`, after the suffix strip) is
+American football in `us`/`ca` and soccer elsewhere. Every explicit spelling
+wins over that guess: `soccer` and `association football` are soccer anywhere,
+`football league` stays soccer because it names the English competition, and
+`american football`, `college football`, `ncaa football`, `ncaaf` and `cfb` are
+American football regardless of region. The same explicit college forms fold
+into `basketball` (`ncaab`, `college basketball`, `ncaa basketball`), and generic
+basketball/american-football collections now share the subfolder their branded
+siblings (NBA League Pass, NFL Sunday Ticket) already used.
+
+Two labels changed so the ambiguity is visible: the folder is `Football
+(soccer)` and the generic collection is `Football (soccer) channels`. The
+collection label matters because the tree collapses a one-child folder, so in a
+small catalogue the collection name is the only thing the viewer sees. The
+dedicated-network map is keyed by that collection label, so it moved with it.
+
+The curated vocabulary reads the region too - `_collection` and
+`liveCategoryPath` both call `parseProviderCategory` - which also stopped
+`CA| FOOTBALL` from disappearing into the Canada region bucket. Region buckets
+still win for every other category.
+
+Tests in `test/football_mapping_test.dart` pin US/CA/UK/Arabic/no-region, the
+college forms, both games in one tree, the collapsed one-child case and the
+curated path.

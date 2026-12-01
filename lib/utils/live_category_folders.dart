@@ -160,8 +160,12 @@ final _displayPrefix =
     RegExp(r'^(UK|CA|AU|NZ|IE)\s*\|\s*', caseSensitive: false);
 final _symbols = RegExp(r'^[^a-zA-Z0-9]+');
 final _motorsport = RegExp(r'formula|dirtvision|rally|mxgp|tt races');
-final _football = RegExp(
-    r'football|premier|championship|league one|league two|national league|scottish|spfl|uefa|cymru|fa player|la liga|ligue 1|serie a|soccer|vidio epl|\bmls\b|fifa');
+final _soccerCompetitions = RegExp(
+    r'premier|championship|league one|league two|national league|scottish|spfl|uefa|cymru|fa player|la liga|ligue 1|serie a|soccer|association football|vidio epl|\bmls\b|fifa|football league');
+final _footballWord = RegExp(r'^football\b');
+final _americanFootballWords = RegExp(
+    r'^(?:american football|college football|ncaa football|ncaaf|cfb)\b');
+final _collegeBasketball = RegExp(r'^(?:ncaab|ncaa bb)\b');
 final _sportsNetworks = RegExp(
     r'sky sports?|tnt sports?|^sports\b|sport networks|rogers super|tsn|sportsnet');
 final _basketball = RegExp(r'\b(w?nba)\b');
@@ -194,7 +198,7 @@ final _dedicatedChannels = <String, RegExp>{
   for (final entry in const {
     'Tennis':
         r'\b(?:sky sports? tennis|tennis channel|t2 tennis|super\s?sport tennis|tennis\s?tv|supertennis)\b|^tennis$',
-    'Football channels':
+    'Football (soccer) channels':
         r'\b(?:sky sports? (?:football|premier league)|premier sports football|super\s?sport (?:football|premier league)|soccer tv)\b',
     'Golf':
         r'\b(?:sky sports? golf|golf channel|golfpass|liv golf|super\s?sport golf|canal\+? golf|nbc golf|v sports golf|sport klub golf|movistar golf)\b|^golf(?:\+|[ ᴿᴬᵂᴴᴰ]*)$',
@@ -232,7 +236,12 @@ bool isLivePlaylistInformation(String title) {
   final name = s.replaceFirst(_prefix, '');
   if (_formulaOne.hasMatch(name)) return ('Formula 1', const ['Sports']);
   if (name == 'football ᴳᴬᴺᴶᴬ'.toLowerCase() || name == 'football') {
-    return ('Football channels', const ['Sports', 'Football']);
+    // "football" alone is the American game in US and Canadian lineups; every
+    // other lineup means soccer, which the folder and collection now say.
+    final region = parseProviderCategory(title).region;
+    return region == 'us' || region == 'ca'
+        ? ('American football', const ['Sports', 'American football'])
+        : ('Football (soccer) channels', const ['Sports', 'Football (soccer)']);
   }
   if (name == 'tennis') return ('Tennis', const ['Sports']);
   if (name == 'golf') return ('Golf', const ['Sports']);
@@ -272,12 +281,14 @@ bool isLivePlaylistInformation(String title) {
     return ('TNT Sports', const ['Sports', 'Sports channels']);
   }
   if (name.startsWith('ufc')) return ('UFC', const ['Sports']);
-  if (name.startsWith('uefa')) return ('UEFA', const ['Sports', 'Football']);
+  if (name.startsWith('uefa')) {
+    return ('UEFA', const ['Sports', 'Football (soccer)']);
+  }
   if (name.startsWith('epl ') ||
       name.startsWith('premier league+') ||
       name == 'vidio epl ppv' ||
       name == 'hub premier') {
-    return ('Premier League', const ['Sports', 'Football']);
+    return ('Premier League', const ['Sports', 'Football (soccer)']);
   }
   if (name.startsWith('ppv event')) {
     return ('PPV events', const ['Live events & PPV']);
@@ -315,7 +326,7 @@ final _providerTag = RegExp(r'^[a-z]{2,5}\s*\|', caseSensitive: false);
 (String, List<String>)? _providerCollection(String title) {
   if (_guide.hasMatch(title)) return null;
   final parsed = parseProviderCategory(title);
-  final sport = providerSportCollection(parsed.name);
+  final sport = providerSportCollection(parsed.name, region: parsed.region);
   if (sport != null) return sport;
   // Preserve the established branded collections on raw provider catalogues.
   final specific = _collection(title);
@@ -342,11 +353,16 @@ List<String> liveCategoryPath(String title) {
   if (collection != null) return collection.$2;
   final region = _prefix.firstMatch(s)?.group(1);
   final name = s.replaceFirst(_prefix, '');
-  if (name.contains('basketball') || _basketball.hasMatch(name)) {
+  final parsed = parseProviderCategory(title);
+  if (name.contains('basketball') ||
+      _basketball.hasMatch(name) ||
+      _collegeBasketball.hasMatch(parsed.name)) {
     return const ['Sports', 'Basketball'];
   }
   if (_baseball.hasMatch(name)) return const ['Sports', 'Baseball'];
-  if (_americanFootball.hasMatch(name) || name.contains('college football')) {
+  if (_americanFootball.hasMatch(name) ||
+      _americanFootballWords.hasMatch(parsed.name) ||
+      name.contains('college football')) {
     return const ['Sports', 'American football'];
   }
   if (_hockey.hasMatch(name)) return const ['Sports', 'Ice hockey'];
@@ -372,7 +388,16 @@ List<String> liveCategoryPath(String title) {
   }
   if (_motorsport.hasMatch(name)) return const ['Sports', 'Motorsport'];
   if (_leagues.hasMatch(name)) return const ['Sports', 'College & school'];
-  if (_football.hasMatch(name)) return const ['Sports', 'Football'];
+  if (_soccerCompetitions.hasMatch(name)) {
+    return const ['Sports', 'Football (soccer)'];
+  }
+  if (_footballWord.hasMatch(parsed.name)) {
+    // US and Canadian lineups mean the American game by "football"; elsewhere
+    // the word is soccer, which is why the folder says (soccer) explicitly.
+    return parsed.region == 'us' || parsed.region == 'ca'
+        ? const ['Sports', 'American football']
+        : const ['Sports', 'Football (soccer)'];
+  }
   if (name.contains('rugby') || name.contains('super league')) {
     return const ['Sports', 'Rugby'];
   }
@@ -502,7 +527,7 @@ const _categoryOrder = <String, List<String>>{
     '24/7 Channels'
   ],
   'Sports': [
-    'Football',
+    'Football (soccer)',
     'Formula 1',
     'Sports channels',
     'Motorsport',
@@ -519,8 +544,8 @@ const _categoryOrder = <String, List<String>>{
     'Volleyball World',
     'Pool · Ultimate Pool'
   ],
-  'Football': [
-    'Football channels',
+  'Football (soccer)': [
+    'Football (soccer) channels',
     'Premier League',
     'UEFA',
     'La Liga',

@@ -233,37 +233,42 @@ final _sportRules = <(RegExp, String, List<String>)>[
   (RegExp(r'^mlb\b'), 'MLB.tv', ['Sports', 'Baseball']),
   (RegExp(r'^nhl\b'), 'NHL Center Ice', ['Sports', 'Ice hockey']),
   (
-    RegExp(r'^(?:american football|college football|ncaa football)\b'),
+    RegExp(r'^(?:american football|college football|ncaa football|ncaa fb|'
+        r'college fb|ncaaf|cfb)\b'),
     'American football',
-    ['Sports']
-  ),
-  (
-    RegExp(r'^(?:football|soccer)\b'),
-    'Football channels',
-    ['Sports', 'Football']
+    ['Sports', 'American football']
   ),
   (
     RegExp(r'^(?:epl|premier league)\b'),
     'Premier League',
-    ['Sports', 'Football']
+    ['Sports', 'Football (soccer)']
   ),
-  (RegExp(r'^uefa\b'), 'UEFA', ['Sports', 'Football']),
-  (RegExp(r'^la liga\b'), 'La Liga', ['Sports', 'Football']),
-  (RegExp(r'^serie a\b'), 'Serie A', ['Sports', 'Football']),
-  (RegExp(r'^ligue 1\b'), 'Ligue 1', ['Sports', 'Football']),
-  (RegExp(r'^bundesliga\b'), 'Bundesliga', ['Sports', 'Football']),
-  (RegExp(r'^(?:efl )?championship\b'), 'Championship', ['Sports', 'Football']),
+  (RegExp(r'^uefa\b'), 'UEFA', ['Sports', 'Football (soccer)']),
+  (RegExp(r'^la liga\b'), 'La Liga', ['Sports', 'Football (soccer)']),
+  (RegExp(r'^serie a\b'), 'Serie A', ['Sports', 'Football (soccer)']),
+  (RegExp(r'^ligue 1\b'), 'Ligue 1', ['Sports', 'Football (soccer)']),
+  (RegExp(r'^bundesliga\b'), 'Bundesliga', ['Sports', 'Football (soccer)']),
+  (
+    RegExp(r'^(?:efl )?championship\b'),
+    'Championship',
+    ['Sports', 'Football (soccer)']
+  ),
   (
     RegExp(r'^(?:efl )?league (?:1|one)\b'),
     'League One',
-    ['Sports', 'Football']
+    ['Sports', 'Football (soccer)']
   ),
   (
     RegExp(r'^(?:efl )?league (?:2|two)\b'),
     'League Two',
-    ['Sports', 'Football']
+    ['Sports', 'Football (soccer)']
   ),
-  (RegExp(r'^(?:basketball|wnba|ncaa basketball)\b'), 'Basketball', ['Sports']),
+  (
+    RegExp(r'^(?:basketball|wnba|ncaa basketball|ncaa bb|college basketball|'
+        r'ncaab|mens college basketball|womens college basketball)\b'),
+    'Basketball',
+    ['Sports', 'Basketball']
+  ),
   (RegExp(r'^(?:baseball|npb|kbo|milb)\b'), 'Baseball', ['Sports']),
   (RegExp(r'^(?:ice hockey|hockey|ahl|khl)\b'), 'Ice hockey', ['Sports']),
   (RegExp(r'^ufc\b'), 'UFC', ['Sports']),
@@ -287,18 +292,36 @@ final _sportRules = <(RegExp, String, List<String>)>[
   (RegExp(r'^flo sports?\b'), 'Flo Sports', ['Sports', 'Sports channels']),
 ];
 
+final _soccerWord = RegExp(r'^(?:soccer|association football)\b');
+final _footballLeague = RegExp(r'^football league\b');
+final _footballWord = RegExp(r'^football\b');
 final _generalSports = RegExp(
     r'^(?:sports?|sports? networks|sports? channels|bein sports?|espn|tsn|sportsnet|supersport)$');
 final _ppv =
     RegExp(r'^(?:ppv|pay per view|live events)(?:\s+events?|\s+live)?$');
 
-(String, List<String>)? providerSportCollection(String title) {
+/// [region] decides the one genuinely ambiguous word: "football" is the
+/// American game in US and Canadian lineups and soccer everywhere else. Every
+/// explicit spelling (soccer, american football, ncaaf) wins over the guess.
+(String, List<String>)? providerSportCollection(String title,
+    {String? region}) {
   final name = title
       .replaceFirst(_unknownSportTag, '')
       .replaceFirst(_sportsPrefix, '')
       .replaceFirst(_sportsSuffix, '');
   for (final (pattern, label, path) in _sportRules) {
     if (pattern.hasMatch(name)) return (label, path);
+  }
+  if (_soccerWord.hasMatch(name) || _footballLeague.hasMatch(name)) {
+    return (
+      'Football (soccer) channels',
+      const ['Sports', 'Football (soccer)']
+    );
+  }
+  if (_footballWord.hasMatch(name)) {
+    return region == 'us' || region == 'ca'
+        ? ('American football', const ['Sports', 'American football'])
+        : ('Football (soccer) channels', const ['Sports', 'Football (soccer)']);
   }
   if (_generalSports.hasMatch(title)) {
     return ('Sports channels', const ['Sports']);
