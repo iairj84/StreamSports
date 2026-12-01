@@ -266,19 +266,19 @@ bool isLivePlaylistInformation(String title) {
     if (name == category) return (label, ['Sports', sport]);
   }
   if (name.startsWith('dazn')) {
-    return ('DAZN', const ['Sports', 'Sports channels']);
+    return ('DAZN', const ['Sports', 'Sports networks']);
   }
   if (name.startsWith('espn+')) {
-    return ('ESPN+', const ['Sports', 'Sports channels']);
+    return ('ESPN+', const ['Sports', 'Sports networks']);
   }
   if (name.startsWith('flo sports') || name.startsWith('flo ⱽ'.toLowerCase())) {
-    return ('Flo Sports', const ['Sports', 'Sports channels']);
+    return ('Flo Sports', const ['Sports', 'Sports networks']);
   }
   if (name.startsWith('sky sport')) {
-    return ('Sky Sports', const ['Sports', 'Sports channels']);
+    return ('Sky Sports', const ['Sports', 'Sports networks']);
   }
   if (name.startsWith('tnt sport')) {
-    return ('TNT Sports', const ['Sports', 'Sports channels']);
+    return ('TNT Sports', const ['Sports', 'Sports networks']);
   }
   if (name.startsWith('ufc')) return ('UFC', const ['Sports']);
   if (name.startsWith('uefa')) {
@@ -530,6 +530,7 @@ const _categoryOrder = <String, List<String>>{
     'Football (soccer)',
     'Formula 1',
     'Sports channels',
+    'Sports networks',
     'Motorsport',
     'Rugby',
     'Tennis',
@@ -558,7 +559,7 @@ const _categoryOrder = <String, List<String>>{
     'Scottish Premiership',
     'Scottish Cup'
   ],
-  'Sports channels': [
+  'Sports networks': [
     'Sky Sports',
     'TNT Sports',
     'ESPN+',

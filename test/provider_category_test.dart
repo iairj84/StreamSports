@@ -124,7 +124,7 @@ void main() {
     expect(collection('UK guide').sources, hasLength(2));
     expect(collection('France guide').sources, hasLength(2));
     expect(collection('France guide').path, ['World TV']);
-    expect(collection('Sky Sports').path, ['Sports', 'Sports channels']);
+    expect(collection('Sky Sports').path, ['Sports', 'Sports networks']);
     expect(collection('Combat sports').path, ['Sports']);
     expect(
         entries

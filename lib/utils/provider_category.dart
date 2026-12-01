@@ -285,11 +285,11 @@ final _sportRules = <(RegExp, String, List<String>)>[
   ),
   (RegExp(r'^poker\b'), 'Poker', ['Sports']),
   (RegExp(r'^e[ -]?sports\b'), 'Esports', ['Sports']),
-  (RegExp(r'^sky sports?\b'), 'Sky Sports', ['Sports', 'Sports channels']),
-  (RegExp(r'^tnt sports?\b'), 'TNT Sports', ['Sports', 'Sports channels']),
-  (RegExp(r'^dazn\b'), 'DAZN', ['Sports', 'Sports channels']),
-  (RegExp(r'^espn\+'), 'ESPN+', ['Sports', 'Sports channels']),
-  (RegExp(r'^flo sports?\b'), 'Flo Sports', ['Sports', 'Sports channels']),
+  (RegExp(r'^sky sports?\b'), 'Sky Sports', ['Sports', 'Sports networks']),
+  (RegExp(r'^tnt sports?\b'), 'TNT Sports', ['Sports', 'Sports networks']),
+  (RegExp(r'^dazn\b'), 'DAZN', ['Sports', 'Sports networks']),
+  (RegExp(r'^espn\+'), 'ESPN+', ['Sports', 'Sports networks']),
+  (RegExp(r'^flo sports?\b'), 'Flo Sports', ['Sports', 'Sports networks']),
 ];
 
 final _soccerWord = RegExp(r'^(?:soccer|association football)\b');

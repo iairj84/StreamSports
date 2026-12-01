@@ -1589,3 +1589,26 @@ still win for every other category.
 Tests in `test/football_mapping_test.dart` pin US/CA/UK/Arabic/no-region, the
 college forms, both games in one tree, the collapsed one-child case and the
 curated path.
+
+## Two rows called "Sports channels"
+
+The generic dump (`SPORTS`, `TSN`, `SPORTS NETWORKS`) is one collection and its
+own label is `Sports channels`. The branded networks (Sky Sports, TNT, DAZN,
+ESPN+, Flo) used `Sports › Sports channels` as their *path*, so the tree had to
+build a folder with exactly that name next to the collection. Two siblings, same
+words, different icons - and no way for the viewer to tell which is which.
+
+The folder is the one that was misnamed: it holds named networks, not generic
+sports channels. It is now `Sports networks`, the collection keeps
+`Sports channels`, and both the raw rules and the curated `_collection` emit the
+new path. `_categoryOrder` is keyed by the folder label, so its child-order
+entry moved with it, and the guide's saved-folder migration now rewrites an
+expanded `/Sports/Sports channels` to `/Sports/Sports networks`. The old
+forward mapping (`Sports networks` → `Sports channels`) was removed rather than
+reversed in place: a key/value cycle in that map would migrate whichever entry
+it met first, and anyone holding the pre-rename key already has the right name.
+
+`test/live_category_folders_test.dart` pins the pair apart: with a generic dump
+and three networks in one playlist, `Sports` has exactly two children, the
+`Sports channels` one is a collection, and the `Sports networks` one is a folder
+holding the networks.

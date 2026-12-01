@@ -57,7 +57,7 @@ class _LiveCategoryFoldersState extends State<LiveCategoryFolders> {
     _open = widget.storage.getOpenLiveCategoryFolders();
     for (final key in _open.toList()) {
       const renamed = {
-        '/Sports/Sports networks': '/Sports/Sports channels',
+        '/Sports/Sports channels': '/Sports/Sports networks',
         '/Sports/Sports services': '/Sports/Sports channels',
         '/Streaming & PPV': '/Live events & PPV',
         '/Entertainment/Streaming channels': '/Entertainment',

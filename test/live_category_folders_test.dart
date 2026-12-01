@@ -205,10 +205,11 @@ void main() {
       'Live events & PPV'
     ]);
     final sports = tree.singleWhere((n) => n.label == 'Sports');
-    expect(sports.children.take(5).map((n) => n.label), [
+    expect(sports.children.take(6).map((n) => n.label), [
       'Football (soccer)',
       'Formula 1',
       'Sports channels',
+      'Sports networks',
       'Motorsport',
       'Rugby'
     ]);
@@ -484,6 +485,35 @@ void main() {
     expect(find.text('Sports'), findsOneWidget);
     expect(find.text('UK| LEAGUE ONE PPV'), findsNothing);
   });
+  test('named networks and the generic sports dump never share a folder name',
+      () {
+    final groups = [
+      group('US| SPORTS'),
+      group('US| SPORTS NETWORKS'),
+      group('US| SKY SPORTS FHD'),
+      group('US| DAZN'),
+      group('US| ESPN+'),
+    ];
+    final tree =
+        buildLiveCategoryTree(groups, layouts: const {'epg': 'organised'});
+    final sports = tree.singleWhere((n) => n.label == 'Sports');
+    expect(
+        sports.children
+            .where((n) => n.label == 'Sports channels')
+            .map((n) => n.group == null ? 'folder' : 'collection'),
+        ['collection'],
+        reason: 'the generic SPORTS/TSN dump is a collection, not a folder');
+    final networks =
+        sports.children.singleWhere((n) => n.label == 'Sports networks');
+    expect(networks.group, isNull);
+    expect(networks.children.map((n) => n.label).toSet(),
+        {'Sky Sports', 'ESPN+', 'DAZN'},
+        reason: 'the folder holds the named networks');
+    expect(sports.children.map((n) => n.label).toSet(),
+        {'Sports channels', 'Sports networks'},
+        reason: 'exactly two Sports children, each named once');
+  });
+
   testWidgets(
       'renamed browsing folders retain their open state without reopening after restart',
       (tester) async {
@@ -504,7 +534,7 @@ void main() {
     await tester.pumpWidget(page());
     await tester.pumpAndSettle();
     expect(find.text('Sky Sports'), findsOneWidget);
-    await tester.tap(find.text('Sports channels'));
+    await tester.tap(find.text('Sports networks'));
     await tester.pumpAndSettle();
     expect(find.text('Sky Sports'), findsNothing);
     expect(
