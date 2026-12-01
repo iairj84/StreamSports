@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.122 — 1 December 2026
+
+- Choosing a playlist organisation now shows the organised Live TV folders it would produce, from the categories already on the device, before you commit to it.
+- The preview changes nothing and works from the cache; on very large providers it shows the first 400 rows and says so.
+
 ## 0.2.121 — 1 December 2026
 
 - Installing an update now sticks: the published APK carries the version it is released as, so 0.2.121 replaces the build your device has been stuck on instead of reinstalling 0.2.118.
