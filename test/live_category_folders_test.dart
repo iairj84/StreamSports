@@ -205,10 +205,9 @@ void main() {
       'Live events & PPV'
     ]);
     final sports = tree.singleWhere((n) => n.label == 'Sports');
-    expect(sports.children.take(6).map((n) => n.label), [
+    expect(sports.children.take(5).map((n) => n.label), [
       'Football (soccer)',
       'Formula 1',
-      'Sports channels',
       'Sports networks',
       'Motorsport',
       'Rugby'
@@ -485,33 +484,40 @@ void main() {
     expect(find.text('Sports'), findsOneWidget);
     expect(find.text('UK| LEAGUE ONE PPV'), findsNothing);
   });
-  test('named networks and the generic sports dump never share a folder name',
-      () {
+  test('the generic sports dump folds into the named-network folder', () {
     final groups = [
       group('US| SPORTS'),
       group('US| SPORTS NETWORKS'),
       group('US| SKY SPORTS FHD'),
       group('US| DAZN'),
       group('US| ESPN+'),
+      group('US| NBA'),
+      group('US| NFL'),
     ];
     final tree =
         buildLiveCategoryTree(groups, layouts: const {'epg': 'organised'});
     final sports = tree.singleWhere((n) => n.label == 'Sports');
     expect(
         sports.children
-            .where((n) => n.label == 'Sports channels')
-            .map((n) => n.group == null ? 'folder' : 'collection'),
-        ['collection'],
-        reason: 'the generic SPORTS/TSN dump is a collection, not a folder');
+            .where((n) =>
+                n.label == 'Sports channels' || n.label == 'Sports networks')
+            .map((n) => n.label),
+        ['Sports networks'],
+        reason: 'one row covers every kind of sports network');
     final networks =
         sports.children.singleWhere((n) => n.label == 'Sports networks');
     expect(networks.group, isNull);
+    expect(sports.children.where((n) => n.label == 'Sports channels'), isEmpty,
+        reason: 'the generic dump lives inside the folder, not beside it');
     expect(networks.children.map((n) => n.label).toSet(),
-        {'Sky Sports', 'ESPN+', 'DAZN'},
-        reason: 'the folder holds the named networks');
-    expect(sports.children.map((n) => n.label).toSet(),
-        {'Sports channels', 'Sports networks'},
-        reason: 'exactly two Sports children, each named once');
+        {'Sports channels', 'Sky Sports', 'ESPN+', 'DAZN'},
+        reason: 'the generic dump sits beside the named networks');
+    final generic =
+        networks.children.singleWhere((n) => n.label == 'Sports channels');
+    expect(generic.group, isA<LiveCategoryCollection>());
+    expect(
+        (generic.group! as LiveCategoryCollection).sources.map((g) => g.title),
+        containsAll(['US| SPORTS', 'US| SPORTS NETWORKS']));
   });
 
   testWidgets(

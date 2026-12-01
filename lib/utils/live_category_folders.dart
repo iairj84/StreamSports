@@ -377,7 +377,9 @@ List<String> liveCategoryPath(String title) {
           : 'TV & entertainment'
     ];
   }
-  if (s.startsWith('world sports')) return const ['Sports', 'Sports channels'];
+  if (s.startsWith('world sports')) {
+    return const ['Sports', 'Sports networks'];
+  }
   if (s == 'world cricket' || s == 'world horse racing') {
     return const ['Sports'];
   }
@@ -409,9 +411,9 @@ List<String> liveCategoryPath(String title) {
       name.contains('triller')) {
     return const ['Sports'];
   }
-  if (_services.hasMatch(name)) return const ['Sports', 'Sports channels'];
+  if (_services.hasMatch(name)) return const ['Sports', 'Sports networks'];
   if (_sportsNetworks.hasMatch(name)) {
-    return const ['Sports', 'Sports channels'];
+    return const ['Sports', 'Sports networks'];
   }
   if (name.contains('ppv') || name == 'vidio' || name == 'vision+') {
     return const ['Live events & PPV'];
@@ -529,7 +531,6 @@ const _categoryOrder = <String, List<String>>{
   'Sports': [
     'Football (soccer)',
     'Formula 1',
-    'Sports channels',
     'Sports networks',
     'Motorsport',
     'Rugby',
@@ -560,6 +561,7 @@ const _categoryOrder = <String, List<String>>{
     'Scottish Cup'
   ],
   'Sports networks': [
+    'Sports channels',
     'Sky Sports',
     'TNT Sports',
     'ESPN+',

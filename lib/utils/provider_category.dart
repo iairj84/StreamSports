@@ -324,7 +324,7 @@ final _ppv =
         : ('Football (soccer) channels', const ['Sports', 'Football (soccer)']);
   }
   if (_generalSports.hasMatch(title)) {
-    return ('Sports channels', const ['Sports']);
+    return ('Sports channels', const ['Sports', 'Sports networks']);
   }
   if (_ppv.hasMatch(title)) {
     return ('PPV events', const ['Live events & PPV']);

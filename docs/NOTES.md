@@ -1612,3 +1612,33 @@ it met first, and anyone holding the pre-rename key already has the right name.
 and three networks in one playlist, `Sports` has exactly two children, the
 `Sports channels` one is a collection, and the `Sports networks` one is a folder
 holding the networks.
+
+## Folding the two sports rows back together
+
+Renaming the folder fixed the duplicate *name* but not the duplicate *row*: a
+provider with both a generic dump and named networks still showed `Sports
+channels` and `Sports networks` beside each other as two places to look for the
+same thing. Two entries for one concept is the actual complaint, so the generic
+dump now takes the `Sports › Sports networks` path too and becomes a collection
+inside that folder:
+
+```
+Sports
+  Sports networks          (folder)
+    Sports channels          (collection: SPORTS, SPORTS NETWORKS, TSN)
+    Sky Sports, TNT Sports, DAZN, ESPN+, Flo Sports
+```
+
+One row at the `Sports` level, and the generic bundle keeps its own label where
+it is unambiguous. The curated path (`_services`, `_sportsNetworks`,
+`world sports`) follows the same path, so a curated catalogue and a raw one
+agree. `_categoryOrder` lost the now-unreachable `Sports channels` entry from
+`Sports` and gained it as the first child of `Sports networks`.
+
+Worth remembering when reading a tree: `_compactNode` collapses a folder that
+ends up with a single child, and hoists a sole subfolder's children into its
+parent. So on a catalogue whose entire sports content is the generic dump plus
+a couple of networks, `Sports` is left with one subfolder and shows the
+networks' children directly (`Sports channels`, `Sky Sports`, ...) with no
+`Sports networks` level at all. The fold holds either way - there is never a
+`Sports channels` and a `Sports networks` row side by side.
