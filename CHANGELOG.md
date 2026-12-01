@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.126 — 1 December 2026
+
+- Sports channels and Sports networks are now one folder: the generic sports bundle sits inside Sports networks alongside Sky Sports, TNT Sports, DAZN, ESPN+ and Flo Sports, so Sports no longer lists two rows for the same thing.
+
 ## 0.2.125 — 1 December 2026
 
 - The folder that groups Sky Sports, TNT Sports, DAZN, ESPN+ and Flo Sports is now called Sports networks, so it no longer shares its name with the generic Sports channels collection. Two entries in Sports no longer read the same.
