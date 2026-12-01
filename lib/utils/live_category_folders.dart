@@ -8,7 +8,8 @@ class LiveCategoryCollection extends M3uGroup {
   LiveCategoryCollection(
       this.displayName, String playlistId, List<M3uGroup> sources, this.path,
       {Set<String> additionalSourceTitles = const {},
-      this.providerOrganised = false})
+      this.providerOrganised = false,
+      this.channelCue})
       : sources = List.unmodifiable(sources),
         additionalSourceTitles = Set.unmodifiable(additionalSourceTitles),
         sourceTitles = Set.unmodifiable(sources.map((g) => g.title)),
@@ -23,14 +24,23 @@ class LiveCategoryCollection extends M3uGroup {
   final List<String> path;
   final Set<String> additionalSourceTitles;
 
+  /// When set, the sources are quality buckets and membership is decided per
+  /// channel: a name has to look like sport. Those categories keep their own
+  /// rows and every channel they always had.
+  final RegExp? channelCue;
+
   bool contains(Channel channel) =>
       channel.playlistId == playlistId &&
-      (sourceTitles.contains(channel.group) ||
-          (_dedicatedChannels.containsKey(displayName) &&
-              sources.isNotEmpty &&
-              additionalSourceTitles.contains(channel.group) &&
+      (channelCue != null
+          ? sourceTitles.contains(channel.group) &&
               !channel.name.trimLeft().startsWith('###') &&
-              _isDedicated(channel.name)));
+              channelCue!.hasMatch(channel.name)
+          : (sourceTitles.contains(channel.group) ||
+              (_dedicatedChannels.containsKey(displayName) &&
+                  sources.isNotEmpty &&
+                  additionalSourceTitles.contains(channel.group) &&
+                  !channel.name.trimLeft().startsWith('###') &&
+                  _isDedicated(channel.name))));
 
   bool _isDedicated(String name) =>
       !(displayName == 'Tennis' && _tableTennis.hasMatch(name)) &&
@@ -103,6 +113,21 @@ LiveCategoryCollection? liveCollectionForSource(
 
 LiveCategoryCollection refreshLiveCategoryCollection(
     LiveCategoryCollection selected, Iterable<M3uGroup> groups) {
+  if (selected.channelCue != null) {
+    // A quality view has no channel list of its own: keep its cue and re-point
+    // it at whatever quality buckets the refreshed catalogue still has.
+    final sources = [
+      for (final group in groups)
+        if (!group.isHidden &&
+            group.playlistId == selected.playlistId &&
+            isQualityBucketCategory(group.title))
+          group
+    ];
+    if (sources.isEmpty) return selected;
+    return LiveCategoryCollection(
+        selected.displayName, selected.playlistId, sources, selected.path,
+        channelCue: selected.channelCue);
+  }
   return LiveCategoryCollection(
       selected.displayName,
       selected.playlistId,
@@ -321,6 +346,75 @@ bool isLivePlaylistInformation(String title) {
 // Raw provider categories become virtual guides. No channel IDs, URLs or
 // original category strings are rewritten, so switching back is lossless.
 final _ultraHdCategory = RegExp(r'^(?:4k|8k)(?:\b|\|)');
+
+/// A provider's plain quality dump: `4K`, `UHD`, `4K & 8K channels`. A category
+/// that names a topic (`4K SPORTS`, `CINE PRO 4K`) is not a bucket.
+final _qualityMarker = RegExp(r'\b(?:4k|8k|uhd)\b');
+final _qualityBucketNoise =
+    RegExp(r'\b(?:4k|8k|uhd|hdr(?:10)?|channels?|and|the)\b');
+
+bool isQualityBucketCategory(String title) {
+  final name = parseProviderCategory(title).name.toLowerCase();
+  final topic = name
+      .replaceAll(_qualityBucketNoise, ' ')
+      .replaceAll(RegExp(r'[^a-z0-9]'), '');
+  if (topic.isNotEmpty) return false;
+  // `UHD` and `US| 4K` parse to an empty name, so the raw tag has to testify.
+  return _qualityMarker.hasMatch(name) ||
+      _qualityMarker.hasMatch(title.toLowerCase());
+}
+
+/// Broadcasters and competitions worth lifting out of a quality bucket. A
+/// positive list rather than a `sport` substring: buckets mix movies, news and
+/// documentaries, and only a known network or league is evidence enough.
+final _sportsChannelCue = RegExp(
+    r'\b(?:espn|sky sports?|tnt sports?|dazn|bein sports?|fox sports?|'
+    r'nbc sports?|cbs sports?|eurosport|supersport|sportsnet|tsn|star sports?|'
+    r'sony sports?|ten sports?|willow|nba|nfl|mlb|nhl|ufc|wwe|golf channel|'
+    r'tennis channel|f1|formula 1|motogp|ncaa|premier league|la liga|serie a|'
+    r'bundesliga|champions league|europa league|sports?|football|soccer|'
+    r'basketball|baseball|hockey|cricket|rugby|boxing|motorsport|olympics?)\b',
+    caseSensitive: false);
+
+String _qualitySportsLabel(Iterable<String> buckets) {
+  final names = [
+    for (final title in buckets) parseProviderCategory(title).name.toLowerCase()
+  ];
+  final four = names.any((n) => n.contains('4k'));
+  final eight = names.any((n) => n.contains('8k'));
+  if (four && eight) return '4K & 8K sports';
+  return eight ? '8K sports' : '4K sports';
+}
+
+/// Adds one row under Sports for the quality buckets (`4K`, `4K & 8K`, `UHD`).
+/// Those buckets keep their own rows untouched; this is a view over them that
+/// resolves channel by channel when it is opened, so a bucket with no sports in
+/// it produces an empty view rather than a wrong one.
+void _attachQualitySports(
+    List<LiveCategoryNode> roots, List<M3uGroup> groups, String playlistId) {
+  // Presence is decided from category metadata alone: building the tree must
+  // never walk the catalogue's channels. The cue filters at selection time.
+  final sports = [
+    for (final group in groups)
+      if (!group.isHidden && isQualityBucketCategory(group.title)) group
+  ];
+  if (sports.isEmpty) return;
+  final label = _qualitySportsLabel(sports.map((g) => g.title));
+  var folder =
+      roots.where((n) => n.group == null && n.label == 'Sports').firstOrNull;
+  if (folder == null) {
+    folder =
+        LiveCategoryNode.folder('$playlistId/Sports', 'Sports', playlistId);
+    roots.add(folder);
+  }
+  if (folder.children.any((n) => n.label == label)) return;
+  folder.children.add(LiveCategoryNode.leaf(LiveCategoryCollection(
+      label, playlistId, sports, const ['Sports'],
+      channelCue: _sportsChannelCue)));
+  folder.count++;
+  _orderCategories(folder.children, 'Sports');
+}
+
 // Unrecognised provider tags remain separate, under World TV as before.
 final _providerTag = RegExp(r'^[a-z]{2,5}\s*\|', caseSensitive: false);
 (String, List<String>)? _providerCollection(String title) {
@@ -532,6 +626,9 @@ const _categoryOrder = <String, List<String>>{
     'Football (soccer)',
     'Formula 1',
     'Sports networks',
+    '4K sports',
+    '4K & 8K sports',
+    '8K sports',
     'Motorsport',
     'Rugby',
     'Tennis',
@@ -676,6 +773,9 @@ List<LiveCategoryNode> buildLiveCategoryTree(List<M3uGroup> groups,
       order(root);
     }
     final compact = roots.map(_compactNode).toList();
+    _orderCategories(compact, 'root');
+    // After compaction: a view added here must not be hoisted into Sports' place.
+    _attachQualitySports(compact, entry.value, entry.key);
     _orderCategories(compact, 'root');
     bool guide(LiveCategoryNode n) =>
         n.group != null &&

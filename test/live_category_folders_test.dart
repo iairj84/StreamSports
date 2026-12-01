@@ -120,7 +120,8 @@ void main() {
         ['🇺🇸 TV Guide (USA)', '🇬🇧 TV Guide (UK)']);
     expect(sources(tree).toSet(),
         groups.where((g) => !isLivePlaylistInformation(g.title)).toSet());
-    expect(sources(tree).length, groups.length - 1);
+    // A quality view references the same categories, so count them once.
+    expect(sources(tree).map((g) => g.title).toSet().length, groups.length - 1);
     expect(tree.last.group, groups.last);
     expect(tree[2].label, 'Sports');
     expect(tree[2].children.any((n) => n.label == 'Formula 1'), isTrue);
@@ -146,7 +147,8 @@ void main() {
     final tree = buildLiveCategoryTree(groups);
     expect(sources(tree).toSet(),
         groups.where((g) => !isLivePlaylistInformation(g.title)).toSet());
-    expect(sources(tree).length, 164);
+    // The quality view references its bucket as well; count categories once.
+    expect(sources(tree).map((g) => g.title).toSet().length, 164);
     expect(tree.take(4).map((n) => n.group!.title), titles.sublist(1, 5));
     for (final (country, count) in [('Australia', 5), ('New Zealand', 2)]) {
       final node = tree.singleWhere((n) => n.label == country);
@@ -205,10 +207,11 @@ void main() {
       'Live events & PPV'
     ]);
     final sports = tree.singleWhere((n) => n.label == 'Sports');
-    expect(sports.children.take(5).map((n) => n.label), [
+    expect(sports.children.take(6).map((n) => n.label), [
       'Football (soccer)',
       'Formula 1',
       'Sports networks',
+      '4K sports',
       'Motorsport',
       'Rugby'
     ]);

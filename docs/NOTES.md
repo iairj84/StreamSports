@@ -1642,3 +1642,40 @@ a couple of networks, `Sports` is left with one subfolder and shows the
 networks' children directly (`Sports channels`, `Sky Sports`, ...) with no
 `Sports networks` level at all. The fold holds either way - there is never a
 `Sports channels` and a `Sports networks` row side by side.
+
+## Pulling the sports out of a 4K bucket
+
+Some providers keep one quality bucket - `4K`, `4K UHD`, `4K & 8K Channels` -
+with everything high-definition inside it: sports, movies, news, documentaries.
+There is no category to map, because the category is the quality, and the sports
+channels inside it were previously unreachable from `Sports` (a `US| 4K SPORTS`
+title fares no better: `_generalSports` matches whole names, so the topic word is
+lost and the region guide claims it).
+
+So `Sports` now carries a view row - `4K sports`, or `4K & 8K sports` when both
+bucket sizes exist - that selects channels from those buckets by name. The cue is
+a positive list of broadcasters and competitions (`espn`, `sky sports`, `dazn`,
+`nba`, `premier league`, ...), not a `sport` substring: a bucket mixes movies and
+news, and only a known name is evidence. `isQualityBucketCategory` decides what
+counts as a bucket: a 4K/8K/UHD marker plus no topic words left after removing
+`4K`, `UHD`, `HDR`, `channels`, `and`. `4K SPORTS` and `CINE PRO 4K` are topics,
+not buckets.
+
+The bucket keeps its own row and every channel it always had; this is a second
+way in, not a move. Consequences worth knowing:
+
+- Presence is decided from category metadata only. Building the tree must never
+  walk channel lists (`test/quality_sports_test.dart` pins that with a list that
+  throws on read), so a bucket whose channels are all movies still shows the row
+  and resolves to nothing when opened.
+- `LiveCategoryCollection` gained an optional `channelCue`. When set, membership
+  is "channel belongs to one of these source categories AND its name matches".
+  `refreshLiveCategoryCollection` re-points a view at the current buckets instead
+  of re-deriving sources from classification labels, which no label would match.
+- The view is appended after `_compactNode` runs, otherwise a Sports folder left
+  with only the view would be hoisted away and the row would land at root.
+- A view's `sources` are the real bucket categories, so the existing contract
+  holds (sources are categories, a collection always has some), long-press lists
+  the buckets, and row icons read the bucket. The catalogue invariant "every
+  category appears once" becomes "every category appears once as a title" -
+  `sources(tree)` now yields a bucket twice by design.
