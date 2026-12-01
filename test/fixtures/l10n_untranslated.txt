@@ -325,3 +325,10 @@ Set up this device from your phone
 Scan this code with your phone camera and set the whole device up there: your playlist, the theme and surface, the clock and the update channel all arrive here at once.
 Add your playlist, then choose the theme, surface and update channel.
 Tap Send to TV — the playlist is added and the settings change here.
+Live TV only: Movies and Series categories are not shown here.
+No categories are cached for this playlist yet. Refresh the playlist, then preview again.
+Organised Live TV folders
+Preview only — nothing changes until you choose this layout.
+Preview organised Live TV folders
+Showing the first {n} rows; the full tree is longer.
+{folders} folders from {categories} Live TV categories:

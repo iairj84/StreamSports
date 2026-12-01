@@ -94,16 +94,14 @@ class PlaylistOrganisationPreview extends StatelessWidget {
       content: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
         child: groups.isEmpty
-            ? Text(tr('No categories are cached for this playlist yet. '
-                'Refresh the playlist, then preview again.'))
+            ? Text(tr(
+                'No categories are cached for this playlist yet. Refresh the playlist, then preview again.'))
             : Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                      tr(
-                          '{folders} folders from {categories} Live TV '
-                          'categories:',
+                      tr('{folders} folders from {categories} Live TV categories:',
                           {'folders': '$folders', 'categories': '$categories'}),
                       style: small),
                   const SizedBox(height: 10),
@@ -112,21 +110,17 @@ class PlaylistOrganisationPreview extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(top: 10),
                       child: Text(
-                          tr(
-                              'Showing the first {n} rows; the full tree is '
-                              'longer.',
+                          tr('Showing the first {n} rows; the full tree is longer.',
                               {'n': '$maxRows'}),
                           style: small),
                     ),
                   const SizedBox(height: 12),
                   Text(
-                      tr('Live TV only: Movies and Series categories are not '
-                          'shown here.'),
+                      tr('Live TV only: Movies and Series categories are not shown here.'),
                       style: small),
                   const SizedBox(height: 4),
                   Text(
-                      tr('Preview only — nothing changes until you choose '
-                          'this layout.'),
+                      tr('Preview only — nothing changes until you choose this layout.'),
                       style: small),
                 ],
               ),
