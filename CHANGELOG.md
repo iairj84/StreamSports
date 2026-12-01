@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.121 — 1 December 2026
+
+- Installing an update now sticks: the published APK carries the version it is released as, so 0.2.121 replaces the build your device has been stuck on instead of reinstalling 0.2.118.
+- If a device still shows 0.2.118 after installing an earlier update, install this build once and it will report 0.2.121.
+
 ## 0.2.120 — 29 November 2026
 
 - Returning to the Sports hub compares its saved matches by a plain revision number, so an internal rebuild cannot trigger a needless channel pass.
