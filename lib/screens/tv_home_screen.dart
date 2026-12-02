@@ -705,13 +705,12 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
     });
   }
 
-  Future<void> _refreshLiveSports({bool force = false}) {
+  Future<void> _refreshLiveSports() {
     if (!mounted) return Future<void>.value();
     return LiveSportsChannels.instance.refresh(
       storage: context.read<StorageService>(),
       playlist: context.read<PlaylistManager>(),
       epg: context.read<EpgService>(),
-      force: force,
     );
   }
 
@@ -2621,7 +2620,13 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
             collapsed: collapsed,
             fontSize: _groupFontSize,
             onTap: () {
-              unawaited(_refreshLiveSports(force: true));
+              // Not forced: the background warm-up has normally loaded this
+              // already, and forcing re-ran the whole event/match pass on
+              // every open, so the warm rows were never what the viewer saw
+              // while it worked. A stale or never-loaded category still
+              // refreshes here (see `LiveSportsChannels.refresh`), keeping the
+              // rows it has on screen meanwhile.
+              unawaited(_refreshLiveSports());
               _onGroupSelected(_liveSportsGroupSentinel);
             },
           ),
