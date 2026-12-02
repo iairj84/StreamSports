@@ -2571,6 +2571,21 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
       key: const ValueKey('TV'),
       slivers: [
         SliverList.list(children: [
+          // Search belongs in the bar a viewer browses channels from: the
+          // remote's Search key and Settings > Search both reach it, but
+          // neither is where anyone looks while picking a channel. It leads the
+          // bar, above the pinned channel sources, so the entries that feed the
+          // guide stay together and end where the category toolbar begins.
+          _SelectableRow(
+            navigation: true,
+            key: const ValueKey('search-live-channels'),
+            icon: Icons.search,
+            label: tr('Search'),
+            selected: false,
+            collapsed: collapsed,
+            fontSize: _groupFontSize,
+            onTap: _openSearch,
+          ),
           // Hold Select = clear this tab's Favorites (after a confirm).
           HoldToActivate(
             onTap: () => _onGroupSelected(_favoritesGroupSentinel),
@@ -2635,19 +2650,6 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
             collapsed: collapsed,
             fontSize: _groupFontSize,
             onTap: () => _onGroupSelected(_allGroupSentinel),
-          ),
-          // Search belongs in the bar a viewer browses channels from: the
-          // remote's Search key and Settings > Search both reach it, but
-          // neither is where anyone looks while picking a channel.
-          _SelectableRow(
-            navigation: true,
-            key: const ValueKey('search-live-channels'),
-            icon: Icons.search,
-            label: tr('Search'),
-            selected: false,
-            collapsed: collapsed,
-            fontSize: _groupFontSize,
-            onTap: _openSearch,
           ),
         ]),
         LiveCategoryFolders(
