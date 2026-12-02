@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.128 — 1 December 2026
+
+- Sports starts checking channels three seconds after you open it instead of waiting for the whole guide to load first, so a big playlist no longer sits on "Waiting for channel check" for a minute.
+- A check that could not read the guide no longer reports every card as checked with no channel. Those events stay pending and are tried again.
+
 ## 0.2.127 — 1 December 2026
 
 - Sports now has a 4K sports row that gathers the sports channels out of the provider's 4K and 8K bucket - ESPN 4K, Sky Sports 4K, NBA TV 8K and similar - while the bucket itself stays exactly as it was. Both sizes share one row when the provider has both.
