@@ -1019,13 +1019,20 @@ class SportsChannelMatcher {
 
   /// Indexes [channels] (tens of thousands on big providers). Yields to the
   /// event loop in short time slices so a weak box keeps drawing.
+  ///
+  /// [discover] asks for guide event discovery whether or not anyone is
+  /// listening: the startup warm-up wants that work done before the hub opens,
+  /// and "nobody to report to" must not read as "no work wanted". A progress
+  /// sink still implies discovery, so existing callers are unchanged.
   Future<void> prepare(List<Channel> channels,
           {void Function(SportsWorkProgress)? onStatus,
-          void Function(SportsGuideDiscovery)? onGuideProgress}) =>
+          void Function(SportsGuideDiscovery)? onGuideProgress,
+          bool discover = false}) =>
       _prepareQueue = _prepareQueue.then((_) async {
         await _prepare(channels, onStatus);
-        if (onGuideProgress != null) {
-          await _discoverGuideEvents(this, onProgress: onGuideProgress);
+        if (discover || onGuideProgress != null) {
+          await _discoverGuideEvents(this,
+              onProgress: onGuideProgress ?? ((_) {}));
         }
       });
 

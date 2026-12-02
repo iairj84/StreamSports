@@ -279,7 +279,8 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
   @override
   Future<void> prepare(List<Channel> channels,
           {void Function(SportsWorkProgress)? onStatus,
-          void Function(SportsGuideDiscovery)? onGuideProgress}) =>
+          void Function(SportsGuideDiscovery)? onGuideProgress,
+          bool discover = false}) =>
       _run(() async {
         var hash = channels.length;
         final slice = Stopwatch()..start();
@@ -318,7 +319,10 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
         // Start discovery alongside the index so it overlaps instead of
         // extending first paint, but do not await it: the first match batches
         // share the flight (or its cached result) through _sharedLightGuide.
-        final discovery = !_guideOnly && onGuideProgress != null
+        // [discover] is the startup warm-up's way of asking for this work when
+        // there is no screen to report progress to.
+        final discovery = !_guideOnly &&
+                (discover || onGuideProgress != null)
             ? _sharedLightGuide(onProgress: onGuideProgress)
             : null;
         await _ensureIndex(onStatus);

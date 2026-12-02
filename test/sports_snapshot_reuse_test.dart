@@ -33,6 +33,33 @@ class _Guide extends EpgService {
   }
 }
 
+/// The same guide, served through the store's slice read the way a real one is,
+/// so a snapshot can be warmed rather than read from memory alone. Kept apart
+/// from [_Guide] so the memory-only tests above keep their path.
+class _SlicedGuide extends _Guide {
+  _SlicedGuide(super.storage);
+
+  /// Reads the matcher made through the store — what a warmed snapshot saves.
+  int slices = 0;
+
+  @override
+  Future<Map<String, List<EpgProgram>>> sportsGuideSlice(
+      Iterable<String> channelIds) async {
+    slices++;
+    final rows = <String, List<EpgProgram>>{};
+    for (final id in channelIds) {
+      final found = [
+        if (current[id] case final p?) p,
+        if (next[id] case final p?) p,
+        for (final p in schedule)
+          if (p.channelId == id) p,
+      ];
+      if (found.isNotEmpty) rows[id] = found;
+    }
+    return rows;
+  }
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late StorageService storage;
@@ -130,6 +157,65 @@ void main() {
     guide.current['2'] =
         programme('2', 'Evening News', description: 'Headlines and weather.');
   }
+
+  test('the hub\'s first pass reuses the snapshot the warm-up read', () async {
+    // A clean matcher on a store-backed guide, so the warm-up has something to
+    // read and the first pass has something to reuse.
+    final sliced = _SlicedGuide(storage)..lastUpdated = now;
+    addTearDown(sliced.dispose);
+    final warm = SportsChannelMatcher.background(sliced, clock: () => now);
+    addTearDown(warm.dispose);
+    final p = programme('1', 'NHL: Boston Bruins vs Toronto Maple Leafs');
+    sliced.current['1'] = p;
+    sliced.schedule.add(p);
+    // What startup now does while the viewer is still on Live TV: index, then
+    // discovery and the guide snapshot, with no screen to report progress to.
+    await warm.prepare(channels, discover: true);
+    await warm.primeGuide();
+    // Discovery starts alongside the index and is deliberately not awaited; let
+    // it finish so its read cannot be mistaken for the first pass reading.
+    await pumpEventQueue();
+    final warmed = sliced.slices;
+    expect(warmed, greaterThan(0),
+        reason: 'the warm-up is what reads the guide in the first place');
+    final first =
+        await warm.matchDay([game], picks, includePossible: true);
+    expect(sliced.slices, warmed,
+        reason: 'The hub\'s first pass must match on the warmed snapshot');
+    expect(first.values.single.first.channel.id, 'p::1');
+  });
+
+  test('discovery is an explicit switch, not a side effect of a sink',
+      () async {
+    // Discovery is skipped for small catalogues (a second scan would cost more
+    // than it saves), so the switch is only observable on a provider-sized one.
+    final many = [
+      for (var i = 0; i < 4096; i++)
+        Channel(
+            id: 'p::$i',
+            rawId: '$i',
+            playlistId: 'p',
+            name: 'Channel $i',
+            group: 'General',
+            url: 'https://example.invalid/$i',
+            epgIdOverride: 'e$i'),
+    ];
+    Future<int> indexReads({required bool discover}) async {
+      final sliced = _SlicedGuide(storage)..lastUpdated = now;
+      addTearDown(sliced.dispose);
+      final runner = SportsChannelMatcher.background(sliced, clock: () => now);
+      addTearDown(runner.dispose);
+      await runner.prepare(many, discover: discover);
+      await pumpEventQueue();
+      return sliced.slices;
+    }
+
+    final quiet = await indexReads(discover: false);
+    final eager = await indexReads(discover: true);
+    expect(quiet, 0, reason: 'Indexing channels reads no guide evidence');
+    expect(eager, greaterThan(0),
+        reason: 'discover asks for guide events with nobody to report to');
+  });
 
   test(
       'unrelated snapshot turnover preserves completed matching and original expiry',

@@ -1749,3 +1749,35 @@ guarantee against a blocked frame, so a repeat report should be measured on the
 device (input-to-handler latency while the guide loads) rather than guessed at
 from the code again.
 
+## The hub starts before you open it
+
+First open of Sports used to be the trigger for everything: the channel index,
+the guide snapshot, the guide's own event discovery and the day's score feeds.
+On a cold start the one piece `main.dart` already warmed sat behind
+`EpgService.init()`, which on a 12,000-channel box reads now/next for every
+channel first — so in practice the warm-up started about when a viewer who was
+quick to the hub would have opened it anyway, and the event feeds never started
+at all until the screen mounted.
+
+The warm-up now runs in three ordered pieces instead of one:
+
+- **The channel index** starts as soon as the live catalogue is restored. It
+  hashes 12,000 channels and sends record batches to the matching worker; it
+  never touches the guide store, so it no longer waits for the preload.
+- **Discovery and the guide snapshot** start when the preload finishes. Both
+  read the store on its single connection, and starting them earlier would put
+  their queries in front of the preload's own reads — the reverse of the delay
+  0.2.128 fixed. Discovery is switched on by passing a progress callback, which
+  is otherwise only what the screen does, so the warm-up passes an empty one
+  and lets the matcher cache the result for the hub's first pass.
+- **The day's events** are fetched into `SportsService`'s own cache the moment
+  the playlist is restored. The service caches per league and day and skips a
+  request whose cache is still fresh, so the hub's first load reuses the
+  entries instead of downloading them; a failed prefetch just leaves the hub to
+  fetch on open, as before.
+
+What this does not do is remove the hub's first pass. It still validates its own
+inputs and publishes results when it opens, because that pass owns what the
+cards show; what it no longer does is start from an empty index, an unread guide
+and an uncached day. All of it is best-effort and unawaited: the splash, the
+guide preload and playback are not delayed by any of it.

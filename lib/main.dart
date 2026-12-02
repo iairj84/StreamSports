@@ -23,6 +23,7 @@ import 'services/persistent_image_cache.dart';
 import 'services/playback_service.dart';
 import 'services/playlist_manager.dart';
 import 'services/sports_channel_matcher.dart';
+import 'services/sports_service.dart';
 import 'services/storage_service.dart';
 import 'utils/playback_buffer.dart';
 
@@ -249,14 +250,20 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
       // database has data — which decides if a refresh is due right away.
       unawaited(() async {
         await _playbackService.init();
+        // The guide preload can take about a minute on a 12,000-channel
+        // playlist, and everything the Sports hub needs used to wait behind
+        // it — or, for its event feeds, for the viewer to open the hub. The
+        // channel index reads the live catalogue and the event feeds read the
+        // score services; neither needs the guide store, so both start here
+        // and only the guide pass waits for the preload.
+        final guideReady = _epgService.init();
+        final restored = _playlistManager.whenRestored;
+        unawaited(_warmSportsMatcher(guideReady));
+        unawaited(_warmSportsEvents());
         await Future.wait([
-          _playlistManager.whenRestored.then((_) => _autoResumeLastChannel()),
-          _epgService.init(),
+          restored.then((_) => _autoResumeLastChannel()),
+          guideReady,
         ]);
-        // Index the sports catalogue while the user is elsewhere: the first
-        // Sports visit then matches instead of indexing tens of thousands of
-        // channels. Content-keyed preparation reuses this work.
-        unawaited(_warmSportsMatcher());
         _epgService.startAutoRefresh(
             _storage.getRefreshInterval(), _epgSources);
         // Settings > General: an opt-in launch refresh of every playlist. The
@@ -387,7 +394,7 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
   /// itself would pass (preferred playlist first), so its preparation is
   /// reused instead of rebuilt. Never blocks startup; failures just leave
   /// the hub to index on first open as before.
-  Future<void> _warmSportsMatcher() async {
+  Future<void> _warmSportsMatcher(Future<void> guideReady) async {
     try {
       await _playlistManager.ensureLiveChannelsLoaded();
       final channels = SportsChannelMatcher.matchChannels(
@@ -396,10 +403,38 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
       );
       if (channels.isEmpty) return;
       final matcher = SportsChannelMatcher.shared(_epgService);
+      // Index first, without discovery: discovery reads the store, which the
+      // preload is still using, and the index needs neither.
       await matcher.prepare(channels);
+      // The guide reads share the store's single connection with the preload,
+      // so they wait for the last of it rather than queueing a minute of
+      // now/next reads behind their own query. The second prepare is free for
+      // the index (same signature) and asks for discovery explicitly, which is
+      // what the hub would otherwise only begin once it was opened. It is
+      // cached on the matcher, and the hub's first pass reuses it.
+      await guideReady;
+      await matcher.prepare(channels, discover: true);
       await matcher.primeGuide();
     } catch (e) {
       debugPrint('Sports warmup: ${e.runtimeType}');
+    }
+  }
+
+  /// Fetches the day's events into [SportsService]'s cache while the viewer is
+  /// still on Live TV, so opening the hub matches games it already has instead
+  /// of downloading them first. The service caches per league and day, drops
+  /// the request when that cache is still fresh, and the hub's own load reuses
+  /// the same entries.
+  Future<void> _warmSportsEvents() async {
+    try {
+      await _playlistManager.whenRestored;
+      final leagues = savedSportsLeagues(_storage);
+      if (leagues.isEmpty) return;
+      await SportsService.instance.gamesForDay(leagues, DateTime.now());
+    } catch (e) {
+      // Scores are optional here: a failed prefetch just leaves the hub to
+      // fetch them on open, exactly as before.
+      debugPrint('Sports event warmup: ${e.runtimeType}');
     }
   }
 
