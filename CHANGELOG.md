@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.129 — 2 December 2026
+
+- The Sports hub now gets ready in the background at launch instead of on your
+- first visit. It indexes your channels as soon as they load, discovers sport
+- events from the guide once the guide has finished its own startup load, and
+- fetches the day's fixtures while you are still on Live TV. Opening Sports now
+- lands on results instead of starting all of that work.
+- Fixed a cold-start trap in the guide: if the cursor was in the guide while the
+- category column was still loading, Back did nothing at all — and the press
+- after it did the same thing — so the only way out was force-closing the app.
+- Back now always moves one column, and Up/Down enter the guide even when it has
+- not put the cursor on a row yet.
+
 ## 0.2.128 — 1 December 2026
 
 - Sports starts checking channels three seconds after you open it instead of waiting for the whole guide to load first, so a big playlist no longer sits on "Waiting for channel check" for a minute.
