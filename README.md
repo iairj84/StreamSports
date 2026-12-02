@@ -25,7 +25,7 @@ The same file installs on 32-bit and 64-bit ARM phones and TVs running Android 7
 - **Channel failover**: link a channel to its provider's backup copy ("ESPN" to "ESPN *") or to the same service on another playlist. Switch to it in one press, or turn on the option in **Settings → Your TV → Channel links** and the player falls over by itself after the channel stalls twice in ten minutes, with Undo.
 - **Launcher artwork**: **Settings → Devices & app → Launcher icon** writes the designed artwork into the device's Pictures folder, ready to choose in Projectivy or another launcher.
 - **Per-playlist guide sources**, including custom XMLTV guides, with per-playlist user-agent settings.
-- **Per-playlist Sports search**: switch a playlist off under Settings → Playlists & guide → <playlist> → Search in Sports hub and it stops being matched on Sports while staying available for browsing and adding channels by hand.
+- **Per-playlist Sports scope**: under Settings → Playlists & guide → <playlist> → Sports, choose **Match and browse** (the default), **Sports only** — matched by Sports while its channels stay out of Live TV, the guide's groups and its EPG, so a big provider's rough guide never reaches daily browsing but its coverage still finds your games — or **Off**, left out of Sports matching while staying browsable and searchable by hand. Movies and series are unaffected whichever you choose.
 - **Device transfer** over the local network, with no account and no server in the middle.
 
 ## Screenshots

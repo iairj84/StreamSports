@@ -335,15 +335,20 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
                         ],
                         const SizedBox(height: 8),
                         SettingsPanel(children: [
-                          TvSwitchListTile(
-                              key: const ValueKey('playlist-sports-search'),
-                              title: Text(tr('Search in Sports hub')),
-                              subtitle: Text(tr(
-                                  'Off leaves this playlist out of Sports channel matching. It stays available for browsing and adding channels by hand.')),
-                              value: profile.includeSports,
-                              onChanged: (value) => playlist
-                                  .setPlaylistSearchedInSports(
-                                      profile.id, value)),
+                          TvMenuTile(
+                              key: const ValueKey('playlist-sports-scope'),
+                              icon: Icons.sports_soccer,
+                              title: tr('Sports in this playlist'),
+                              subtitle: switch (profile.sportsScope) {
+                                PlaylistSportsScope.everything => tr(
+                                    'Matched by Sports and shown in Live TV.'),
+                                PlaylistSportsScope.sportsOnly => tr(
+                                    'Matched by Sports only — hidden from Live TV and its guide.'),
+                                PlaylistSportsScope.off => tr(
+                                    'Not matched. Still browsable and searchable by hand.'),
+                              },
+                              onTap: () =>
+                                  choosePlaylistSportsScope(context, profile)),
                         ]),
                         const SizedBox(height: 20),
                         _RefreshPlaylistsTile(playlistId: profile.id),

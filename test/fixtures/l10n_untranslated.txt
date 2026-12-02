@@ -115,6 +115,8 @@ Loading playlists...
 Loading settings...
 Make it yours
 Make the other device match this one
+Matched by Sports and shown in Live TV.
+Matched by Sports only — hidden from Live TV and its guide.
 Mono · 1
 Most remotes send keys the app has no default for. If a button does nothing, remap it below.
 Move a backup with your phone
@@ -135,12 +137,12 @@ No playable data arrived within 30 seconds. The server may be slow or unreachabl
 No playable stream for this title.
 Not available on this stream
 Not downloaded yet
+Not matched. Still browsable and searchable by hand.
 Not remapped
 Not reported
 Nothing to apply
 Nothing to change with these rules. Try turning one back on, or rename channels by hand.
 Now on {key}. Press another button, or Remove.
-Off leaves this playlist out of Sports channel matching. It stays available for browsing and adding channels by hand.
 OK / Select
 OK = stats and standings · ▶❚❚ = watch
 On-demand seeking
@@ -208,7 +210,6 @@ Scan a code with your phone to keep a backup there, or to send one to this devic
 Search again
 Search categories
 Search channels or on now
-Search in Sports hub
 Search your channels and type the new names.
 Select a row below to leave that channel alone.
 Selected extra guides run after each playlist guide update. Only missing listings are filled; your working guides and manual links stay intact.
@@ -226,6 +227,7 @@ Some categories could not be updated. Please try again.
 Some listings could not be updated. Existing guide data has been kept.
 Some playlists could not be updated. Please try again.
 Sport category feed
+Sports in this playlist
 Sports options
 Start over
 Start-up buffering

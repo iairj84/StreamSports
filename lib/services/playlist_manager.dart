@@ -175,7 +175,8 @@ class PlaylistManager extends ChangeNotifier {
       // playlist switched between organised and provider layout is a catalogue
       // change even when no channel object moved.
       h = Object.hash(h, s.profile.id, s.profile.enabled,
-          s.profile.categoryLayout, identityHashCode(list), list.length);
+          s.profile.sportsOnly, s.profile.categoryLayout,
+          identityHashCode(list), list.length);
       for (final group in s.hiddenGroups) {
         h = Object.hash(h, group);
       }
@@ -352,6 +353,28 @@ class PlaylistManager extends ChangeNotifier {
   /// not lose coverage to a flag nobody has read yet.
   bool isSearchedInSports(String playlistId) =>
       _sessionFor(playlistId)?.profile.includeSports ?? true;
+
+  /// Channels the Sports hub may index: everything Live TV browses, plus any
+  /// playlist that keeps its live catalogue for matching only.
+  ///
+  /// The browsable list comes first and unchanged, so a caller that already
+  /// overrides [visibleLiveChannels] keeps the same index it had before.
+  List<Channel> get sportsMatchChannels {
+    final browsable = visibleLiveChannels;
+    final seen = {for (final c in browsable) c.id};
+    final extra = <Channel>[
+      for (final s in _enabledSessionsSorted)
+        if (s.profile.sportsOnly)
+          for (final c in s.visibleChannels(category: 'tv'))
+            if (seen.add(c.id)) c,
+    ];
+    return extra.isEmpty ? browsable : [...browsable, ...extra];
+  }
+
+  /// One playlist's channels for that same index, so a preferred playlist
+  /// leads the matcher whether it is browsable or matching-only.
+  List<Channel> sportsMatchChannelsFor(String playlistId) =>
+      visibleChannels(playlistId: playlistId, category: 'tv');
 
   /// Playlists the hub may not suggest by itself. They stay in its channel
   /// index and in [visibleLiveChannels], so hand search and browsing still
@@ -746,13 +769,34 @@ class PlaylistManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Only Sports matching reads this. Browsing, the guide and manual channel
-  /// search keep using the playlist, so turning it off never hides content.
-  Future<void> setPlaylistSearchedInSports(
-      String playlistId, bool included) async {
+  /// Sets how this playlist takes part in the Sports hub in one write. The
+  /// three states map onto [PlaylistProfile.includeSports] and
+  /// [PlaylistProfile.sportsOnly], so "sports-only and switched off" cannot be
+  /// stored, and one change is one storage write and one catalogue revision.
+  ///
+  /// Matching needs the live catalogue, so choosing sports-only on a catalogue
+  /// playlist whose Live TV content is off turns that content back on; the
+  /// channels stay out of browsing either way, so nothing visible changes.
+  Future<void> setPlaylistSportsScope(
+      String playlistId, PlaylistSportsScope scope) async {
     final session = _sessionFor(playlistId);
-    if (session == null || session.profile.includeSports == included) return;
-    await updatePlaylist(session.profile.copyWith(includeSports: included));
+    if (session == null) return;
+    final profile = session.profile;
+    var next = profile.copyWith(
+        includeSports: scope != PlaylistSportsScope.off,
+        sportsOnly: scope == PlaylistSportsScope.sportsOnly);
+    final needsLive = next.sportsOnly && next.hasCatalog && !next.includeLive;
+    if (needsLive) next = next.copyWith(includeLive: true);
+    if (next.includeSports == profile.includeSports &&
+        next.sportsOnly == profile.sportsOnly &&
+        next.includeLive == profile.includeLive) {
+      return;
+    }
+    await updatePlaylist(next);
+    if (needsLive) {
+      await session.restoreOrLoad();
+      notifyListeners();
+    }
   }
 
   Future<void> setPlaylistEnabled(String playlistId, bool enabled) async {
@@ -846,6 +890,7 @@ class PlaylistManager extends ChangeNotifier {
   /// Inspect source lengths rather than allocating a merged 80k-entry list.
   bool get hasLiveChannels => _sessions.any((s) =>
       s.profile.enabled &&
+      !s.profile.sportsOnly &&
       (s.hasCatalog ? s.liveChannels : s.channels).isNotEmpty);
 
   List<Channel> get channels => _enabledSessionsSortedFor('tv')
@@ -862,6 +907,7 @@ class PlaylistManager extends ChangeNotifier {
   List<M3uGroup> _groups(String type) => _groupSnapshots.putIfAbsent(
       type,
       () => List.unmodifiable(_enabledSessionsSortedFor(type)
+          .where((s) => type != 'tv' || !s.profile.sportsOnly)
           .expand((s) => groupsForPlaylist(s.profile.id, type))));
   List<M3uGroup> get tvGroups => _groups('tv');
   List<M3uGroup> get vodGroups => _groups('vod');
@@ -1119,6 +1165,7 @@ class PlaylistManager extends ChangeNotifier {
         for (final session in _enabledSessionsSorted)
           if (session.profile.isStalker &&
               session.profile.includeLive &&
+              !session.profile.sportsOnly &&
               session.profile.allEpgUrls.isEmpty)
             (
               id: session.profile.id,
@@ -1137,7 +1184,10 @@ class PlaylistManager extends ChangeNotifier {
   /// stored programmes untouched.
   List<EpgSource> epgSources() {
     final sources = <EpgSource>[];
-    for (final profile in profiles.where((p) => p.enabled && p.includeLive)) {
+    // A matching-only playlist's channels are not browsable, so its guide
+    // would be downloaded and stored for nothing — the hub matches on names.
+    for (final profile in profiles
+        .where((p) => p.enabled && p.includeLive && !p.sportsOnly)) {
       final urls = profile.allEpgUrls;
       if (urls.isEmpty) continue;
       final knownChannelIds = knownChannelIdsFor(profile.id);
@@ -1444,6 +1494,7 @@ class PlaylistManager extends ChangeNotifier {
           const [];
     }
     return _enabledSessionsSorted
+        .where((s) => category != 'tv' || !s.profile.sportsOnly)
         .expand((s) =>
             s.visibleChannels(groupTitle: groupTitle, category: category))
         .toList();

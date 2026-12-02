@@ -1,6 +1,19 @@
 import '../utils/constants.dart';
 import '../utils/playlist_user_agent.dart';
 
+/// How one playlist takes part in the Sports hub.
+enum PlaylistSportsScope {
+  /// Matched and browsable: the default.
+  everything,
+
+  /// Matched, but its live channels stay out of Live TV, the guide and its
+  /// EPG. Movies and series are unaffected.
+  sportsOnly,
+
+  /// Not matched automatically, still browsable and searchable by hand.
+  off,
+}
+
 /// One playlist's login/config, part of the app's list of playlists (see
 /// `PlaylistManager`, `StorageService.getPlaylists`/`setPlaylists`).
 /// Replaces what used to be a handful of single global scalar prefs
@@ -30,6 +43,7 @@ class PlaylistProfile {
     this.includeMovies = true,
     this.includeSeries = true,
     this.includeSports = true,
+    this.sportsOnly = false,
     this.categoryLayout = 'auto',
     required this.sortOrder,
     this.liveSortOrder,
@@ -203,6 +217,19 @@ class PlaylistProfile {
   /// can stay on the device without slowing every hub visit down.
   final bool includeSports;
 
+  /// Keeps this playlist's live channels for Sports matching only: Live TV,
+  /// the guide's groups and the playlist's EPG leave them out, while the hub
+  /// still indexes and suggests them. For a big provider whose guide is poor
+  /// but whose sports coverage is wanted, next to a smaller browsable one.
+  /// Movies and series are untouched, and [includeSports] off wins over this.
+  final bool sportsOnly;
+
+  PlaylistSportsScope get sportsScope => !includeSports
+      ? PlaylistSportsScope.off
+      : sportsOnly
+          ? PlaylistSportsScope.sportsOnly
+          : PlaylistSportsScope.everything;
+
   PlaylistProfile copyWith({
     String? userAgent,
     String? name,
@@ -226,6 +253,7 @@ class PlaylistProfile {
     bool? includeMovies,
     bool? includeSeries,
     bool? includeSports,
+    bool? sportsOnly,
     String? categoryLayout,
     int? sortOrder,
     // Nullable fields that need their own "was this even passed" flag —
@@ -271,6 +299,7 @@ class PlaylistProfile {
         includeMovies: includeMovies ?? this.includeMovies,
         includeSeries: includeSeries ?? this.includeSeries,
         includeSports: includeSports ?? this.includeSports,
+        sportsOnly: sportsOnly ?? this.sportsOnly,
         categoryLayout: categoryLayout ?? this.categoryLayout,
         sortOrder: sortOrder ?? this.sortOrder,
         liveSortOrder:
@@ -313,6 +342,7 @@ class PlaylistProfile {
         'includeMovies': includeMovies,
         'includeSeries': includeSeries,
         'includeSports': includeSports,
+        'sportsOnly': sportsOnly,
         'categoryLayout': categoryLayout,
         'sortOrder': sortOrder,
         'liveSortOrder': liveSortOrder,
@@ -358,6 +388,8 @@ class PlaylistProfile {
         includeSeries: json['includeSeries'] as bool? ?? true,
         // Absent in playlists saved before the switch existed: searched.
         includeSports: json['includeSports'] as bool? ?? true,
+        // Absent before the matching-only mode existed: browsable.
+        sportsOnly: json['sportsOnly'] as bool? ?? false,
         categoryLayout:
             const {'provider', 'organised'}.contains(json['categoryLayout'])
                 ? json['categoryLayout'] as String

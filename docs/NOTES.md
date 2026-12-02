@@ -1832,3 +1832,37 @@ is gated per label instead of widened for every guide row. Tests:
 `sports_matching_test.dart` ("a soccer event feed named by the club place…",
 "a brand prefix leaves the place the feed is named by" and "a bare place never
 pairs two clubs from the same city").
+
+## A playlist can match Sports without living in Live TV
+
+The big provider's guide is poor and the small provider's sports coverage is
+not, and the per-playlist Sports switch could only ever take a playlist *out*
+of the hub while leaving it in browsing. The two settings that looked like a
+split both failed for the same reason: hiding the big playlist's groups, or
+switching its Live TV content off on an Xtream/Stalker playlist, empties or
+filters the live catalogue itself, so the channels left browsing and matching
+together.
+
+`PlaylistProfile.sportsOnly` makes the split explicit instead. Browsing keeps
+reading `visibleChannels`, which now skips such a playlist for `'tv'` — the
+merged Live TV list, its groups, `hasLiveChannels`, hand search — and its guide
+is skipped in `epgSources()`/`portalGuideSources()` because nothing browses the
+channels it would describe. Sports reads the new
+`PlaylistManager.sportsMatchChannels`/`sportsMatchChannelsFor`, which include
+those sessions, so `SportsChannelMatcher.matchChannels` and its preferred
+playlist ordering are unchanged from the hub's point of view. Movies and
+series never consult any of it.
+
+The playlist stays *enabled*, which is what keeps playback working
+(`isPlaylistEnabled` is still true) and its VOD catalogue in the library. The
+three states are one chooser rather than a second switch: a switch cannot say
+"off for browsing, on for Sports", and two switches invite "sports-only and off
+at once".
+
+`setPlaylistSportsScope` takes the three states rather than two booleans, so
+"sports-only and switched off" cannot be stored and one change is one storage
+write and one catalogue revision. Sports-only needs the live catalogue, so on a
+catalogue playlist whose Live TV content is off the same write turns that
+content back on: the channels stay out of browsing either way, so nothing
+visible changes. Skipping the EPG is the point — its download, storage and rows
+are for channels nobody can browse.

@@ -1199,15 +1199,18 @@ class SportsChannelMatcher {
   /// signature folds channels in order, so a different order rebuilds the
   /// whole index even when the channels are identical.
   ///
+  /// Reads `sportsMatchChannels`, not `visibleLiveChannels`: a playlist kept
+  /// for Sports matching only is not browsable in Live TV but still supplies
+  /// channels here.
+  ///
   /// A playlist with Sports search turned off is still indexed here. The hub's
   /// picker searches by hand across every playlist, so only automatic
   /// suggestions are narrowed - see [prepare]'s `automaticOffPlaylists`.
   static List<Channel> matchChannels(PlaylistManager playlist,
       {String? preferredId}) {
-    final all = playlist.visibleLiveChannels;
+    final all = playlist.sportsMatchChannels;
     if (preferredId == null) return all;
-    final preferred = playlist.visibleChannels(
-        playlistId: preferredId, category: 'tv');
+    final preferred = playlist.sportsMatchChannelsFor(preferredId);
     if (preferred.isEmpty) return all;
     final seen = {for (final c in preferred) c.id};
     return [
