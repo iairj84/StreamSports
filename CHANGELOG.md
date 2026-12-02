@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.133 — 2 December 2026
+
+- Settings > Playlists & guide > a playlist now offers three ways it can take part
+- in Sports: Match and browse (the default), Sports only, and Off.
+- Sports only is new. The playlist's channels still match your games in Sports and
+- the Live Sports row, but they are kept out of Live TV, out of the guide's groups
+- and out of that playlist's program guide download, so a big provider with a
+- rough guide no longer clutters daily browsing while its coverage still finds
+- your games. Movies and series from that playlist are untouched, and the playlist
+- stays on, so a matched channel still plays.
+- Off is the old switch: still browsable and searchable by hand, never suggested.
+
 ## 0.2.132 — 2 December 2026
 
 - Sports now finds your channel when the playlist names a match by the two cities
