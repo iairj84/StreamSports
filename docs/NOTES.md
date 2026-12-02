@@ -1802,3 +1802,33 @@ saved, so a viewer with no interest in sport pays nothing. And rows still age
 out after two minutes (`LiveSportsChannels.refreshAfter`), so opening the
 category later refreshes it again; the warm-up does not remove that refresh, it
 means the refresh has rows on screen while it runs instead of a spinner.
+
+## A soccer feed's place is evidence
+
+ESPN publishes an MLS club by its full name ("New England Revolution", as both
+name and short name), while a provider labels the event feed by the place
+alone: "(Apple) (MLS) 002 | New England vs. Philadelphia (2026-12-02
+18:55:00)". `_teamPhrases` deliberately kept only multiword club identities, so
+that label matched nothing by name and the event fell back to tournament
+coverage — "Possible · Tournament coverage" on a feed that names the fixture
+exactly. With no guide entry for those channels the name is the only evidence
+there is, so the card looked like the matcher had given up.
+
+`placePhrase` derives the place a provider would use: a leading brand word is
+dropped and what remains is the place ("Sporting Kansas City" → "kansas
+city", "FC Dallas" → "dallas"), otherwise the club's last word is its
+nickname ("New England Revolution" → "new england", "Philadelphia Union" →
+"philadelphia", "St. Louis City SC" → "st louis"). The name pass accepts that
+as evidence only when **both** sides are named by place and neither side's full
+club name appears, so the rule that made the original conservative still holds:
+"Adelaide vs Lion City Sailors" pairs a place with a different club's full
+name and is still refused for Adelaide United; a same-place derby has no single
+place phrase to pair (`placePhrase` returns none when both sides are equal);
+`conflicts` still refuses text naming another fixture's team; and a feed
+labelled for another day is refused by the date check before any of this runs.
+The first attempt added the place to the ordinary phrase set and that guard
+caught it (`sports_research_regressions_test.dart`), which is why the evidence
+is gated per label instead of widened for every guide row. Tests:
+`sports_matching_test.dart` ("a soccer event feed named by the club place…",
+"a brand prefix leaves the place the feed is named by" and "a bare place never
+pairs two clubs from the same city").

@@ -1260,6 +1260,7 @@ class SportsChannelMatcher {
   /// word such as "No" cannot stand in for a team.
   static List<String> _teamPhrases(SportsTeam t,
       {bool college = false, bool soccer = false, bool shortCodes = false}) {
+
     final codeMin = shortCodes ? 2 : 3;
     final out = <String>{};
     for (final s in [
@@ -1304,11 +1305,12 @@ class SportsChannelMatcher {
             const {'fc', 'afc', 'sc'}.contains(words.last)) {
           words.removeLast();
         }
-        // Retain a multiword club identity; never turn a full club name into
-        // a city-only match. Guides commonly omit a trailing FC/SC.
+        // Retain a multiword club identity; a guide commonly omits a trailing
+        // FC/SC, and a provider's own label keeps the full name.
         if (words.length >= 2 && words.join(' ').length >= 6) {
           out.add(' ${words.join(' ')} ');
         }
+
       }
     }
     if (!college) {
@@ -1357,6 +1359,49 @@ class SportsChannelMatcher {
       }
     }
     return out.toList();
+  }
+
+  /// The place a provider names a club by instead of its full name
+  /// ("New England" for New England Revolution), spaced for the name index, or
+  /// null when the club name carries no separate place to shorten to.
+  ///
+  /// A leading brand word is dropped and what remains is the place ("Sporting
+  /// Kansas City" → "kansas city", "FC Dallas" → "dallas"); otherwise the
+  /// club's last word is its nickname ("New England Revolution" → "new
+  /// england", "Philadelphia Union" → "philadelphia", "St. Louis City SC" →
+  /// "st louis").
+  @visibleForTesting
+  static String? placePhrase(SportsTeam team) {
+    final name = sportsClubIdentity(sportsNormalize(team.name)).trim();
+    if (name.isEmpty) return null;
+    final words = name.split(' ').where((w) => w.isNotEmpty).toList();
+    var branded = false;
+    while (words.length > 1 && _clubMarkers.contains(words.first)) {
+      words.removeAt(0);
+      branded = true;
+    }
+    while (words.length > 1 && _clubMarkers.contains(words.last)) {
+      words.removeLast();
+    }
+    final area = (branded || words.length == 1
+            ? words
+            : words.sublist(0, words.length - 1))
+        .join(' ');
+    if (area.length < 6 || area == name) return null;
+    return ' $area ';
+  }
+
+  /// Both sides' places, in the same shape as [_nameGroups]. Null unless both
+  /// sides have one and they are different, so a same-place derby can never
+  /// pair its two clubs by place alone.
+  static List<List<String>>? _placeGroups(SportsGame g) {
+    if (g.league.kind != SportsKind.team) return null;
+    final first = placePhrase(g.home), second = placePhrase(g.away);
+    if (first == null || second == null || first == second) return null;
+    return [
+      [first],
+      [second]
+    ];
   }
 
   /// The name groups a channel name or guide title must all contain (one
@@ -2785,6 +2830,32 @@ class SportsChannelMatcher {
         add(i, MatchReason.name,
             420 + (hints.date != null ? 20 : 0) + fullNames * 10 + hints.bias);
       }
+      // A provider may name a fixture by both places ("New England vs.
+      // Philadelphia") while the scoreboard publishes the clubs' full names.
+      // Accepted only when *both* sides are named by place: a label that pairs
+      // one place with another club's full name ("Adelaide vs Lion City
+      // Sailors") is that club's feed, not this one, which is why a bare place
+      // is never evidence on its own.
+      final places = _placeGroups(g);
+      if (places != null) {
+        Set<int>? byPlace;
+        for (final group in places) {
+          final hits = candidates(group);
+          byPlace = byPlace == null ? hits : byPlace.intersection(hits);
+          if (byPlace.isEmpty) break;
+        }
+        final strictGroups = _nameGroups(g);
+        for (final i in byPlace ?? const <int>{}) {
+          if (found.containsKey(_channels[i].id) || !_eligible(i, g)) continue;
+          final text = _names[i];
+          if (context.conflicts(g, text) ||
+              strictGroups.any((group) => group.any(text.contains))) {
+            continue;
+          }
+          exact.add(i);
+          add(i, MatchReason.name, 400 + _channelHints(i).bias);
+        }
+      }
       final (_, to) = _guideWindow(g);
       final reference = _guideReference(g, now);
       final sharedKey = jsonEncode([
@@ -4197,6 +4268,29 @@ final _schoolSuffix = RegExp(
 final _koreanNationalTeam = RegExp(
     r'^ (north korea|korea dpr|dpr korea|south korea|korea republic|republic of korea)( u ?\d{2})? $');
 final _countryYouthSuffix = RegExp(r' (?:u ?|under ?)(?:1[0-9]|2[0-3])$');
+
+/// Words that are part of a club's brand rather than its place ("Sporting
+/// Kansas City", "Real Salt Lake", "FC Dallas", "St. Louis City SC"):
+/// [SportsChannelMatcher.placePhrase] drops them from either end before
+/// taking the place a provider's event label uses.
+const _clubMarkers = {
+  'sporting',
+  'real',
+  'inter',
+  'club',
+  'cd',
+  'ca',
+  'cf',
+  'fc',
+  'afc',
+  'sc',
+  'deportivo',
+  'atletico',
+  'ac',
+  'as',
+  'ss',
+  'ssc'
+};
 final _soccerAge =
     RegExp(r' (?:u ?|under ?|sub ?|moins de |unter |до )(1[0-9]|2[0-3]) ');
 final _soccerAges = Expando<int>();

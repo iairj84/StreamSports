@@ -687,6 +687,61 @@ void main() {
     expect(await matcher.searchWithGuide('Shanghai'), isEmpty);
   });
 
+  SportsGame soccer(String home, String away,
+          {String? homeShort, String? awayShort, DateTime? start}) =>
+      SportsGame(
+          id: 'soccer-$home-$away',
+          league: sportsLeagueById('usa.1')!,
+          start: start ?? _start,
+          state: GameState.live,
+          statusText: 'Live',
+          home: SportsTeam(
+              id: 'h',
+              name: home,
+              shortName: homeShort ?? home,
+              abbreviation: ''),
+          away: SportsTeam(
+              id: 'a',
+              name: away,
+              shortName: awayShort ?? away,
+              abbreviation: ''));
+
+  test(
+      'a soccer event feed named by the club place matches the full club name',
+      () async {
+    // ESPN publishes "New England Revolution" for both the name and the short
+    // name of an MLS club; the provider names the feed by the place alone.
+    // Same calendar day as the stamp in the provider's name: a feed labelled
+    // for another day is refused, which is not what this test is about.
+    final game = soccer('New England Revolution', 'Philadelphia Union',
+        start: DateTime.utc(2026, 12, 2, 16));
+    final feed = _channel(
+        'mls002',
+        '(Apple) (MLS) 002 | New England vs. Philadelphia '
+        '(2026-12-02 18:55:00)',
+        group: 'US| MLS PPV');
+    final result = await match(game, [feed]);
+    expect(result.map((m) => m.reason), [MatchReason.name]);
+    expect(result.single.isConfident, isTrue);
+  });
+
+  test('a brand prefix leaves the place the feed is named by', () async {
+    final game = soccer('Sporting Kansas City', 'St. Louis City SC',
+        start: DateTime.utc(2026, 12, 2, 16));
+    final result = await match(game,
+        [_channel('mls1', 'Kansas City vs. St. Louis (2026-12-02 18:55:00)')]);
+    expect(result.any((m) => m.reason == MatchReason.name), isTrue);
+  });
+
+  test('a bare place never pairs two clubs from the same city', () async {
+    // Both sides keep "manchester" as a phrase, so it is dropped as shared
+    // evidence; a label naming neither club's own word must not name-match.
+    final derby = soccer('Manchester United', 'Manchester City');
+    final result = await match(
+        derby, [_channel('other', 'Manchester vs. Leeds United')]);
+    expect(result.where((m) => m.reason == MatchReason.name), isEmpty);
+  });
+
   test(
       'manual search stays bounded, cancellable and ranks a late playlist entry first',
       () async {
