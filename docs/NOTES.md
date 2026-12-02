@@ -1679,3 +1679,36 @@ way in, not a move. Consequences worth knowing:
   the buckets, and row icons read the bucket. The catalogue invariant "every
   category appears once" becomes "every category appears once as a title" -
   `sources(tree)` now yields a bucket twice by design.
+
+## A bounded wait for the guide preload
+
+`EpgService.init` opens the store and then reads now/next for every channel from
+every provider. 0.2.118 made Sports wait for all of it: a pass started earlier
+matched an empty guide, and the revision `init` publishes when it finishes then
+queued a second pass, so one cold open cost two passes. That fixed the double
+pass by paying the whole preload first - on a 12,000-channel box the hub sat on
+"Waiting for channel check" (a card whose work stage is still null) for about a
+minute.
+
+The wait is now bounded to three seconds. The second pass came from that one
+unconditional revision, not from the preload, so the gate can be cheap until the
+stage numbers say whether the bump itself should go. A preload that finishes
+later then costs one more pass, which is the pass that was already being run.
+
+A bounded wait exposes the slice read. `sportsGuideSlice` is queued on the same
+database connection as the preload, so behind it it can hit its own 10-second
+timeout and return nothing. A pass over that empty slice marks events complete
+with no channel - a verdict it never earned. So the matcher now reports
+`guideSliceDeferred` when a pass matched without reading the store, and the
+screen declines to publish or complete a pass that found nothing while deferred:
+events stay unchecked, cards stay on "Waiting for channel check", and the next
+trigger retries. A deferred pass also stops caching its empty snapshot
+(`_snapshotKey`/`_snapshotUntil`) and stops persisting it, so retries rebuild
+from the store instead of serving the emptiness for five minutes. Existing
+matches are retained the same way: a deferred silent recheck cannot blank a card.
+
+The slice cooldown after a timeout is keyed on the revisions it was measured
+under. It used to suppress every read for 30 seconds, including the read the
+preload's finishing revision was about to make, which made the first pass after a
+slow preload empty by construction. New guide evidence now reads immediately;
+only the same evidence backs off.

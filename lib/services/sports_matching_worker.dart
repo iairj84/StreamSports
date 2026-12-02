@@ -46,6 +46,9 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
   Timer? _idle;
   int _nextRequest = 0;
   bool _closed = false, _workerPrepared = false, _trimAfterJob = false;
+
+  @override
+  bool get guideSliceDeferred => _sliceDeferred;
   bool _running = false;
   String? _diskCachePath;
   bool _cachePathChecked;
@@ -55,6 +58,11 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
   Map<String, List<EpgProgram>>? _guideSlice;
   Object? _guideSliceKey;
   DateTime? _sliceTimeoutAt;
+  /// The guide revisions the timeout above belongs to, so the cooldown only
+  /// suppresses retries for evidence that has not moved since.
+  Object? _sliceTimeoutKey;
+  /// Set by [_readGuideSlice] when a pass matched without reading the store.
+  bool _sliceDeferred = false;
   bool _snapshotDiskCacheAllowed = false;
   DateTime? _snapshotUntil;
   List<String> _guideIds = const [];
@@ -404,6 +412,10 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
         ? (Stopwatch()..start())
         : null;
     final guideSlice = await _readGuideSlice();
+    // A deferred read builds the snapshot from memory only. That is not
+    // evidence that the guide is empty, so it must not be cached or persisted
+    // as one: the next pass has to rebuild it from the store.
+    final deferred = _sliceDeferred;
     if (sliceRead != null && sliceRead.elapsedMilliseconds > 100) {
       debugPrint('IPTV_SPORTS guide_slice_ms=${sliceRead.elapsedMilliseconds}');
     }
@@ -450,7 +462,8 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
     }
     // Refreshes can start while snapshot chunks yield to the UI. Only persist
     // a snapshot whose source stayed unchanged throughout the copy.
-    final completeSnapshot = allowDiskCache &&
+    final completeSnapshot = !deferred &&
+        allowDiskCache &&
         key ==
             (
               _source.changeRevision,
@@ -463,8 +476,13 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
         _guideOnly ? 'endGuideDiscoverySnapshot' : 'endGuideSnapshot',
         completeSnapshot);
     _snapshotDiskCacheAllowed = completeSnapshot;
-    _snapshotKey = key;
-    _snapshotUntil = until;
+    if (deferred) {
+      _snapshotKey = null;
+      _snapshotUntil = null;
+    } else {
+      _snapshotKey = key;
+      _snapshotUntil = until;
+    }
   }
 
   // The scorer already reads at most 640 synopsis characters. Avoid copying
@@ -522,15 +540,22 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
       _source.error == null,
     );
     final cached = _guideSlice;
-    if (cached != null && key == _guideSliceKey) return cached;
+    if (cached != null && key == _guideSliceKey) {
+      _sliceDeferred = false;
+      return cached;
+    }
     // A stalled store stays stalled for the whole refresh: weak hardware can
     // spend minutes inserting a guide while every match pass burns the full
     // 10s slice timeout behind it. Back off after a timeout and match on the
     // in-memory guide until the cooldown lapses; the unset key still lets a
-    // later pass retry the read once the database is free.
+    // later pass retry the read once the database is free. The cooldown is
+    // keyed on the revisions it was measured under, so new guide evidence
+    // reads the store immediately instead of waiting it out.
     final lastTimeout = _sliceTimeoutAt;
     if (lastTimeout != null &&
+        key == _sliceTimeoutKey &&
         _clock().difference(lastTimeout) < _guideSliceCooldown) {
+      _sliceDeferred = true;
       return const {};
     }
     Map<String, List<EpgProgram>> slice;
@@ -543,10 +568,13 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
       // retries the read once the database is free.
       debugPrint('Sports guide slice timed out; matching on memory');
       _sliceTimeoutAt = _clock();
+      _sliceTimeoutKey = key;
+      _sliceDeferred = true;
       return const {};
     }
     _guideSlice = slice;
     _guideSliceKey = key;
+    _sliceDeferred = false;
     return slice;
   }
 

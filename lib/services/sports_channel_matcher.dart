@@ -588,6 +588,14 @@ class SportsChannelMatcher {
 
   static bool lowMemoryDevice = false;
 
+  /// True when the last guide sync could not read the guide store: its slice
+  /// read timed out, or is cooling down after one. The snapshot it builds then
+  /// holds only what was already in memory, so a pass over it has name
+  /// evidence and nothing from the guide. Callers must not record such a pass
+  /// as complete. The synchronous matcher reads the service directly, so it is
+  /// never deferred.
+  bool get guideSliceDeferred => false;
+
   factory SportsChannelMatcher.background(EpgService epg,
           {DateTime Function()? clock, String? cachePath}) =>
       _BackgroundSportsMatcher(epg,

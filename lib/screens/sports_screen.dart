@@ -1138,16 +1138,22 @@ class _SportsScreenState extends State<SportsScreen>
     );
   }
 
-  /// The catalogue restore and the guide cache, whichever finishes last. The
-  /// first matching pass must not run before them: `EpgService.init` publishes
-  /// one revision when it finishes, and a pass started before it matched an
-  /// empty guide and was then queued again by that revision, so a cold open
-  /// cost two passes for one unchanged guide.
+  /// How long the first pass waits for the all-channel guide preload. That
+  /// preload reads now/next for every channel from every provider, so on a
+  /// slow box it can hold the hub for a minute with every card saying
+  /// "Waiting for channel check". Past this bound the pass starts and matches
+  /// its own store slice instead; a preload that finishes later publishes one
+  /// revision, which queues exactly one more pass.
+  static const _preloadWait = Duration(seconds: 3);
+
+  /// The catalogue restore, and the guide cache or a bounded wait for it,
+  /// whichever finishes last. Waiting for the preload in full used to keep the
+  /// first pass from matching an empty guide, at the cost of that whole read.
   Future<void> _startupReady() async {
     final playlist = context.read<PlaylistManager>();
     final epg = context.read<EpgService>();
     await playlist.whenRestored;
-    await epg.initialCacheReady;
+    await epg.initialCacheReady.timeout(_preloadWait, onTimeout: () {});
   }
 
   Future<void> _rematch([int? token, String reason = 'Auto · coverage']) async {
@@ -1578,6 +1584,20 @@ class _SportsScreenState extends State<SportsScreen>
       if (!_currentMatchScope(scope)) return null;
       if (playlist.liveRevision != revision || _guideVersion != guideVersion) {
         unawaited(_rematch());
+        return null;
+      }
+      // A pass that could not read the guide store matched on names alone.
+      // Recording it as complete would leave every remaining card saying
+      // "checked, no channel" until the next poll: a verdict this pass never
+      // earned. Leave the events unchecked so the next trigger retries, and
+      // keep a flipped guide revision able to end the slice read's cooldown.
+      if (_matcher.guideSliceDeferred &&
+          matches.values.every((rows) => rows.isEmpty)) {
+        setState(() {
+          _matching = false;
+          _channelActivity.value = null;
+          _channelError = null;
+        });
         return null;
       }
       apply(matches, complete: true);
