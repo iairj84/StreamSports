@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.132 — 2 December 2026
+
+- Sports now finds your channel when the playlist names a match by the two cities
+- ("New England vs. Philadelphia") and the scoreboard uses the clubs' full names
+- ("New England Revolution", "Philadelphia Union"). Those feeds used to be offered
+- only as "Possible · Tournament coverage", and on a channel with no guide data
+- the card could end up showing no channel at all. They are recognised by name
+- now, and a label that mixes a city with a different club's name is still
+- refused.
+- Opening Live Sports in the guide no longer reloads the category from scratch.
+- It uses the rows the background load already produced and only refreshes once
+- they have aged out, so it stops dropping back to "Looking for live games..."
+- every time you open it.
+
 ## 0.2.131 — 2 December 2026
 
 - Search now sits at the top of the guide bar, above Favorites, Live Sports,
