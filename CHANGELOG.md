@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.130 — 2 December 2026
+
+- Search now sits in the guide bar, under All channels, next to Favorites, Live
+- Sports and History — one press from the channels you are already browsing. It
+- used to be reachable only from the remote's Search key or from Settings.
+- Live Sports no longer sits on "Looking for live games..." while it works out
+- which channel each game is on. The app now loads that category in the
+- background once the guide and the sports data have finished their own startup
+- work, so opening it finds rows already there. If its rows have aged out by the
+- time you open it, it refreshes quietly instead of blanking the list.
+
 ## 0.2.129 — 2 December 2026
 
 - The Sports hub now gets ready in the background at launch instead of on your
