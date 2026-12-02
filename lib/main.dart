@@ -19,6 +19,7 @@ import 'services/database_runtime.dart';
 import 'services/device_memory_service.dart';
 import 'services/epg_service.dart';
 
+import 'services/live_sports_channels.dart';
 import 'services/persistent_image_cache.dart';
 import 'services/playback_service.dart';
 import 'services/playlist_manager.dart';
@@ -258,8 +259,13 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
         // and only the guide pass waits for the preload.
         final guideReady = _epgService.init();
         final restored = _playlistManager.whenRestored;
-        unawaited(_warmSportsMatcher(guideReady));
+        final sportsWarm = _warmSportsMatcher(guideReady);
+        unawaited(sportsWarm);
         unawaited(_warmSportsEvents());
+        // Live TV's pinned Live Sports category is the one guide entry that has
+        // to run the matcher before it can draw a row. It waits in line behind
+        // the warm-ups it depends on instead of behind the viewer's Select.
+        unawaited(sportsWarm.then((_) => _warmLiveSports()));
         await Future.wait([
           restored.then((_) => _autoResumeLastChannel()),
           guideReady,
@@ -435,6 +441,29 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
       // Scores are optional here: a failed prefetch just leaves the hub to
       // fetch them on open, exactly as before.
       debugPrint('Sports event warmup: ${e.runtimeType}');
+    }
+  }
+
+  /// Loads the pinned Live Sports category once the guide work has finished.
+  ///
+  /// It is the slowest Live TV entry — it reads the guide and runs the matcher
+  /// before it can name a single row — and it used to begin that work when the
+  /// viewer opened it, behind "Looking for live games...". Starting it here
+  /// puts the wait somewhere nobody is watching, and after the preload and the
+  /// sports index rather than in front of them. Opening the category still
+  /// refreshes it (its rows age out after two minutes); this only means the
+  /// first open has rows to draw.
+  Future<void> _warmLiveSports() async {
+    try {
+      if (savedSportsLeagues(_storage).isEmpty) return;
+      await LiveSportsChannels.instance.refresh(
+        storage: _storage,
+        playlist: _playlistManager,
+        epg: _epgService,
+      );
+    } catch (e) {
+      // Optional: a failed warm-up leaves the category to load on open.
+      debugPrint('Live sports warmup: ${e.runtimeType}');
     }
   }
 

@@ -27,11 +27,14 @@ import 'storage_service.dart';
 /// agree on where a game is.
 ///
 /// The work is the Multiview picker's live-game load, already bounded to
-/// followed leagues and to games with a matched channel. It runs when the
-/// category is opened (or its rows have aged out), never at startup: it reads
-/// the guide and runs the matcher, which a TV box should not pay for until
-/// asked. While the category stays open, [startTicker] rechecks so the score
-/// line under each channel is not a snapshot.
+/// followed leagues and to games with a matched channel. The app warms it once
+/// the guide and sports warm-ups have finished (see `main.dart`), because the
+/// one thing a viewer sees while it runs is "Looking for live games..." on a
+/// category they opened on purpose: paying for it at startup, after the work
+/// it depends on, is the price and the point. Opening the category still
+/// refreshes it when its rows have aged out, keeping the old rows on screen
+/// meanwhile. While the category stays open, [startTicker] rechecks so the
+/// score line under each channel is not a snapshot.
 class LiveSportsChannels extends ChangeNotifier {
   LiveSportsChannels._();
 

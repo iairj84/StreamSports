@@ -1767,9 +1767,10 @@ The warm-up now runs in three ordered pieces instead of one:
 - **Discovery and the guide snapshot** start when the preload finishes. Both
   read the store on its single connection, and starting them earlier would put
   their queries in front of the preload's own reads — the reverse of the delay
-  0.2.128 fixed. Discovery is switched on by passing a progress callback, which
-  is otherwise only what the screen does, so the warm-up passes an empty one
-  and lets the matcher cache the result for the hub's first pass.
+  0.2.128 fixed. Discovery is switched on by an explicit `discover` argument —
+  it used to be implied by passing a progress callback, which left the warm-up
+  (no screen, no progress to report) faking one — and the matcher caches the
+  result for the hub's first pass.
 - **The day's events** are fetched into `SportsService`'s own cache the moment
   the playlist is restored. The service caches per league and day and skips a
   request whose cache is still fresh, so the hub's first load reuses the
@@ -1781,3 +1782,23 @@ inputs and publishes results when it opens, because that pass owns what the
 cards show; what it no longer does is start from an empty index, an unread guide
 and an uncached day. All of it is best-effort and unawaited: the splash, the
 guide preload and playback are not delayed by any of it.
+
+## Live Sports is loaded behind the guide, not behind a remote press
+
+The pinned Live Sports category is the only guide entry whose rows have to be
+computed: `MultiviewSports.liveGames` reads the guide and runs the matcher, and
+until that returns the category has nothing to draw. Opening it therefore used
+to mean watching "Looking for live games..." for as long as that took, on the
+device that can least afford it.
+
+It now warms once the guide preload and the sports index have finished, which is
+the only ordering that helps. Starting it earlier would put its reads in front
+of the preload (the mistake 0.2.128 fixed) and its matching in front of the
+index that makes the matching cheap, so the wait would move rather than shrink.
+
+Two costs, both accepted. A viewer with followed leagues pays that matching at
+startup whether or not they open the category — skipped when no leagues are
+saved, so a viewer with no interest in sport pays nothing. And rows still age
+out after two minutes (`LiveSportsChannels.refreshAfter`), so opening the
+category later refreshes it again; the warm-up does not remove that refresh, it
+means the refresh has rows on screen while it runs instead of a spinner.
