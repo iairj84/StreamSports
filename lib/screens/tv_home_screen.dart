@@ -867,6 +867,19 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
         _focusDepth != previousDepth) {
       setState(() => _focusDepth = previousDepth);
     }
+    // Focus requests land after this frame, so check where the cursor actually
+    // ended up instead of trusting the request. A groups column that cannot
+    // take focus — its rows are still loading, or it is mid-rebuild after a
+    // fold — silently ignored it, so Back did nothing at all and the guide
+    // became a room with no door until its data arrived. The tabs column
+    // always has rows, so falling back to it keeps Back moving; a Back that
+    // did move the cursor never reaches this.
+    if (_focusDepth == 2) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _focusDepth != 2) return;
+        _col0Scope.requestFocus();
+      });
+    }
   }
 
   /// Explicitly jumps D-pad focus one column left/right, clamped to
@@ -5211,8 +5224,16 @@ class _TimelineGuideState extends State<_TimelineGuide>
   /// Move to the target row's programme covering the selected time. Explicit time-based
   /// navigation avoids geometry-dependent jumps between differently sized blocks.
   void moveVertical(int delta) {
+    if (widget.channels.isEmpty) return;
     final rowIndex = _pendingVerticalRow ?? _focusedRowIndex;
-    if (rowIndex == null || widget.channels.isEmpty) return;
+    if (rowIndex == null) {
+      // Nothing in the grid has taken focus yet: the guide was entered while
+      // its rows were still arriving, or the cursor sits on the column scope
+      // rather than a block. Enter it instead of swallowing the press, which
+      // left an otherwise-usable guide unresponsive to Up/Down.
+      focusEntry();
+      return;
+    }
     if (rowIndex == 0 && delta < 0) {
       _finishHold(hide: true, cancelPending: true);
       // Filtering keeps Up as the way to its field/keyboard. Otherwise the

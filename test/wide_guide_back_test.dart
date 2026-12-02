@@ -1219,4 +1219,75 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Back'), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  /// Whether remote focus currently sits on a guide row. Mirrors how the
+  /// other tests in this file identify guide internals (they are private).
+  bool focusInGuide() {
+    var found = false;
+    FocusManager.instance.primaryFocus?.context?.visitAncestorElements((e) {
+      if (e.widget.runtimeType.toString() == '_TimelineRow') {
+        found = true;
+        return false;
+      }
+      return true;
+    });
+    return found;
+  }
+
+  FocusScopeNode columnNode(WidgetTester tester, String label) => tester
+      .widgetList<FocusScope>(find.byType(FocusScope))
+      .map((w) => w.focusNode)
+      .whereType<FocusScopeNode>()
+      .firstWhere((n) => n.debugLabel == label);
+
+  testWidgets('Back leaves the guide even when the groups column cannot focus',
+      (tester) async {
+    await pumpHome(tester, const Size(1280, 720),
+        television: true, fullVideo: false, sections: true);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(focusInGuide(), isTrue);
+    // The cold-start state: the cursor is in the guide, and the column Back
+    // would return to cannot accept focus yet (its rows are still loading or
+    // the column is mid-rebuild). Every node there refuses focus.
+    final groups = columnNode(tester, 'tv-col1');
+    for (final node in [groups, ...groups.traversalDescendants]) {
+      node.canRequestFocus = false;
+    }
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    // The groups column could not take it, so Back falls through to the tab
+    // rail rather than doing nothing at all.
+    expect(focusInGuide(), isFalse,
+        reason: 'Back must not leave the cursor stuck on the guide');
+    expect(FocusManager.instance.primaryFocus?.debugLabel, 'tv-tab-TV');
+    // Which means the next Back offers the exit prompt instead of repeating
+    // the same no-op.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('Down enters a guide whose rows have not taken focus yet',
+      (tester) async {
+    await pumpHome(tester, const Size(1280, 720),
+        television: true, fullVideo: false, sections: true);
+    // Enter the content column without landing on a row: where a cold start
+    // leaves the cursor while channels and guide rows are still arriving.
+    columnNode(tester, 'tv-col2').requestFocus();
+    await tester.pumpAndSettle();
+    expect(focusInGuide(), isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(focusInGuide(), isTrue,
+        reason: 'Up/Down must enter the grid instead of being swallowed');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(focusInGuide(), isTrue);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

@@ -1712,3 +1712,40 @@ under. It used to suppress every read for 30 seconds, including the read the
 preload's finishing revision was about to make, which made the first pass after a
 slow preload empty by construction. New guide evidence now reads immediately;
 only the same evidence backs off.
+
+## A guide with no rows yet must not hold Back
+
+A cold start on a slow box could leave the app sitting on the Timeline Guide
+with no key doing anything: D-pad presses and Back both ignored, until the
+channel and guide loads finished and it recovered by itself. Two no-op paths in
+that window explain the input half of it, and both were real regardless of what
+the device was busy with.
+
+`moveVertical` returned early when no block had taken focus yet. That is the
+state the guide is in after it is entered while its rows are still arriving (or
+while the cursor sits on the column scope): Up/Down were swallowed even once the
+rows were there, until something else put the cursor on a block. It now enters
+the grid through `focusEntry`, which is the same entry point Left/Right and the
+category picker already use.
+
+Back trusted its focus request. `_moveColumnFocus(-1, 2)` asks the groups column
+for focus and returns; Flutter applies focus after the frame, so a column that
+could not take it (rows still loading, mid-rebuild after a fold) silently
+dropped the request and `_focusDepth` stayed on the guide. The next Back did the
+same thing, so the viewer had no way out but force-quitting. `_handleBack` now
+checks the result on the following frame and, if the cursor is still in the
+guide, moves it to the tabs column — which always has rows, including on a
+brand-new install — so Back always makes progress and the press after it offers
+the exit prompt.
+
+The other half of that report is not settled. Nothing in the input routing
+swallows a Back press outright on the TV layout (`canPop: false` only routes it
+to `_handleBack`, and the native hold-to-fullscreen gesture still navigates when
+Dart declines), which leaves the main isolate being busy as the remaining
+suspect: this repo has already measured cold-start decodes eating 43% of the
+main thread's time, past Android's five-second input timeout. The two fixes
+above turn "stuck until the data lands" into "one extra Back", not into a
+guarantee against a blocked frame, so a repeat report should be measured on the
+device (input-to-handler latency while the guide loads) rather than guessed at
+from the code again.
+
