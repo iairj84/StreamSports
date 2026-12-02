@@ -16,6 +16,7 @@ import 'package:nox_iptv/models/channel.dart';
 import 'package:nox_iptv/screens/tv_home_screen.dart';
 import 'package:nox_iptv/screens/library_screen.dart';
 import 'package:nox_iptv/utils/top_level_tab_route.dart';
+import 'package:nox_iptv/screens/search_screen.dart';
 import 'package:nox_iptv/screens/sports_screen.dart';
 import 'package:nox_iptv/services/app_preferences.dart';
 import 'package:nox_iptv/services/catalog_database.dart';
@@ -835,6 +836,64 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 11));
+    playback.dispose();
+    playlist.dispose();
+    epg.dispose();
+    prefs.dispose();
+  });
+
+  testWidgets('the guide bar opens search from its own row', (tester) async {
+    tester.view.physicalSize = const Size(960, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    setLayoutPreferences({});
+    final storage = StorageService();
+    await storage.init();
+    await storage.setLiveCategoryFolders(false);
+    final prefs = AppPreferences(storage);
+    await prefs.init();
+    prefs.isTelevision = true;
+    final playlist = LayoutRailPlaylist(storage, CatalogDatabase());
+    playlist.fixtureChannels
+      ..clear()
+      ..addAll(List.generate(
+          3,
+          (i) => Channel(
+              id: 'demo::$i',
+              rawId: '$i',
+              playlistId: 'demo',
+              name: 'Channel $i',
+              group: 'Category $i',
+              url: 'https://example.test/$i')));
+    final playback = LayoutPlayback(storage, playlist);
+    final epg = LayoutDrillEpg(storage);
+    await tester.pumpWidget(MultiProvider(
+        providers: [
+          Provider.value(value: storage),
+          ChangeNotifierProvider.value(value: prefs),
+          ChangeNotifierProvider<PlaylistManager>.value(value: playlist),
+          ChangeNotifierProvider<PlaybackService>.value(value: playback),
+          ChangeNotifierProvider<EpgService>.value(value: epg),
+        ],
+        child: MaterialApp(
+            theme: buildAppTheme(prefs.palette),
+            navigatorObservers: [appRouteObserver],
+            home: const TvHomeScreen())));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    // Pinned rows: Favorites, Live Sports, History, All channels, Search.
+    for (var i = 0; i < 4; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pump();
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(SearchScreen), findsOneWidget,
+        reason: 'Search is reachable from the guide bar, not only Settings');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
     playback.dispose();
     playlist.dispose();
     epg.dispose();

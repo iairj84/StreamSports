@@ -2636,6 +2636,19 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
             fontSize: _groupFontSize,
             onTap: () => _onGroupSelected(_allGroupSentinel),
           ),
+          // Search belongs in the bar a viewer browses channels from: the
+          // remote's Search key and Settings > Search both reach it, but
+          // neither is where anyone looks while picking a channel.
+          _SelectableRow(
+            navigation: true,
+            key: const ValueKey('search-live-channels'),
+            icon: Icons.search,
+            label: tr('Search'),
+            selected: false,
+            collapsed: collapsed,
+            fontSize: _groupFontSize,
+            onTap: _openSearch,
+          ),
         ]),
         LiveCategoryFolders(
           sliver: true,
