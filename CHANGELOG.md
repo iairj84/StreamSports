@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.134 — 3 December 2026
+
+- Stations: the same channel carried by more than one of your playlists is now one station, and the player falls over between its feeds instead of ending the stream. A feed that fails to open, or a stream that keeps stalling, tries the station's other copies before you see an error; a link you set on purpose (ESPN to ESPN2) is still tried first.
+- Settings > Your TV > Channel links > Stations lists every station with its feeds and the playlist each came from, so a merge you disagree with is visible and fixable. Split takes one feed out, Not the same channel takes them all apart, and Put back together undoes either — a split or dismissal used to be permanent.
+- Splits, dismissals and rejoins are remembered across catalogue refreshes, and playback never bounces between two struggling copies of the same channel.
+
 ## 0.2.133 — 2 December 2026
 
 - Settings > Playlists & guide > a playlist now offers three ways it can take part
