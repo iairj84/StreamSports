@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.141 — 3 December 2026
+
+- Provider categories that name plain content now fold into the right folder instead of sitting loose at the root: HOCKEY into Sports, MOVIES into Entertainment, KID'S CORNER into Kids, SPECIAL EVENTS and streams into Live events & PPV, USA and USA LOCALS into US television, plus WWE and March Madness into Sports.
+- Anything else is yours to place: hold a category in Live TV and choose File under… to put it in a folder (Sports, Entertainment, Live events & PPV, a region, 24/7, 4K). It is remembered on this device, and File under… > Leave where it is puts it back.
+- Merging and StreamSports organisation now work together, so a merged guide is the folded list rather than a raw provider dump. Turn it on in Settings > Playlists & guide > Merge and Organize Playlists (off by default).
+
 ## 0.2.140 — 3 December 2026
 
 - Merge and Organize Playlists now always gives you StreamSports' organised list, whatever each playlist's own layout is set to. Organised and merged are no longer mutually exclusive: guides, Sports and Movies arrive as one folded list instead of falling back to raw provider titles when one playlist was left on them.
