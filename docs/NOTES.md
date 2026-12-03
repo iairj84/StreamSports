@@ -1866,3 +1866,32 @@ catalogue playlist whose Live TV content is off the same write turns that
 content back on: the channels stay out of browsing either way, so nothing
 visible changes. Skipping the EPG is the point — its download, storage and rows
 are for channels nobody can browse.
+
+## Stations
+
+A station is one real channel that several playlists each carry a copy of
+(`lib/models/station.dart`, seeded by `lib/utils/station_seeding.dart`).
+Membership is three token rules over the channel name — the same canonical key,
+the same provider backup-word stripping, the same ambiguity veto — not fuzzy
+matching. Fuzzy matching would join `NCAAF: Miami vs Louisville` to a different
+programme every week, and when it is wrong the viewer has no way to say so; a
+rule that can be read off the name is reviewable in Settings, which is why the
+Stations screen exists at all.
+
+A blocked pair (the viewer split the two) refuses a whole group rather than
+just its own edge. If A and B are split and C matches both, C's copy says
+nothing about which side it belongs to; joining it to either one would silently
+undo the split. Refusing costs a merge, never a channel, because the split
+member's own manual station has already taken it out of the group.
+
+Demotion is memory-only (`lib/services/station_failover.dart`). A dead feed is a
+fact about this connection right now — a box that overheated, a provider that
+was down for a minute — not a property of the channel, so a fresh launch deserves
+a fresh try, and a deliberate tap clears its own entry.
+
+Guide coverage (`EpgService.hasPrograms`) is a set lookup on the normalised id
+(`_withData.contains(...)`), so asking it once per member is cheap enough for a
+guide row. Stage 1 does not ask it at all: the failover walk needs the explicit
+link, then the viewer's pick, then stored order, and nothing about which feed
+has listings. The coverage rule and its memo land with the collapsed guide row
+that shows it.

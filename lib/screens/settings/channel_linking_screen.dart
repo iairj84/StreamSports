@@ -10,6 +10,7 @@ import '../../widgets/settings_scaffold.dart';
 import '../../widgets/tv_switch_list_tile.dart';
 import '../../widgets/tv_text_field_gate.dart';
 import '../../l10n/l10n.dart';
+import 'station_screen.dart';
 
 /// Manual one-to-one channel links for playback failover: a channel points at
 /// the feed that should replace it. The most common target is the provider's own
@@ -153,6 +154,23 @@ class _ChannelLinkingScreenState extends State<ChannelLinkingScreen> {
                   ),
                 ),
               ],
+            ),
+          ),
+        if (canLink)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.view_list),
+                label: Text(tr('Stations ({n})', {
+                  'n': playlist.stations
+                      .where((station) => station.isStation)
+                      .length
+                })),
+                onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => const StationScreen())),
+              ),
             ),
           ),
         Padding(

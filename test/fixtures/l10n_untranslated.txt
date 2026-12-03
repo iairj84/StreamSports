@@ -135,11 +135,13 @@ No guide URLs yet. Add one while adding or editing a playlist.
 No listings downloaded yet
 No playable data arrived within 30 seconds. The server may be slow or unreachable.
 No playable stream for this title.
+No stations yet.
 Not available on this stream
 Not downloaded yet
 Not matched. Still browsable and searchable by hand.
 Not remapped
 Not reported
+Not the same channel
 Nothing to apply
 Nothing to change with these rules. Try turning one back on, or rename channels by hand.
 Now on {key}. Press another button, or Remove.
@@ -226,12 +228,15 @@ Skip this build
 Some categories could not be updated. Please try again.
 Some listings could not be updated. Existing guide data has been kept.
 Some playlists could not be updated. Please try again.
+Split
 Sport category feed
 Sports in this playlist
 Sports options
 Start over
 Start-up buffering
 Starts or pauses the player; in Live TV it is a spare button you can remap below.
+Stations
+Stations ({n})
 Steps between categories and channels, and through time in the guide. In the player, Left opens the channel list and Right returns to the last channel — both can be changed above.
 Stereo · 2
 Stop
@@ -250,6 +255,7 @@ The provider is limiting requests. Wait before retrying.
 The provider refused the stream: check that your account is active and not already in use on another device.
 The provider rejected the request.
 The provider's server had a problem. Try again in a moment.
+The same channel carried by more than one playlist. Playback tries every feed here before showing a failure.
 The transfer failed.
 The update could not be installed.
 The update downloads inside the app and installs over this one. Playlists, favorites and guide data stay as they are.
