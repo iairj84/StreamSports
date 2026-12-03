@@ -8,6 +8,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'models/channel.dart';
 import 'screens/player_screen.dart';
 import 'screens/setup_from_phone_screen.dart';
 import 'screens/settings/add_playlist_screen.dart';
@@ -194,6 +195,13 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
 
       _playlistManagerInstance = PlaylistManager(_storage, _catalogDb);
       _epgServiceInstance = EpgService(_storage);
+      // The guide row a station shows depends on which member the guide has
+      // data for; binding the answer here keeps the manager off the EPG and the
+      // check a set lookup instead of a query per row.
+      _playlistManager.bindStationCoverage(
+        hasPrograms: _epgService.hasPrograms,
+        revision: () => _epgService.changeRevision,
+      );
       _epgService.portalSources = _playlistManager.portalGuideSources;
       _epgService.supplementarySources =
           () => _playlistManager.supplementaryGuideSources(_epgService);
@@ -376,20 +384,27 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
     // they last watched (by whoever set up their profile), and silently
     // offering it to resume into would bypass that the same way an
     // unfiltered search result would.
+    Channel? resume;
     for (final channel in _playlistManager.visibleChannels(category: 'tv')) {
       if (channel.id == lastId) {
-        if (inGuide) {
-          if (_playbackService.isPlayingSomething) return;
-          await _playbackService.play(channel);
-        } else if (fullscreen) {
-          if (_playbackService.isPlayingSomething) return;
-          final navigator = _navigatorKey.currentState;
-          if (navigator != null) PlayerScreen.open(navigator, channel);
-        } else {
-          _playbackService.setPendingResumeChannel(channel);
-        }
-        return;
+        resume = channel;
+        break;
       }
+    }
+    // A station row stands for several feeds: the member that was playing may
+    // no longer be the row, and the guide must still resume onto its station.
+    resume ??= _playlistManager.stationRowForChannelId(lastId);
+    final channel = resume;
+    if (channel == null) return;
+    if (inGuide) {
+      if (_playbackService.isPlayingSomething) return;
+      await _playbackService.play(channel);
+    } else if (fullscreen) {
+      if (_playbackService.isPlayingSomething) return;
+      final navigator = _navigatorKey.currentState;
+      if (navigator != null) PlayerScreen.open(navigator, channel);
+    } else {
+      _playbackService.setPendingResumeChannel(channel);
     }
   }
 

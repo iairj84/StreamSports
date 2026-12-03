@@ -342,3 +342,4 @@ Preview only — nothing changes until you choose this layout.
 Preview organised Live TV folders
 Showing the first {n} rows; the full tree is longer.
 {folders} folders from {categories} Live TV categories:
+{n} feeds

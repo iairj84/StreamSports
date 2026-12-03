@@ -37,6 +37,10 @@ class _Playlist extends PlaylistManager {
       category == 'tv' ? List<Channel>.unmodifiable(catalogue) : const [];
 
   @override
+  List<Channel> mergedChannels({String? groupTitle, required String category}) =>
+      category == 'tv' ? catalogue : const [];
+
+  @override
   Channel? resolveChannelLink(ChannelLink link) => catalogue
       .where(
           (c) => c.playlistId == link.playlistId && c.rawId == link.rawId)

@@ -1,6 +1,9 @@
 # Station view: one guide row per service, with a failover list
 
-Status: design, awaiting approval. No code written.
+Status: implemented. Stage 1 (stations, failover walk, undo) shipped in
+0.2.134-0.2.135; stage 2 (the collapsed guide row, feed count, star and
+resume resolution) follows it. docs/NOTES.md, "Stations" and "Station rows",
+has the decisions taken while building.
 
 ## Intent
 

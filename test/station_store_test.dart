@@ -35,6 +35,11 @@ class _Playlist extends PlaylistManager {
                 if (channel.playlistId == playlistId) channel,
             ];
 
+  /// Seeding reads the merged list before stations collapse.
+  @override
+  List<Channel> mergedChannels({String? groupTitle, required String category}) =>
+      category == 'tv' ? catalogue : const <Channel>[];
+
   @override
   ChannelLink? channelLinkFor(Channel channel) => links[channel.rawId];
 

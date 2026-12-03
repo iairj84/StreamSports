@@ -3399,6 +3399,19 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              // A station row stands for several feeds; the count is what says
+              // so, since only the chosen one is listed.
+              if (context.read<PlaylistManager>().feedCountFor(channel) case
+                  final feeds when feeds > 1)
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: Text(
+                    tr('{n} feeds', {'n': '$feeds'}),
+                    style: TextStyle(
+                        fontSize: 11,
+                        color: interfaceColor(context, Colors.white54)),
+                  ),
+                ),
               // For a duplicate feed within this same group (e.g.
               // the same channel in HD and HEVC) — see
               // AppConstants.keyHiddenChannels's doc comment.

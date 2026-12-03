@@ -1923,3 +1923,40 @@ guide row. Stage 1 does not ask it at all: the failover walk needs the explicit
 link, then the viewer's pick, then stored order, and nothing about which feed
 has listings. The coverage rule and its memo land with the collapsed guide row
 that shows it.
+
+## Station rows (stage 2)
+
+The collapse happens in `PlaylistManager.visibleChannels`, not in the guide
+widget: the guide, search, the multiview picker and the player's own channel list
+all read that one getter, so collapsing there is one change instead of four. The
+merged list is built first (`mergedChannels`) and the row is the member the merged
+list places it at — so a station appears in the group of the member that
+represents it, never twice, and the row's programme data is that member's
+`epgId`.
+
+Which member represents the station is `StationPreference.rowFor`: the viewer's
+explicit pick, then their preferred playlist's member *when the guide has data for
+it*, then any member the guide has data for, then the preferred playlist, then
+stored order. Coverage is weighed before plain order because a row the guide knows
+nothing about draws an empty timeline, which is the thing the station exists to
+avoid; a row is resolved once per station and memoised on the station list's
+identity plus `EpgService.changeRevision`, never per frame.
+
+Per-playlist browse (`visibleChannels(playlistId: ...)`) stays **uncollapsed**:
+"show me this provider's channels" is a question about one playlist, and hiding
+its duplicates there would be a lie. The favourite list collapses with the same
+helper, and a group filter that hides the chosen member falls back to the first
+member still present, so filtering never hides the whole station.
+
+Starring the row stars every member of the station, not just the shown one:
+the row already reads as one channel, and a star that vanished when the
+preferred member changed would be a bug the viewer cannot explain. Un-starring
+clears every member for the same reason — otherwise the star would come straight
+back from a sibling starred before. Resume and history keep recording the member
+actually played, and `stationRowForChannelId` resolves it back to the row.
+
+The coverage answer is bound once at startup (`bindStationCoverage`) rather than
+read from `EpgService` inside the manager, so the player still never opens the
+guide database. That is also what keeps the check a bound set lookup instead of
+a query, and what lets the tests supply their own merged catalogue without
+reimplementing the collapse.

@@ -14,6 +14,8 @@ import '../models/xtream_series.dart';
 import '../utils/channel_name_matching.dart';
 import '../utils/constants.dart';
 import '../utils/live_category_folders.dart';
+import '../utils/station_preference.dart';
+import '../utils/station_rows.dart';
 import '../utils/station_seeding.dart';
 import '../utils/thai_epg.dart';
 import 'catalog_database.dart';
@@ -1066,6 +1068,115 @@ class PlaylistManager extends ChangeNotifier {
   String? _stationsFingerprint;
   Future<void>? _stationsWrite;
   Map<String, Station>? _stationIndex;
+  Map<String, String>? _stationIdByChannel;
+  Map<String, String>? _stationRowChoices;
+  String? _stationRowChoicesKey;
+  Map<String, Channel>? _liveChannelsByIdCache;
+  Object? _liveChannelsByIdStamp;
+  bool Function(String epgId)? _stationCoverage;
+  int Function()? _stationCoverageRevision;
+
+  /// Binds the guide's coverage answer for station rows: whether it has any
+  /// programme for a channel, and a revision that moves when that can change.
+  ///
+  /// The manager never reads the EPG itself — the player has no business doing
+  /// so — but the guide row's feed choice (design rule 2) depends on it, and a
+  /// bound method on `EpgService`'s in-memory `_withData` set keeps the check a
+  /// hash lookup. A row is resolved once per station, not per frame.
+  void bindStationCoverage({
+    required bool Function(String epgId) hasPrograms,
+    required int Function() revision,
+  }) {
+    _stationCoverage = hasPrograms;
+    _stationCoverageRevision = revision;
+    _stationRowChoices = null;
+    _stationRowChoicesKey = null;
+  }
+
+  /// Every live channel a station member can resolve to, by composite id.
+  /// Built from the merged list (so a harness that supplies its own catalogue
+  /// still resolves) plus each session's own list (so a member in a playlist
+  /// that is not browsable right now still counts as existing).
+  Map<String, Channel> get _liveChannelsById {
+    final stamp = _liveCatalogueStampOf();
+    final cached = _liveChannelsByIdCache;
+    if (cached != null && stamp == _liveChannelsByIdStamp) return cached;
+    final index = <String, Channel>{};
+    for (final channel in channels) {
+      if (Channel.isLiveId(channel.rawId)) index[channel.id] = channel;
+    }
+    for (final channel in mergedChannels(category: 'tv')) {
+      if (Channel.isLiveId(channel.rawId)) index[channel.id] = channel;
+    }
+    _liveChannelsByIdCache = index;
+    _liveChannelsByIdStamp = stamp;
+    return index;
+  }
+
+  /// The member id that represents each station in the guide.
+  ///
+  /// Memoised on the station list's identity, the guide's coverage revision
+  /// and the preferred playlist, so a catalogue-wide reseed costs one lookup
+  /// per member and rendering a row reads a map.
+  Map<String, String> _stationRows() {
+    final all = stations;
+    final revision = _stationCoverageRevision?.call() ?? 0;
+    final preferredPlaylist = _storage.getSportsPreferredPlaylistId();
+    final key = '${identityHashCode(all)}:$revision:$preferredPlaylist';
+    final cached = _stationRowChoices;
+    if (cached != null && _stationRowChoicesKey == key) return cached;
+    final byId = _liveChannelsById;
+    final coverage = _stationCoverage ?? (String _) => false;
+    final rows = <String, String>{};
+    for (final station in all) {
+      if (!station.isStation) continue;
+      final members = <Channel>[];
+      for (final member in station.members) {
+        final channel = byId[member.channelId];
+        if (channel == null) continue;
+        if (!isPlaylistEnabled(channel.playlistId)) continue;
+        members.add(channel);
+      }
+      if (members.length < 2) continue;
+      final row = StationPreference.rowFor(
+        members: members,
+        preferred: station.preferred,
+        preferredPlaylistId: preferredPlaylist,
+        hasPrograms: coverage,
+      );
+      if (row != null) rows[station.id] = row.id;
+    }
+    _stationRowChoices = rows;
+    _stationRowChoicesKey = key;
+    return rows;
+  }
+
+  /// How many playable feeds the guide row at [channel] stands for. One for a
+  /// channel that is not in a station — the badge only appears above one.
+  int feedCountFor(Channel channel) {
+    final station = stationForChannel(channel);
+    if (station == null || !station.isStation) return 1;
+    final byId = _liveChannelsById;
+    var count = 0;
+    for (final member in station.members) {
+      final memberChannel = byId[member.channelId];
+      if (memberChannel == null) continue;
+      if (!isPlaylistEnabled(memberChannel.playlistId)) continue;
+      count++;
+    }
+    return count < 2 ? 1 : count;
+  }
+
+  /// The row a channel id resolves to in the merged guide. A member that is not
+  /// its station's chosen row still resolves to that row, so resume and history
+  /// land on the station instead of on nothing.
+  Channel? stationRowForChannelId(String channelId) {
+    final station = _stationIndexFor()[channelId];
+    if (station == null || !station.isStation) return null;
+    final rowId = _stationRows()[station.id];
+    final byId = _liveChannelsById;
+    return rowId == null ? null : byId[rowId];
+  }
 
   /// Resolves once the last station write has hit storage. Seeding and split
   /// both persist, and tests (and the settings screen) need a point to wait on.
@@ -1075,12 +1186,15 @@ class PlaylistManager extends ChangeNotifier {
     final stamp = _liveCatalogueStampOf();
     final cached = _stationsCache;
     if (cached != null && stamp == _stationsStamp) return cached;
+    // The *uncollapsed* merged list: seeding has to see every member, or a
+    // second pass would find one channel per station and dissolve it.
     final seeded = seedStations(
-      channels: visibleLiveChannels,
+      channels: mergedChannels(category: 'tv'),
       existing: cached ?? _storage.getStations(),
     );
     _stationsCache = seeded;
     _stationIndex = null;
+    _stationIdByChannel = null;
     _stationsStamp = stamp;
     final fingerprint = _stationsFingerprintOf(seeded);
     if (fingerprint != _stationsFingerprint) {
@@ -1092,9 +1206,11 @@ class PlaylistManager extends ChangeNotifier {
 
   /// The station a channel belongs to, or null for a channel the seeder left
   /// alone (a lone channel, or one inside a refused group).
-  Station? stationForChannel(Channel channel) {
+  Station? stationForChannel(Channel channel) => _stationIndexFor()[channel.id];
+
+  Map<String, Station> _stationIndexFor() {
     final index = _stationIndex;
-    if (index != null) return index[channel.id];
+    if (index != null) return index;
     final fresh = <String, Station>{};
     for (final station in stations) {
       for (final member in station.members) {
@@ -1102,7 +1218,24 @@ class PlaylistManager extends ChangeNotifier {
       }
     }
     _stationIndex = fresh;
-    return fresh[channel.id];
+    return fresh;
+  }
+
+  /// Channel id -> the station that holds it, for every multi-member station.
+  /// Kept apart from [_stationIndexFor] because the guide wants a station id
+  /// and would otherwise carry the whole object into a per-call map.
+  Map<String, String> get _stationIdsOfChannels {
+    final cached = _stationIdByChannel;
+    if (cached != null) return cached;
+    final map = <String, String>{};
+    for (final station in stations) {
+      if (!station.isStation) continue;
+      for (final member in station.members) {
+        map[member.channelId] = station.id;
+      }
+    }
+    _stationIdByChannel = map;
+    return map;
   }
 
   /// A station's members as live channels, in stored order — a member whose
@@ -1271,6 +1404,7 @@ class PlaylistManager extends ChangeNotifier {
     final sorted = [...next]..sort((a, b) => a.id.compareTo(b.id));
     _stationsCache = sorted;
     _stationIndex = null;
+    _stationIdByChannel = null;
     _stationsStamp = _liveCatalogueStampOf();
     _stationsFingerprint = _stationsFingerprintOf(sorted);
     _stationsWrite = _storage.setStations(_persisted(sorted));
@@ -1741,12 +1875,30 @@ class PlaylistManager extends ChangeNotifier {
               ?.visibleChannels(groupTitle: groupTitle, category: category) ??
           const [];
     }
-    return _enabledSessionsSorted
-        .where((s) => category != 'tv' || !s.profile.sportsOnly)
-        .expand((s) =>
-            s.visibleChannels(groupTitle: groupTitle, category: category))
-        .toList();
+    final merged = mergedChannels(groupTitle: groupTitle, category: category);
+    if (category != 'tv' || merged.length < 2) return merged;
+    // One guide row per station, in merged order, in the group of the member
+    // that represents it. Per-playlist browse above stays uncollapsed, so
+    // "show me this provider's channels" remains truthful.
+    return collapseStationRows(
+      merged: merged,
+      stationOfChannel: _stationIdsOfChannels,
+      rowChannelOfStation: _stationRows(),
+    );
   }
+
+  /// The merged list before stations collapse. Protected so a harness that
+  /// supplies its own catalogue overrides this one place and still exercises
+  /// the collapse, split and failover rules. Nothing in the app calls it
+  /// directly: [visibleChannels] is the public view.
+  @protected
+  List<Channel> mergedChannels(
+          {String? groupTitle, required String category}) =>
+      _enabledSessionsSorted
+          .where((s) => category != 'tv' || !s.profile.sportsOnly)
+          .expand((s) =>
+              s.visibleChannels(groupTitle: groupTitle, category: category))
+          .toList();
 
   List<XtreamSeries> visibleSeries({String? playlistId, String? categoryName}) {
     if (playlistId != null) {
@@ -1875,7 +2027,13 @@ class PlaylistManager extends ChangeNotifier {
   /// The TV tab's Favorites list: starred live channels plus every
   /// channel of a favorited live group, per playlist in order (starred
   /// first within each playlist).
-  List<Channel> get favoriteLiveChannelsWithGroups =>
+  List<Channel> get favoriteLiveChannelsWithGroups => collapseStationRows(
+        merged: _favoriteLiveWithGroups,
+        stationOfChannel: _stationIdsOfChannels,
+        rowChannelOfStation: _stationRows(),
+      );
+
+  List<Channel> get _favoriteLiveWithGroups =>
       _enabledSessionsSorted.expand((s) {
         final live = s.hasCatalog
             ? s.liveChannels
@@ -1939,11 +2097,15 @@ class PlaylistManager extends ChangeNotifier {
   }
 
   Future<void> toggleFavorite(Channel channel) async {
-    channel.isFavorite = !channel.isFavorite;
-    if (channel.isFavorite) {
-      _favoriteIds.add(channel.id);
+    if (Channel.isLiveId(channel.rawId)) {
+      _toggleStationFavorite(channel);
     } else {
-      _favoriteIds.remove(channel.id);
+      channel.isFavorite = !channel.isFavorite;
+      if (channel.isFavorite) {
+        _favoriteIds.add(channel.id);
+      } else {
+        _favoriteIds.remove(channel.id);
+      }
     }
     await _storage.setFavorites(_favoriteIds);
     // Only while Main is active — downgrade insurance, not the source of
@@ -1952,13 +2114,51 @@ class PlaylistManager extends ChangeNotifier {
     // for everyone else, not just stale: a bare bit can't represent "is
     // this favorited" for more than one viewer at once. Harmless no-op for
     // a live/M3U channel either way (no matching row in the database).
-    if (_storage.getActiveViewerId() == AppConstants.mainViewerId) {
+    // A live channel has no `vod_channels` row to write, so the live path skips
+    // the database entirely.
+    final live = Channel.isLiveId(channel.rawId);
+    if (!live && _storage.getActiveViewerId() == AppConstants.mainViewerId) {
       await _catalogDb.setVodFavorite(channel.id, channel.isFavorite);
     }
-    if (Channel.isLiveId(channel.rawId)) {
+    if (live) {
       notifyListeners();
     } else {
       notifyLibraryChanged();
+    }
+  }
+
+  /// A guide row is a station, so starring it stars the station rather than
+  /// one feed: every member's id is recorded, which is also what keeps the row
+  /// starred when it hands over to another member. Un-starring clears every
+  /// member for the same reason — otherwise the star would come straight back
+  /// from a sibling that was starred before.
+  void _toggleStationFavorite(Channel channel) {
+    final station = stationForChannel(channel);
+    if (station == null || !station.isStation) {
+      channel.isFavorite = !channel.isFavorite;
+      if (channel.isFavorite) {
+        _favoriteIds.add(channel.id);
+      } else {
+        _favoriteIds.remove(channel.id);
+      }
+      return;
+    }
+    final byId = _liveChannelsById;
+    final members = <Channel>[channel];
+    for (final member in station.members) {
+      final memberChannel = byId[member.channelId];
+      if (memberChannel != null && memberChannel.id != channel.id) {
+        members.add(memberChannel);
+      }
+    }
+    final starred = members.any((member) => _favoriteIds.contains(member.id));
+    for (final member in members) {
+      member.isFavorite = !starred;
+      if (starred) {
+        _favoriteIds.remove(member.id);
+      } else {
+        _favoriteIds.add(member.id);
+      }
     }
   }
 
