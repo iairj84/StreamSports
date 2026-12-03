@@ -427,6 +427,29 @@ class StorageService {
       _prefs.getBool(_vk('merge_playlists')) ?? false;
   Future<void> setMergePlaylists(bool enabled) =>
       _prefs.setBool(_vk('merge_playlists'), enabled);
+  /// Viewer-chosen folder for a category that StreamSports' own rules leave
+  /// where it is, keyed by `categoryFolderKey(title)` and valued with a
+  /// folder path such as `Sports` or `Entertainment / Movies`. Device-wide,
+  /// not per playlist: a folded category is a property of the label, and a
+  /// merged column has no single playlist to store it under.
+  Map<String, String> getCategoryFolders() {
+    final raw = _prefs.getString(_vk('category_folders'));
+    if (raw == null || raw.isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      return {
+        for (final entry in decoded.entries)
+          if (entry.key is String && entry.value is String)
+            entry.key as String: entry.value as String,
+      };
+    } on FormatException {
+      return const {};
+    }
+  }
+
+  Future<void> setCategoryFolders(Map<String, String> folders) =>
+      _prefs.setString(_vk('category_folders'), jsonEncode(folders));
   Set<String> getOpenLiveCategoryFolders() =>
       (_prefs.getStringList(_vk('live_category_open')) ?? const <String>[])
           .toSet();

@@ -275,6 +275,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
             child: Text(isPending ? tr('Cancel Hide') : tr('Hide Group')),
           ),
           SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop('file'),
+            child: Text(tr('File under…')),
+          ),
+          SimpleDialogOption(
             onPressed: () => Navigator.of(context).pop('move'),
             child: Text(tr('Move Up / Down')),
           ),
@@ -292,6 +296,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
     if (!mounted) return;
 
     switch (choice) {
+      case 'file':
+        await _fileCategoryUnder(playlist, title);
       case 'move':
         setState(() {
           _movingGroupKey = _groupKey(playlistId, title);
@@ -306,6 +312,45 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
       case 'cancel_hide':
         _cancelPendingHide(playlistId, title);
     }
+  }
+
+  /// "File under…": places a category in a folder the viewer picks, for the
+  /// ones StreamSports' own rules leave at the root (a provider's one-off
+  /// "GTA 6 Live Streams", its own "HOCKEY"). Device-wide, because a folded
+  /// category is a property of the label and a merged column has no single
+  /// playlist to store it under.
+  Future<void> _fileCategoryUnder(
+      PlaylistManager playlist, String title) async {
+    final current = playlist.categoryFolders[categoryFolderKey(title)];
+    final chosen = await showGuardedDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+        children: [
+          for (final folder in kCategoryFolderDestinations)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(context).pop(folder),
+              child: Row(children: [
+                Expanded(child: Text(folder)),
+                if (current == folder) const Icon(Icons.check, size: 18),
+              ]),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(context).pop(''),
+            child: Text(tr('Leave where it is')),
+          ),
+        ],
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await playlist.setCategoryFolder(title, chosen);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(chosen.isEmpty
+            ? tr('{name} stays where it is.', {'name': title})
+            : tr('{name} is now under {folder}.',
+                {'name': title, 'folder': chosen})),
+        duration: const Duration(seconds: 2)));
   }
 
   /// Titles of [playlistId]'s groups exactly as the groups column shows
@@ -2687,6 +2732,8 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
             // organised and merged at the same time.
             allPlaylistsGroupId: 'organised',
           },
+          // Categories the viewer filed into a folder themselves.
+          folders: playlist.categoryFolders,
           storage: context.read<StorageService>(),
           playlistName: playlist.playlistNameFor,
           selectedKey: _selectedLiveCollection != null &&

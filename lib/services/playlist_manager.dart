@@ -968,6 +968,26 @@ class PlaylistManager extends ChangeNotifier {
     await _storage.setMergePlaylists(merged);
     notifyListeners();
   }
+
+  /// Categories the viewer filed into a folder by hand, keyed by
+  /// `categoryFolderKey(title)` — see `StorageService.getCategoryFolders`.
+  Map<String, String> get categoryFolders =>
+      Map.unmodifiable(_storage.getCategoryFolders());
+
+  /// Files a category under [folder] ("Sports", "Entertainment / Movies"),
+  /// or clears the choice when [folder] is null or empty. Notifies so the
+  /// category column rebuilds with the new placement.
+  Future<void> setCategoryFolder(String title, String? folder) async {
+    final next = Map<String, String>.from(_storage.getCategoryFolders());
+    final key = categoryFolderKey(title);
+    if (folder == null || folder.trim().isEmpty) {
+      next.remove(key);
+    } else {
+      next[key] = folder.trim();
+    }
+    await _storage.setCategoryFolders(next);
+    notifyListeners();
+  }
   List<M3uGroup> get vodGroups => _groups('vod');
   List<M3uGroup> get seriesGroups => _groups('series');
   List<M3uGroup> groupsForPlaylist(String id, String type) =>

@@ -253,6 +253,29 @@ final _dedicatedChannels = <String, RegExp>{
 
 String _normalized(String title) =>
     title.toLowerCase().trim().replaceFirst(_symbols, '');
+
+/// The folders "File under…" offers: StreamSports' own root folders, in the
+/// order the column shows them. They are plain labels rather than translated
+/// text because a choice is stored as this path and must keep matching the
+/// folder the classifier builds.
+const kCategoryFolderDestinations = <String>[
+  'Sports',
+  'Live events & PPV',
+  'Entertainment',
+  'US television',
+  'World TV',
+  'Canada',
+  'Australia',
+  'New Zealand',
+  'Ireland',
+  '24/7 Channels',
+  '4K & 8K channels',
+];
+
+/// The key a viewer's own "file under" choice is stored against: the same
+/// normalisation the classifier uses, so `HOCKEY`, `Hockey` and `🏒 Hockey`
+/// are one category and one choice.
+String categoryFolderKey(String title) => _normalized(title);
 bool isLivePlaylistInformation(String title) {
   final s = _normalized(title);
   return s == 'epgenius' || s.contains('release update') || s.contains('⬇');
@@ -264,6 +287,41 @@ bool isLivePlaylistInformation(String title) {
   final s = _normalized(title);
   if (_guide.hasMatch(s)) return null;
   final name = s.replaceFirst(_prefix, '');
+  // Provider categories that name a plain thing, not a guide or network: an
+  // IPTV lineup's `HOCKEY`, `MOVIES`, `KID'S CORNER` and `SPECIAL EVENTS` are
+  // still the same content as the curated folders, and leaving them at the
+  // root is what makes a folded column look half-done.
+  if (name == 'special events' || name == 'special event') {
+    return ('Special events', const ['Live events & PPV']);
+  }
+  // Rows the folder's own order already knows (see `_categoryOrder`) sit
+  // directly in it: nesting `Movies` inside a `Movies` folder would only
+  // repeat the name twice.
+  if (name == 'hockey' || name == 'ice hockey') {
+    return ('Ice hockey', const ['Sports']);
+  }
+  if (name == 'march madness') {
+    return ('March Madness', const ['Sports']);
+  }
+  if (name == 'wwe' || name.startsWith('wwe ')) {
+    return ('WWE', const ['Sports']);
+  }
+  if (name == 'movies' || name == 'movie') {
+    return ('Movies', const ['Entertainment']);
+  }
+  if (name == "kid's corner" || name == 'kids corner') {
+    return ('Kids', const ['Entertainment']);
+  }
+  if (name == 'usa' || name == 'us') return ('USA', const ['US television']);
+  if (name.startsWith('usa locals') || name.startsWith('us locals')) {
+    return ('Local networks', const ['US television']);
+  }
+  if (name == 'fox one' || name == 'foxone') {
+    return ('FOX One', const ['Entertainment']);
+  }
+  if (name.contains('live streams') && name.contains('gta')) {
+    return ('Live streams', const ['Live events & PPV']);
+  }
   if (_formulaOne.hasMatch(name)) return ('Formula 1', const ['Sports']);
   if (name == 'football ᴳᴬᴺᴶᴬ'.toLowerCase() || name == 'football') {
     // "football" alone is the American game in US and Canadian lineups; every
@@ -738,7 +796,8 @@ String guideCategoryLabel(String title) {
 }
 
 List<LiveCategoryNode> buildLiveCategoryTree(List<M3uGroup> groups,
-    {Map<String, String> layouts = const {}}) {
+    {Map<String, String> layouts = const {},
+    Map<String, String> folders = const {}}) {
   // A merged column gives every row the same playlist id, which is what makes
   // the whole column one tree instead of one tree per playlist under a
   // playlist heading. Selecting any row still reads channels from every
@@ -778,7 +837,7 @@ List<LiveCategoryNode> buildLiveCategoryTree(List<M3uGroup> groups,
     (String, List<String>)? classify(String title) =>
         classifications.putIfAbsent(
             title, () => raw ? _providerCollection(title) : _collection(title));
-    final folders = <String, LiveCategoryNode>{};
+    final foldersByKey = <String, LiveCategoryNode>{};
     final roots = <LiveCategoryNode>[];
     final buckets = <String, List<M3uGroup>>{};
     for (final g in entry.value) {
@@ -788,6 +847,29 @@ List<LiveCategoryNode> buildLiveCategoryTree(List<M3uGroup> groups,
     final emitted = <String>{};
     for (final source in entry.value) {
       if (isLivePlaylistInformation(source.title)) continue;
+      // A category the viewer filed by hand goes exactly where they put it,
+      // ahead of any rule: their choice is the more specific answer.
+      final chosen = folders[categoryFolderKey(source.title)];
+      if (chosen != null) {
+        var children = roots;
+        var key = entry.key;
+        for (final part in chosen
+            .split('/')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)) {
+          key = '$key/$part';
+          var folder = foldersByKey[key];
+          if (folder == null) {
+            folder = LiveCategoryNode.folder(key, part, entry.key);
+            foldersByKey[key] = folder;
+            children.add(folder);
+          }
+          folder.count++;
+          children = folder.children;
+        }
+        children.add(LiveCategoryNode.leaf(source));
+        continue;
+      }
       if (combine &&
           _guide.hasMatch(source.title) &&
           !seenGuides.add(guideCategoryLabel(source.title))) {
@@ -812,10 +894,10 @@ List<LiveCategoryNode> buildLiveCategoryTree(List<M3uGroup> groups,
                   : const <String>[])
               : liveCategoryPath(g.title))) {
         key = '$key/$part';
-        var folder = folders[key];
+        var folder = foldersByKey[key];
         if (folder == null) {
           folder = LiveCategoryNode.folder(key, part, entry.key);
-          folders[key] = folder;
+          foldersByKey[key] = folder;
           children.add(folder);
         }
         folder.count++;

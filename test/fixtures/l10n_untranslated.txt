@@ -82,6 +82,7 @@ Every remapped button goes back to doing what it did before.
 Every {p} hours
 Every {p} minutes
 Extra buttons
+File under…
 Fill missing listings
 Finding channel…
 Finding {game}…
@@ -104,6 +105,7 @@ Keeps a playing channel in a small system window after you leave the app. Off: p
 Last update failed
 Launcher icon
 Leave blank to use the panel's own xmltv.php. Enter one URL per line when your provider publishes several guides. Set this if the provider's EPG is empty or unreliable (e.g. a third-party feed like EPGgenius) — it only fills in a channel if that feed's ids match this panel's.
+Leave where it is
 Left alone: {name}
 Left and right
 Listed broadcaster
@@ -319,6 +321,8 @@ server
 {group} · {p} · was {was}
 {key}
 {key} does
+{name} is now under {folder}.
+{name} stays where it is.
 {new} is ready. This device is running {current}.
 {n} channel renames reset.
 {n} channels cleaned up.

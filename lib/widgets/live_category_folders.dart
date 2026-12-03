@@ -19,10 +19,15 @@ class LiveCategoryFolders extends StatefulWidget {
       this.forceFlat = false,
       this.sliver = false,
       this.layouts = const {},
+      this.folders = const {},
       this.collapsed = false,
       required this.playlistName});
   final List<M3uGroup> groups;
   final Map<String, String> layouts;
+
+  /// Categories the viewer filed into a folder by hand — see
+  /// `PlaylistManager.categoryFolders`.
+  final Map<String, String> folders;
   final StorageService storage;
   final Widget Function(M3uGroup, String? label) rowBuilder;
   final String? selectedKey, revealKey;
@@ -88,7 +93,8 @@ class _LiveCategoryFoldersState extends State<LiveCategoryFolders> {
   }
 
   void _rebuildTree() {
-    _tree = buildLiveCategoryTree(widget.groups, layouts: widget.layouts);
+    _tree = buildLiveCategoryTree(widget.groups,
+        layouts: widget.layouts, folders: widget.folders);
     _paths.clear();
     _leafKeys.clear();
     void index(LiveCategoryNode n, List<String> path) {
@@ -126,7 +132,8 @@ class _LiveCategoryFoldersState extends State<LiveCategoryFolders> {
     }
     final oldPath = _paths[widget.revealKey ?? widget.selectedKey];
     final changed = !listEquals(oldWidget.groups, widget.groups) ||
-        !mapEquals(oldWidget.layouts, widget.layouts);
+        !mapEquals(oldWidget.layouts, widget.layouts) ||
+        !mapEquals(oldWidget.folders, widget.folders);
     if (changed) _rebuildTree();
     if (viewerChanged ||
         modeChanged ||

@@ -2015,6 +2015,25 @@ viewer asking for one consolidated list was actually hitting. A catalogue with
 no guide categories still gets the provider-aware folders rather than a flat
 dump, because `raw` still routes through `_providerCollection`.
 
+Merging exposed a second layer: a provider's own `HOCKEY`, `MOVIES`,
+`KID'S CORNER`, `SPECIAL EVENTS` and `USA` are the same content as the curated
+folders, but `_collection` only recognised networks, leagues and branded
+services, so they stayed at the root and a folded column looked half-done. Those
+plain names fold now, into the folder whose own order already lists the label
+(`Sports` > `Ice hockey`, `Entertainment` > `Movies`), rather than nesting a
+`Movies` collection inside a `Movies` folder.
+
+For the genuinely provider-specific leftovers (`GTA 6 Live Streams`, a
+provider's one-off event category) there is a viewer's answer instead of a
+longer rule list: hold a category and choose **File under…**
+(`PlaylistManager.setCategoryFolder`). Choices are keyed by
+`categoryFolderKey(title)` — the classifier's own normalisation, so `🏒 Hockey`
+and `HOCKEY` are one choice — and stored device-wide, because a folded category
+is a property of the label and a merged column has no single playlist to hang
+it on. The tree builder applies a choice before any rule: the viewer's answer
+is the more specific one. Destinations are StreamSports' root folders; a path
+with `/` in it nests.
+
 Guide regions are folded to one name with the same merge on: `TV Guide (US)`
 and `TV Guide (USA)` are the same guide, so they become one `US guide` row
 (first copy's spelling). Without that, two providers with different region
