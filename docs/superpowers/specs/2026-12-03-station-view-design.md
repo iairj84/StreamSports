@@ -183,9 +183,26 @@ One rule, evaluated per station:
 
 1. A viewer's explicit per-station order, if set.
 2. Otherwise the preferred playlist's member, if that playlist is enabled and
-   that member has a programme in this slot.
-3. Otherwise any member with a programme in this slot, in playlist order.
+   `EpgService.hasPrograms(member.epgId)` is true.
+3. Otherwise any member with `hasPrograms` true, in playlist order.
 4. Otherwise the preferred playlist's member, then playlist order.
+
+**The coverage check is a set lookup, not a query.** `hasPrograms` is
+`_withData.contains(normalizeEpgId(id))` against an in-memory set the guide
+already maintains, so it costs the same as a hash lookup and needs no database
+row, no programme scan and no await. It is still not evaluated while a row
+renders: the preferred member is resolved **once per station** when stations are
+seeded or re-ranked, memoised on the station entry, and recomputed only when
+`epg.changeRevision` moves or the member list changes. Rendering a row reads a
+field. A catalogue-wide reseed therefore costs one lookup per member, which is
+one pass over channels the manager already walks.
+
+"Has data" means the channel has any programme that hasn't ended — the same
+test the guide uses to decide a row has anything to show — not "a programme is
+running in this exact slot". A slot-level check would mean scanning
+programmes per member and cannot run per row; it is not in stage 1, and a
+station whose preferred member has data later in the evening but nothing now
+behaves exactly as the guide already does for that channel.
 
 Then, during playback: a member that fails to open or keeps stalling is
 **demoted for 30 minutes** and the station walks to the next one. Demotion is
@@ -194,10 +211,10 @@ manual tap on a demoted member clears its demotion, because the viewer
 overruling the app is always allowed.
 
 Why this order: the preferred playlist is the viewer's stated taste, but it
-should not win against a member whose guide shows nothing for the slot — that is
-how people end up watching the wrong ESPN and thinking the app picked badly. In
-practice the two agree, because providers with good guide data are usually the
-ones people rank first.
+should not win against a member whose guide holds no data at all — a feed the
+guide knows nothing about is the one that produces a station row with no
+timeline. In practice the two agree, because providers with good guide data are
+usually the ones people rank first.
 
 ### Failover triggers
 
@@ -252,10 +269,11 @@ the same rows.
 - **A wrong merge hides a channel.** Mitigated by exact-token keys, refusing
   ambiguity, manual split, per-playlist browse staying uncollapsed, and the
   station label naming a real channel.
-- **The guide row's programme data is one member's.** A station whose preferred
-  member has no programmes in a slot looks empty even though another member has
-  data. Rule 2 covers the seeding side; a slot-level "this feed has data but the
-  station doesn't" is a known limitation for v1 and worth watching in use.
+- **The guide row's programme data is one member's.** The row carries the
+  preferred member's `epgId`, and rules 2–4 only prefer a member the guide has
+  *any* data for. A member with a programme in one slot and nothing later cannot
+  hand the row on for that later slot; that is a stage-2 refinement, and until
+  then the row simply reads as that feed does today.
 - **Cost.** Seeding and collapse must be one pass over the merged list, cached
   under the existing stamp, or an 80k-channel catalogue pays for this on every
   rebuild. The `hasLiveChannels` guard exists for that same reason.
