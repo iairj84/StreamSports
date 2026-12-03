@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.136 — 3 December 2026
+
+- The guide now lists one row per station, so a channel carried by two playlists is no longer two rows in Live TV. The row shows how many feeds it stands for, and the playlist name on focus is the one that member came from.
+- A station's row is chosen once: your preferred playlist's copy when the guide has data for it, otherwise a copy that does have data, because a row with no timeline is the thing a station exists to avoid. Starring the row stars the whole station, and resuming a channel from any copy lands on the station's row; splitting or dismissing the station still brings the other copies back as their own rows.
+- Browse one playlist's own channels and nothing is merged: that list is still every channel the provider carries, exactly as before.
+
 ## 0.2.135 — 3 December 2026
 
 - Fixes the hang introduced by the station update. On a large account - a few thousand channels that also exist on another playlist - opening Settings > Your TV > Channel links, or the app restoring onto that screen, could stop responding long enough for Android to offer to close it. Working out the stations is now cheap, happens only when you open the Stations screen, and no longer writes thousands of entries to storage on the way.
