@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.138 — 3 December 2026
+
+- New: Settings > Playlists & guide > Merge and Organize Playlists. When two playlists both carry USA, Sports and Movies, the guide shows one of each instead of one set per playlist. Turn it off to browse each playlist's own categories separately.
+- Titles that look the same now merge even when a provider pads them with invisible characters or extra spacing; anything visibly different still stays apart.
+- Fixed: Move to Top on a merged category row did nothing; it now moves the category to the top in every playlist that carries it.
+
 ## 0.2.137 — 3 December 2026
 
 - The guide's category column is now one list across your playlists. When two playlists both carry USA, Sports and Movies, you get USA, Sports and Movies — once each — instead of the same three categories twice.
