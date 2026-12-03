@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.142 — 3 December 2026
+
+- A Sports game matched with high confidence now sticks like a channel you picked yourself: the board leaves it alone for up to six hours while its programme runs instead of rechecking it every few minutes.
+- "High confidence" means the same evidence the picker shows as High confidence (guide, channel name, category) plus your saved pick; weaker guesses and games with no channels are still rechecked on the short cycle.
+- A programme ending, kick-off, or listing change still ends the match early, and hiding a game or picking a different channel still takes effect immediately.
+
 ## 0.2.141 — 3 December 2026
 
 - Provider categories that name plain content now fold into the right folder instead of sitting loose at the root: HOCKEY into Sports, MOVIES into Entertainment, KID'S CORNER into Kids, SPECIAL EVENTS and streams into Live events & PPV, USA and USA LOCALS into US television, plus WWE and March Madness into Sports.
