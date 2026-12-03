@@ -8,11 +8,13 @@ import '../models/channel.dart';
 import '../models/m3u_group.dart';
 import '../models/playlist_profile.dart';
 import '../models/series_details.dart';
+import '../models/station.dart';
 import '../models/vod_details.dart';
 import '../models/xtream_series.dart';
 import '../utils/channel_name_matching.dart';
 import '../utils/constants.dart';
 import '../utils/live_category_folders.dart';
+import '../utils/station_seeding.dart';
 import '../utils/thai_epg.dart';
 import 'catalog_database.dart';
 import 'epg_service.dart';
@@ -1050,6 +1052,196 @@ class PlaylistManager extends ChangeNotifier {
     }
     return null;
   }
+
+  // --- Stations -------------------------------------------------------------
+  //
+  // Groups of the same service across playlists, seeded from the merged live
+  // list the guide reads and edited only through split/dismiss. Built lazily
+  // against the live catalogue stamp rather than in notifyListeners: seeding
+  // reads every channel, and a notification can arrive during a build.
+  // See docs/superpowers/specs/2026-12-03-station-view-design.md.
+
+  List<Station>? _stationsCache;
+  Object? _stationsStamp;
+  String? _stationsFingerprint;
+  Future<void>? _stationsWrite;
+  Map<String, Station>? _stationIndex;
+
+  /// Resolves once the last station write has hit storage. Seeding and split
+  /// both persist, and tests (and the settings screen) need a point to wait on.
+  Future<void> get stationsWritten => _stationsWrite ?? Future.value();
+
+  List<Station> get stations {
+    final stamp = _liveCatalogueStampOf();
+    final cached = _stationsCache;
+    if (cached != null && stamp == _stationsStamp) return cached;
+    final seeded = seedStations(
+      channels: visibleLiveChannels,
+      existing: cached ?? _storage.getStations(),
+    );
+    _stationsCache = seeded;
+    _stationIndex = null;
+    _stationsStamp = stamp;
+    final fingerprint = _stationsFingerprintOf(seeded);
+    if (fingerprint != _stationsFingerprint) {
+      _stationsFingerprint = fingerprint;
+      _stationsWrite = _storage.setStations(seeded);
+    }
+    return seeded;
+  }
+
+  /// The station a channel belongs to, or null for a channel the seeder left
+  /// alone (a lone channel, or one inside a refused group).
+  Station? stationForChannel(Channel channel) {
+    final index = _stationIndex;
+    if (index != null) return index[channel.id];
+    final fresh = <String, Station>{};
+    for (final station in stations) {
+      for (final member in station.members) {
+        fresh[member.channelId] = station;
+      }
+    }
+    _stationIndex = fresh;
+    return fresh[channel.id];
+  }
+
+  /// A station's members as live channels, in stored order — a member whose
+  /// playlist or channel has gone resolves to nothing and is skipped.
+  List<Channel> membersFor(Station station) => [
+        for (final member in station.members)
+          if (resolveChannelLink(
+              (playlistId: member.playlistId, rawId: member.rawId))
+              case final channel?)
+            channel,
+      ];
+
+  List<Channel> membersForChannelId(String channelId) {
+    for (final station in stations) {
+      if (station.members.any((m) => m.channelId == channelId)) {
+        return membersFor(station);
+      }
+    }
+    return const [];
+  }
+
+  /// What the player should try after [channel] fails: the viewer's explicit
+  /// link first (a deliberate ESPN -> ESPN2 pairing is not a station, so no
+  /// station rule may outrank it), then the station's other members with the
+  /// viewer's pick first. Deduped, and only channels whose playlist is enabled
+  /// — a target nobody may play is not a target.
+  List<Channel> failoverTargetsFor(Channel channel) {
+    final targets = <Channel>[];
+    final seen = {channel.id};
+    void offer(Channel? candidate) {
+      if (candidate == null || !isPlaylistEnabled(candidate.playlistId)) return;
+      if (seen.add(candidate.id)) targets.add(candidate);
+    }
+
+    final link = channelLinkFor(channel);
+    if (link != null) offer(resolveChannelLink(link));
+
+    final station = stationForChannel(channel);
+    if (station == null) return targets;
+    final preferred = station.preferred;
+    if (preferred != null && preferred.channelId != channel.id) {
+      offer(resolveChannelLink(
+          (playlistId: preferred.playlistId, rawId: preferred.rawId)));
+    }
+    for (final member in station.members) {
+      if (member.channelId == channel.id) continue;
+      offer(resolveChannelLink(
+          (playlistId: member.playlistId, rawId: member.rawId)));
+    }
+    return targets;
+  }
+
+  /// Gives [channel] its own station and records the blocks that stop seeding
+  /// from putting it back with the others.
+  Future<void> splitStation(Channel channel) async {
+    final station = stationForChannel(channel);
+    if (station == null) return;
+    final mine = StationMember(
+        playlistId: channel.playlistId, rawId: channel.rawId);
+    final others = [
+      for (final member in station.members)
+        if (member != mine) member,
+    ];
+    if (others.isEmpty) return;
+    final blocks = {
+      ...station.blockedKeys,
+      for (final other in others) stationPairKey(mine, other),
+    };
+    final rest = others.length > 1
+        ? Station(
+            id: station.id,
+            members: others,
+            preferred: station.preferred == mine ? null : station.preferred,
+            manual: true,
+            blockedKeys: station.blockedKeys,
+          )
+        : Station(
+            id: 'manual:${others.first.channelId}',
+            members: others,
+            manual: true,
+            blockedKeys: blocks,
+          );
+    await _setStations([
+      for (final existing in stations)
+        if (existing.id != station.id) existing,
+      rest,
+      Station(
+          id: 'manual:${mine.channelId}',
+          members: [mine],
+          manual: true,
+          blockedKeys: blocks),
+    ]);
+  }
+
+  /// "These are not the same channel": every member becomes its own manual
+  /// station, each blocking the rest, so no reseed can rejoin them.
+  Future<void> dismissStation(Station station) async {
+    if (station.members.isEmpty) return;
+    final singles = [
+      for (final member in station.members)
+        Station(
+          id: 'manual:${member.channelId}',
+          members: [member],
+          manual: true,
+          blockedKeys: {
+            ...station.blockedKeys,
+            for (final other in station.members)
+              if (other != member) stationPairKey(member, other),
+          },
+        ),
+    ];
+    await _setStations([
+      for (final existing in stations)
+        if (existing.id != station.id) existing,
+      ...singles,
+    ]);
+  }
+
+  Future<void> _setStations(List<Station> next) async {
+    final sorted = [...next]..sort((a, b) => a.id.compareTo(b.id));
+    _stationsCache = sorted;
+    _stationIndex = null;
+    _stationsStamp = _liveCatalogueStampOf();
+    _stationsFingerprint = _stationsFingerprintOf(sorted);
+    _stationsWrite = _storage.setStations(sorted);
+    notifyListeners();
+    await _stationsWrite;
+  }
+
+  static String _stationsFingerprintOf(List<Station> stations) => [
+        for (final station in stations)
+          [
+            station.id,
+            for (final member in station.members) member.channelId,
+            station.preferred?.channelId ?? '',
+            station.manual ? 'm' : 'a',
+            (station.blockedKeys.toList()..sort()).join(','),
+          ].join('~')
+      ].join(';');
 
   /// Buckets every channel in [source] by [canonicalChannelKey] — built
   /// once per source and reused across every candidate channel it's

@@ -118,12 +118,16 @@ Files: `lib/services/playlist_manager.dart`,
 - Seeding runs when the live catalogue stamp moves (the same hook
   `_liveCatalogueStampOf` already drives), not on a timer, and never inside a
   build.
-- `StationPreference` resolves which member is preferred: order = explicit
-  `preferred`, then preferred playlist, then `hasPrograms`, then playlist order
-  (design doc rule 1–4). It takes `bool Function(String epgId) hasPrograms` and
-  an epoch (`epg.changeRevision`) so `PlaylistManager` stays EPG-free, and it
-  memoises per station per epoch. Cost: one set lookup per member per reseed or
-  guide revision.
+- ~~`StationPreference`~~ moved to stage 2. Nothing in stage 1 asks which row
+  to show, and the guide-coverage rule needs an EPG the player should not read;
+  the walk uses the explicit link, then the viewer's pick, then stored order.
+  The resolver lands with the guide row that needs it, where `hasPrograms` is
+  already in hand.
+- Stations are built lazily on first read and guarded by
+  `_liveCatalogueStampOf`, not recomputed in `notifyListeners` — seeding reads
+  every live channel and notifications can arrive mid-build. Persisting happens
+  only when the station fingerprint changes, so an unchanged catalogue writes
+  nothing.
 
 Tests — `test/station_store_test.dart`, following the `_FileStorage` fixture in
 `test/playlist_sports_only_test.dart`: seeding on load, members resolve across
@@ -131,9 +135,8 @@ playlists, split persists and survives a reseed, dismiss persists, a removed
 playlist shrinks its stations instead of throwing, and two seeds with an
 unchanged catalogue produce identical JSON.
 
-`test/station_preference_test.dart`: each rule in isolation, the demoted/preferred
-override beating guide coverage, and a memo test proving one `hasPrograms` call
-per member per epoch rather than per query.
+Stage 2 owns `StationPreference` and its memo test, since it owns the row that
+reads guide coverage.
 
 `test/station_failover_targets_test.dart`: link target first even when the
 station's preferred member outranks it; a link pointing at a sibling member
