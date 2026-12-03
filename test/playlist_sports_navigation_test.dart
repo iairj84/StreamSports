@@ -674,6 +674,9 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
     expect(manager.updates, isEmpty);
     await tester.ensureVisible(find.text('Playlist two'));
+    // The row sits below the fold once the guide section holds its own
+    // tiles: let the scroll land before tapping, or the tap misses.
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Playlist two'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Refresh playlist'));
@@ -715,6 +718,9 @@ void main() {
     addTearDown(manager.dispose);
     await open(tester, const PlaylistManagerScreen(), playlist: manager);
     await tester.ensureVisible(find.text('Playlist two'));
+    // The row sits below the fold once the guide section holds its own
+    // tiles: let the scroll land before tapping, or the tap misses.
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Playlist two'));
     await tester.pumpAndSettle();
     for (var attempt = 0; attempt < 2; attempt++) {

@@ -2005,3 +2005,9 @@ Merge keys ignore zero-width/format characters and collapse whitespace
 same must merge even when the bytes differ. Anything visible still keeps rows
 apart, and `_groupCarriers` uses the same key so hiding a merged row cannot
 miss a copy.
+
+The switch added a row above the playlist list, which pushed 'Playlist two'
+six pixels below the 540p fold and broke two navigation tests: they called
+`ensureVisible` then `tap` with no pump between, so the scroll never advanced
+and the tap used stale off-screen coordinates. The tests now settle after the
+scroll — the screen layout is legitimate, the test interaction was not.
