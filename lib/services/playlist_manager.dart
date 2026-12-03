@@ -944,9 +944,12 @@ class PlaylistManager extends ChangeNotifier {
             list.add(group);
           }
         }
+        // singleColumn: the sorted tree is built per playlist id, so a
+        // per-playlist row keeps producing its own "Sports" folder and its
+        // own guide row. One id for the column is what makes it one tree.
         return List.unmodifiable(mergeCategories([
           for (final id in order) byPlaylist[id]!,
-        ]));
+        ], singleColumn: true));
       });
   /// "Merge and Organize Playlists" (Settings > Playlists & guide): one
   /// row for a title every enabled playlist carries, instead of one set

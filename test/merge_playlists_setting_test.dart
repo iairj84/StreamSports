@@ -7,8 +7,9 @@ import 'package:nox_iptv/services/storage_service.dart';
 import 'package:nox_iptv/utils/live_category_folders.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Two playlists carrying the same USA / Sports / Movies titles — the exact
-/// shape from the report that the merged column must collapse to one row each.
+/// Two playlists shaped like the report: each carries a US guide, a Canada
+/// guide and the same two sports categories, under provider spellings that
+/// differ only by region name ("US" vs "USA").
 class _TwoPlaylistManager extends PlaylistManager {
   _TwoPlaylistManager(super.storage, super.db);
 
@@ -20,15 +21,53 @@ class _TwoPlaylistManager extends PlaylistManager {
       group: group,
       url: 'https://example.test/live');
 
+  M3uGroup _group(String pid, String title) => M3uGroup(
+      title: title,
+      playlistId: pid,
+      channels: [_channel(pid, title, 1), _channel(pid, title, 2)]);
+
   @override
   List<M3uGroup> get tvGroups => [
-        for (final pid in const ['a', 'b'])
-          for (final title in const ['USA', 'Sports', 'Movies'])
-            M3uGroup(title: title, playlistId: pid, channels: [
-              _channel(pid, title, 1),
-              _channel(pid, title, 2),
-            ]),
+        for (final title in const [
+          'TV Guide (US)',
+          'TV Guide (Canada)',
+          'NBA League Pass',
+          'NFL Sunday Ticket',
+        ])
+          _group('a', title),
+        for (final title in const [
+          'TV Guide (USA)',
+          'TV Guide (Canada)',
+          'NBA League Pass',
+          'NFL Sunday Ticket',
+        ])
+          _group('b', title),
       ];
+}
+
+/// Flattens a tree into the rows a viewer actually sees.
+void walk(LiveCategoryNode node, List<String> path,
+    List<(String, String, String)> rows) {
+  final childPath = node.group == null ? [...path, node.label] : path;
+  final group = node.group;
+  if (group != null) {
+    final label = group is LiveCategoryCollection
+        ? group.displayName
+        : liveCategoryLabel(group.title);
+    rows.add((childPath.join(' / '), label, node.playlistId));
+    return;
+  }
+  for (final child in node.children) {
+    walk(child, childPath, rows);
+  }
+}
+
+List<(String, String, String)> rows(List<LiveCategoryNode> tree) {
+  final out = <(String, String, String)>[];
+  for (final node in tree) {
+    walk(node, const [], out);
+  }
+  return out;
 }
 
 void main() {
@@ -41,73 +80,88 @@ void main() {
     return storage;
   }
 
-  test('merge switch defaults to on and persists', () async {
+  test('merging is off until the viewer turns it on, and the choice persists',
+      () async {
     final first = await storage();
-    expect(first.getMergePlaylists(), isTrue);
-    await first.setMergePlaylists(false);
     expect(first.getMergePlaylists(), isFalse);
+    await first.setMergePlaylists(true);
+    expect(first.getMergePlaylists(), isTrue);
 
     final reopened = StorageService();
     await reopened.init();
-    expect(reopened.getMergePlaylists(), isFalse);
-    await reopened.setMergePlaylists(true);
     expect(reopened.getMergePlaylists(), isTrue);
+    await reopened.setMergePlaylists(false);
+    expect(reopened.getMergePlaylists(), isFalse);
   });
 
-  test('shared titles merge into one row per title by default', () async {
+  test('off: each playlist keeps its own rows and its own heading', () async {
     final playlist = _TwoPlaylistManager(await storage(), CatalogDatabase());
-    expect(playlist.mergePlaylistsAcrossProviders, isTrue);
-    final merged = playlist.liveTvColumnGroups();
-    expect(merged.map((g) => g.title), ['USA', 'Sports', 'Movies']);
-    expect(
-        merged.every((g) => g.playlistId == allPlaylistsGroupId), isTrue,
-        reason: 'every shared title stands for all playlists');
-    // Both copies' channels survive the merge.
-    expect(merged.first.channels, hasLength(4));
-  });
-
-  test('switching the merge off restores one set per playlist', () async {
-    final playlist = _TwoPlaylistManager(await storage(), CatalogDatabase());
-    await playlist.setMergePlaylists(false);
     expect(playlist.mergePlaylistsAcrossProviders, isFalse);
-    final separate = playlist.liveTvColumnGroups();
-    expect(separate, hasLength(6));
-    expect(separate.map((g) => g.playlistId), containsAll(['a', 'b']));
-    expect(
-        separate.where((g) => g.title == 'USA').map((g) => g.playlistId),
-        ['a', 'b']);
-    await playlist.setMergePlaylists(true);
-    expect(playlist.liveTvColumnGroups(), hasLength(3));
+    final w = rows(buildLiveCategoryTree(playlist.liveTvColumnGroups(),
+        layouts: {'a': 'organised', 'b': 'organised'}));
+    expect(w.map((r) => r.$3).toSet(), {'a', 'b'});
+    // Two of every shared thing, because each provider keeps its own list.
+    expect(w.where((r) => r.$2 == 'US guide'), hasLength(2));
+    expect(w.where((r) => r.$2 == 'Canada guide'), hasLength(2));
+    expect(w.where((r) => r.$2 == 'NBA League Pass'), hasLength(2));
   });
 
-  test('merged rows fold into one playlist-neutral tree', () async {
+  test('on: one guide row per region and one tree for every playlist',
+      () async {
     final playlist = _TwoPlaylistManager(await storage(), CatalogDatabase());
+    await playlist.setMergePlaylists(true);
+    final groups = playlist.liveTvColumnGroups();
+    expect(groups.every((g) => g.playlistId == allPlaylistsGroupId), isTrue,
+        reason: 'one id is what lets the tree be built once');
+    final w = rows(buildLiveCategoryTree(groups,
+        layouts: {allPlaylistsGroupId: 'organised'}));
+
+    expect(w.map((r) => r.$3).toSet(), {allPlaylistsGroupId},
+        reason: 'no per-playlist heading can appear');
+    expect(w.where((r) => r.$2 == 'US guide'), hasLength(1),
+        reason: '"TV Guide (US)" and "TV Guide (USA)" are one guide');
+    expect(w.where((r) => r.$2 == 'Canada guide'), hasLength(1));
+    expect(w.where((r) => r.$2 == 'NBA League Pass'), hasLength(1));
+    expect(w.where((r) => r.$2 == 'NFL Sunday Ticket'), hasLength(1));
+    // The sports categories live in one Sports folder, not two.
+    final sportsRows = w.where((r) => r.$1 == 'Sports').toList();
+    expect(sportsRows.map((r) => r.$2),
+        containsAll(['NBA League Pass', 'NFL Sunday Ticket']));
+    expect(w.where((r) => r.$1 == 'Sports / Sports'), isEmpty);
+  });
+
+  test('on: a merged folder reads channels from both playlists', () async {
+    final playlist = _TwoPlaylistManager(await storage(), CatalogDatabase());
+    await playlist.setMergePlaylists(true);
     final tree = buildLiveCategoryTree(playlist.liveTvColumnGroups(),
         layouts: {allPlaylistsGroupId: 'organised'});
-    final playlistIds = <String>{};
-    // Titles a leaf stands for: a collection's own label is the folder's
-    // wording ("US guide"), so count the source titles it was built from.
-    final covered = <String>[];
-    void walk(LiveCategoryNode node) {
-      playlistIds.add(node.playlistId);
-      final group = node.group;
-      if (group is LiveCategoryCollection) {
-        covered.addAll(group.sourceTitles);
-      } else if (group != null) {
-        covered.add(group.title);
-      }
-      for (final child in node.children) {
-        walk(child);
-      }
-    }
-
-    for (final node in tree) {
-      walk(node);
-    }
-    expect(playlistIds, {allPlaylistsGroupId},
-        reason: 'no per-playlist section or divider can appear');
-    expect(covered, hasLength(3),
-        reason: 'each shared title is covered by exactly one row');
-    expect(covered.toSet(), {'USA', 'Sports', 'Movies'});
+    final nba = rows(tree).firstWhere((r) => r.$2 == 'NBA League Pass');
+    expect(nba.$3, allPlaylistsGroupId);
+    final collection = [
+      for (final leaf in _leaves(tree))
+        if (leaf is LiveCategoryCollection && leaf.displayName == 'NBA League Pass')
+          leaf,
+    ].single;
+    // A merged collection is scope-neutral: either provider's copy is in it.
+    Channel copy(String pid) => Channel(
+        id: '$pid::nba',
+        rawId: 'nba',
+        playlistId: pid,
+        name: 'NBA TV',
+        group: 'NBA League Pass',
+        url: 'https://example.test/live');
+    final selected = collection.select([copy('a'), copy('b')]);
+    expect(selected.map((c) => c.playlistId).toSet(), {'a', 'b'});
   });
+}
+
+Iterable<M3uGroup> _leaves(List<LiveCategoryNode> nodes) sync* {
+  for (final node in nodes) {
+    final group = node.group;
+    if (group != null) {
+      yield group;
+    } else {
+      yield* _leaves(node.children);
+    }
+  }
 }

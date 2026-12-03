@@ -541,7 +541,7 @@ List<String> liveCategoryPath(String title) {
 
 String liveCategoryLabel(String title, {bool inFolder = false}) {
   final guide = _guide.firstMatch(title);
-  if (guide != null) return '${guide.group(1)} guide';
+        if (guide != null) return guideCategoryLabel(title);
   var label = title.replaceFirst(_symbols, '').replaceAll('ᴳᴬᴺᴶᴬ', '').trim();
   if (inFolder) {
     label = label.replaceFirst(_displayPrefix, '');
@@ -707,19 +707,65 @@ void _orderCategories(List<LiveCategoryNode> nodes, String parent) {
     ..addAll(remaining);
 }
 
+/// Region spellings a provider's guide category can use for the same place.
+/// `TV Guide (US)` and `TV Guide (USA)` are one guide, so with playlists merged
+/// they become one row instead of two rows that look almost the same.
+const _guideRegions = {
+  'us': 'US',
+  'usa': 'US',
+  'u.s.': 'US',
+  'united states': 'US',
+  'uk': 'UK',
+  'gb': 'UK',
+  'great britain': 'UK',
+  'united kingdom': 'UK',
+  'ca': 'Canada',
+  'can': 'Canada',
+  'au': 'Australia',
+  'aus': 'Australia',
+  'nz': 'New Zealand',
+  'ie': 'Ireland',
+  'irl': 'Ireland',
+};
+
+/// The label a `TV Guide (region)` category shows, with the region's spellings
+/// folded to one name.
+String guideCategoryLabel(String title) {
+  final match = _guide.firstMatch(title);
+  if (match == null) return liveCategoryLabel(title);
+  final raw = match.group(1)!.trim();
+  return '${_guideRegions[raw.toLowerCase()] ?? raw} guide';
+}
+
 List<LiveCategoryNode> buildLiveCategoryTree(List<M3uGroup> groups,
     {Map<String, String> layouts = const {}}) {
+  // A merged column gives every row the same playlist id, which is what makes
+  // the whole column one tree instead of one tree per playlist under a
+  // playlist heading. Selecting any row still reads channels from every
+  // playlist (the id is the sentinel those getters understand).
+  final combine = groups.isNotEmpty &&
+      groups.every((g) => g.playlistId == allPlaylistsGroupId);
   final byPlaylist = <String, List<M3uGroup>>{};
-  for (final g in groups) {
-    (byPlaylist[g.playlistId] ??= []).add(g);
+  if (combine) {
+    byPlaylist[allPlaylistsGroupId] = groups;
+  } else {
+    for (final g in groups) {
+      (byPlaylist[g.playlistId] ??= []).add(g);
+    }
   }
+  // One row per region: the first copy's spelling wins, later ones are the
+  // same guide under another name.
+  final seenGuides = <String>{};
   final result = <LiveCategoryNode>[];
   for (final entry in byPlaylist.entries) {
     final curated =
         entry.value.where((g) => _guide.hasMatch(g.title)).length >= 2;
     final layout = layouts[entry.key] ?? 'auto';
     if (layout == 'provider' || (!curated && layout != 'organised')) {
-      result.addAll(entry.value.map(LiveCategoryNode.leaf));
+      result.addAll(entry.value.where((g) =>
+          !combine ||
+          !_guide.hasMatch(g.title) ||
+          seenGuides.add(guideCategoryLabel(g.title))).map(LiveCategoryNode.leaf));
       continue;
     }
     final raw = !curated && layout == 'organised';
@@ -737,6 +783,11 @@ List<LiveCategoryNode> buildLiveCategoryTree(List<M3uGroup> groups,
     final emitted = <String>{};
     for (final source in entry.value) {
       if (isLivePlaylistInformation(source.title)) continue;
+      if (combine &&
+          _guide.hasMatch(source.title) &&
+          !seenGuides.add(guideCategoryLabel(source.title))) {
+        continue;
+      }
       final spec = classify(source.title);
       if (spec != null && !emitted.add(spec.$1)) continue;
       final M3uGroup g = spec == null

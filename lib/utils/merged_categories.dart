@@ -29,7 +29,17 @@ String mergeKey(String title) => title
     .replaceAll(_invisibleForMerge, '')
     .replaceAll(_whitespaceRun, ' ')
     .trim();
-List<M3uGroup> mergeCategories(List<List<M3uGroup>> perPlaylist) {
+/// [singleColumn] marks *every* row as standing for all playlists, shared
+/// title or not. The organised category tree is built per playlist id, so a
+/// column of per-playlist rows would keep producing one "Sports" folder (and
+/// one guide row) per playlist even when their raw titles match; giving the
+/// whole column one id is what lets it become a single tree. Hidden still
+/// means "hidden in every copy": the row's own playlist's flag for a title only
+/// one playlist carries.
+List<M3uGroup> mergeCategories(List<List<M3uGroup>> perPlaylist,
+    {bool singleColumn = false}) {
+  String? markAsMerged(M3uGroup group) =>
+      singleColumn ? allPlaylistsGroupId : null;
   final carriers = <String, List<M3uGroup>>{};
   final order = <String>[];
   for (final groups in perPlaylist) {
@@ -53,7 +63,15 @@ List<M3uGroup> mergeCategories(List<List<M3uGroup>> perPlaylist) {
   for (final key in order) {
     final carriersOfTitle = carriers[key]!;
     if (carriersOfTitle.length < 2) {
-      merged.add(carriersOfTitle.first);
+      final only = carriersOfTitle.first;
+      final id = markAsMerged(only);
+      merged.add(id == null
+          ? only
+          : M3uGroup(
+              title: only.title,
+              playlistId: id,
+              channels: only.channels,
+              isHidden: only.isHidden));
       continue;
     }
     final channels = <Channel>[];

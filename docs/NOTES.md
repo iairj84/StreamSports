@@ -1989,13 +1989,29 @@ titles. `LiveCategoryCollection` gained the same scope rule: a merged folder
 contains channels from any playlist, a normal folder stays inside its own.
 
 The merge is a switch, not a fact: Settings > Playlists & guide > Merge and
-Organize Playlists (`StorageService.get/setMergePlaylists`, on by default,
-shown only with two or more enabled playlists). Off restores each playlist's
-own rows. The default is on because selecting a shared title already reads
-channels from every copy — the merged column only shows what tapping the row
-does. The switch lives in `PlaylistManager` (`liveTvColumnGroups()`), not in
-the screen, so the source choice is testable; the column cache keys on it
-because flipping it changes no catalogue revision. "Move to Top" on a merged
+Organize Playlists (`StorageService.get/setMergePlaylists`, **off** by default,
+shown only with two or more enabled playlists), and the column cache keys on it
+because flipping it changes no catalogue revision. Off is the honest default: a
+viewer who never asked for a merged guide should see what each provider
+actually carries. The switch lives in `PlaylistManager`
+(`liveTvColumnGroups()`), not in the screen, so the source choice is testable.
+
+The first attempt at this merged rows but still produced the mess it was meant
+to fix, and the reason is worth keeping: `buildLiveCategoryTree` groups its
+input by `playlistId` and builds a tree per playlist, so organised mode gave
+each playlist its own `US guide`, its own `Sports` folder and a divider heading
+with the playlist's name. Merging identical raw titles never touched that. A
+merged column therefore marks *every* row with `allPlaylistsGroupId`
+(`mergeCategories(singleColumn: true)`) and the tree builder, seeing one id,
+builds one tree: one folder, one guide row, no headings. Selecting any row
+still reads channels from every playlist because that id is the sentinel the
+getters already understand.
+
+Guide regions are folded to one name with the same merge on: `TV Guide (US)`
+and `TV Guide (USA)` are the same guide, so they become one `US guide` row
+(first copy's spelling). Without that, two providers with different region
+spellings kept two nearly identical rows. Only guide categories are folded —
+any other title that differs visibly stays its own row. "Move to Top" on a merged
 row sends a big negative delta (the session clamps it: that is the documented
 "move to top"), since a merged row has no single-playlist `shown` list and
 `-0` would have left it put.
