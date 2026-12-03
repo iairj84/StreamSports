@@ -2680,16 +2680,12 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
           layouts: {
             for (final p in playlist.profiles)
               p.id: playlist.categoryLayoutFor(p.id),
-            // Folders are a per-playlist presentation choice. The merged
-            // column folds only when every playlist folds: a viewer who chose
-            // folders for one provider and raw titles for another asked for
-            // exactly that, and the merged list keeps their raw titles.
-            allPlaylistsGroupId:
-                playlist.profiles.isNotEmpty &&
-                        playlist.profiles.every((p) =>
-                            playlist.categoryLayoutFor(p.id) == 'organised')
-                    ? 'organised'
-                    : 'provider',
+            // Folders are a per-playlist presentation choice, but a merged
+            // column is not any one playlist's list: it is StreamSports'
+            // organisation of all of them, so it always folds. Otherwise a
+            // viewer who left one provider on raw titles could not have
+            // organised and merged at the same time.
+            allPlaylistsGroupId: 'organised',
           },
           storage: context.read<StorageService>(),
           playlistName: playlist.playlistNameFor,

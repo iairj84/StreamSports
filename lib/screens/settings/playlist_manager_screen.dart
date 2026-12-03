@@ -116,7 +116,7 @@ class _MergePlaylistsTile extends StatelessWidget {
     return TvSwitchListTile(
       title: Text(tr('Merge and Organize Playlists')),
       subtitle: Text(tr(
-          'Show one row for a category every playlist carries instead of one set per playlist. Turn off to browse each playlist separately.')),
+          'One StreamSports-organised list for every playlist that carries a category: guides, Sports and Movies together instead of one set per playlist.')),
       value: context.read<StorageService>().getMergePlaylists(),
       onChanged: (value) => playlist.setMergePlaylists(value),
     );

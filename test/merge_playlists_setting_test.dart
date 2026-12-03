@@ -130,6 +130,31 @@ void main() {
     expect(w.where((r) => r.$1 == 'Sports / Sports'), isEmpty);
   });
 
+  test('on: the merged column is organised even when every playlist is raw',
+      () async {
+    final playlist = _TwoPlaylistManager(await storage(), CatalogDatabase());
+    await playlist.setMergePlaylists(true);
+    // Both playlists chose raw provider titles; the merged column still folds,
+    // because it is StreamSports' list rather than either provider's.
+    final tree = buildLiveCategoryTree(playlist.liveTvColumnGroups(),
+        layouts: {'a': 'provider', 'b': 'provider'});
+    final folders = <String>[];
+    void collect(List<LiveCategoryNode> nodes, List<String> path) {
+      for (final node in nodes) {
+        if (node.group == null) {
+          folders.add([...path, node.label].join(' / '));
+          collect(node.children, [...path, node.label]);
+        }
+      }
+    }
+
+    collect(tree, const []);
+    expect(folders, isNotEmpty, reason: 'organised, not a flat provider dump');
+    expect(folders, contains('Sports'));
+    expect(rows(tree).where((r) => r.$2 == 'NBA League Pass'), hasLength(1));
+    expect(rows(tree).map((r) => r.$3).toSet(), {allPlaylistsGroupId});
+  });
+
   test('on: a merged folder reads channels from both playlists', () async {
     final playlist = _TwoPlaylistManager(await storage(), CatalogDatabase());
     await playlist.setMergePlaylists(true);

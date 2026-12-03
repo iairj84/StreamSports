@@ -760,7 +760,12 @@ List<LiveCategoryNode> buildLiveCategoryTree(List<M3uGroup> groups,
   for (final entry in byPlaylist.entries) {
     final curated =
         entry.value.where((g) => _guide.hasMatch(g.title)).length >= 2;
-    final layout = layouts[entry.key] ?? 'auto';
+    // A merged column is always StreamSports' own organisation: it is built
+    // from several providers' categories, so no single playlist's layout
+    // choice can describe it, and a raw provider list is exactly the mess the
+    // merge exists to remove. A catalogue with no guide categories still gets
+    // the provider-aware folders below (`raw`), not a flat dump.
+    final layout = combine ? 'organised' : (layouts[entry.key] ?? 'auto');
     if (layout == 'provider' || (!curated && layout != 'organised')) {
       result.addAll(entry.value.where((g) =>
           !combine ||

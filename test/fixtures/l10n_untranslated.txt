@@ -149,6 +149,7 @@ Now on {key}. Press another button, or Remove.
 OK / Select
 OK = stats and standings · ▶❚❚ = watch
 On-demand seeking
+One StreamSports-organised list for every playlist that carries a category: guides, Sports and Movies together instead of one set per playlist.
 One URL per line — every guide is refreshed
 Only for remotes with spare buttons beyond the D-pad. Choose an action, then press the button. These work in Live TV.
 Open-source licences
@@ -225,7 +226,6 @@ Set up another device
 Show betting lines
 Show multiview in the player and Settings. Each screen uses a provider connection.
 Show My Teams scores
-Show one row for a category every playlist carries instead of one set per playlist. Turn off to browse each playlist separately.
 Show scores
 Showing the first 200 of {n}.
 Skip this build

@@ -2007,6 +2007,14 @@ builds one tree: one folder, one guide row, no headings. Selecting any row
 still reads channels from every playlist because that id is the sentinel the
 getters already understand.
 
+A merged column is always organised, whatever each playlist's own presentation
+choice is. It is not any one provider's list, so no single playlist's setting
+can describe it, and falling back to raw provider titles whenever one playlist
+chose them made "organised" and "merged" mutually exclusive — which is what a
+viewer asking for one consolidated list was actually hitting. A catalogue with
+no guide categories still gets the provider-aware folders rather than a flat
+dump, because `raw` still routes through `_providerCollection`.
+
 Guide regions are folded to one name with the same merge on: `TV Guide (US)`
 and `TV Guide (USA)` are the same guide, so they become one `US guide` row
 (first copy's spelling). Without that, two providers with different region
