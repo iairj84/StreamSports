@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.140 — 3 December 2026
+
+- Merge and Organize Playlists now always gives you StreamSports' organised list, whatever each playlist's own layout is set to. Organised and merged are no longer mutually exclusive: guides, Sports and Movies arrive as one folded list instead of falling back to raw provider titles when one playlist was left on them.
+- Turn it on in Settings > Playlists & guide > Merge and Organize Playlists (off by default). Selecting a merged folder reads the channels from every playlist that carries it.
+- Guide regions fold their spellings, so "TV Guide (US)" from one provider and "TV Guide (USA)" from another are one row.
+- Fixed: Move to Top on a merged category row did nothing; it now moves the category to the top in every playlist that carries it.
+
 ## 0.2.139 — 3 December 2026
 
 - Merge and Organize Playlists now does what it says. With it on, the guide builds one category tree for every playlist: one US guide, one Sports folder, one Movies row, and no playlist headings. Turn it on in Settings > Playlists & guide; it is off by default.
