@@ -194,7 +194,11 @@ class _LiveCategoryFoldersState extends State<LiveCategoryFolders> {
 
     if (_folders && !widget.forceFlat) {
       for (final node in _tree) {
-        if (multi && node.playlistId != playlistId) {
+        // A merged row (allPlaylistsGroupId) came from several playlists, so a
+        // playlist heading above it would name only one of them.
+        if (multi &&
+            node.playlistId != playlistId &&
+            node.playlistId != allPlaylistsGroupId) {
           rows.add(_divider(node.playlistId));
         }
         playlistId = node.playlistId;
@@ -294,7 +298,11 @@ class _LiveCategoryFoldersState extends State<LiveCategoryFolders> {
     final rows = <Widget>[];
     for (final g in groups) {
       if (isLivePlaylistInformation(g.title)) continue;
-      if (multi && previous != g.playlistId) rows.add(_divider(g.playlistId));
+      if (multi &&
+          previous != g.playlistId &&
+          g.playlistId != allPlaylistsGroupId) {
+        rows.add(_divider(g.playlistId));
+      }
       previous = g.playlistId;
       final row = widget.rowBuilder(g, LiveCategoryIcon.displayLabel(g.title));
       rows.add(widget.sliver

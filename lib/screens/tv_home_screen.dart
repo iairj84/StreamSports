@@ -1088,7 +1088,9 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
         for (final profile in playlist.profiles)
           if (playlist.categoryLayoutFor(profile.id) == 'provider') profile.id
       };
-      _liveCategoryCache = playlist.tvGroups
+      // mergedTvGroups, not tvGroups: the same category from two playlists is
+      // one row. Selecting it already reads that title from every playlist.
+      _liveCategoryCache = playlist.mergedTvGroups
           .where((g) =>
               !g.isHidden &&
               (providerLayouts.contains(g.playlistId) ||
@@ -1147,7 +1149,12 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
       }
       _guideChannels = List<Channel>.unmodifiable(collection != null
           ? collection.select(playlist.visibleChannels(
-              playlistId: collection.playlistId, category: 'tv'))
+              // A merged folder reads every playlist, like the title it came
+              // from: its own scope is the id that stands for all of them.
+              playlistId: collection.playlistId == allPlaylistsGroupId
+                  ? null
+                  : collection.playlistId,
+              category: 'tv'))
           : history ??
               (group == _favoritesGroupSentinel
                   ? playlist.favoriteLiveChannelsWithGroups
@@ -2662,7 +2669,17 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
           groups: groups,
           layouts: {
             for (final p in playlist.profiles)
-              p.id: playlist.categoryLayoutFor(p.id)
+              p.id: playlist.categoryLayoutFor(p.id),
+            // Folders are a per-playlist presentation choice. The merged
+            // column folds only when every playlist folds: a viewer who chose
+            // folders for one provider and raw titles for another asked for
+            // exactly that, and the merged list keeps their raw titles.
+            allPlaylistsGroupId:
+                playlist.profiles.isNotEmpty &&
+                        playlist.profiles.every((p) =>
+                            playlist.categoryLayoutFor(p.id) == 'organised')
+                    ? 'organised'
+                    : 'provider',
           },
           storage: context.read<StorageService>(),
           playlistName: playlist.playlistNameFor,

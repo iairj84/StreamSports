@@ -14,6 +14,7 @@ import '../models/xtream_series.dart';
 import '../utils/channel_name_matching.dart';
 import '../utils/constants.dart';
 import '../utils/live_category_folders.dart';
+import '../utils/merged_categories.dart';
 import '../utils/station_preference.dart';
 import '../utils/station_rows.dart';
 import '../utils/station_seeding.dart';
@@ -914,6 +915,39 @@ class PlaylistManager extends ChangeNotifier {
           .where((s) => type != 'tv' || !s.profile.sportsOnly)
           .expand((s) => groupsForPlaylist(s.profile.id, type))));
   List<M3uGroup> get tvGroups => _groups('tv');
+
+  /// Live TV's category column with a title several playlists carry merged
+  /// into one row.
+  ///
+  /// Two providers both offering "USA", "Sports" and "Movies" used to produce
+  /// six rows, three of them a repeat of another; the column now lists each
+  /// title once, and selecting it already reads that title's channels from
+  /// every playlist (`visibleChannels(groupTitle:)`). A title only one
+  /// playlist has keeps that playlist's row, and a single enabled playlist
+  /// gets its own list back unchanged.
+  ///
+  /// Rows that stand for more than one playlist use [allPlaylistsGroupId];
+  /// group preferences expand that to the playlists that have the title.
+  List<M3uGroup> get mergedTvGroups =>
+      _groupSnapshots.putIfAbsent('tv:merged', () {
+        // Built from [tvGroups] (already merged across the enabled playlists)
+        // and split back by playlist, so a harness that supplies its own
+        // categories gets the same merge as the app.
+        final byPlaylist = <String, List<M3uGroup>>{};
+        final order = <String>[];
+        for (final group in tvGroups) {
+          final list = byPlaylist[group.playlistId];
+          if (list == null) {
+            byPlaylist[group.playlistId] = [group];
+            order.add(group.playlistId);
+          } else {
+            list.add(group);
+          }
+        }
+        return List.unmodifiable(mergeCategories([
+          for (final id in order) byPlaylist[id]!,
+        ]));
+      });
   List<M3uGroup> get vodGroups => _groups('vod');
   List<M3uGroup> get seriesGroups => _groups('series');
   List<M3uGroup> groupsForPlaylist(String id, String type) =>
@@ -948,8 +982,24 @@ class PlaylistManager extends ChangeNotifier {
   String playlistNameFor(String playlistId) =>
       _sessionFor(playlistId)?.profile.name ?? '';
 
-  bool isGroupFavorited(String playlistId, String title) =>
-      _sessionFor(playlistId)?.isGroupFavorited(title) ?? false;
+  /// The playlists a group preference really applies to. A merged category row
+  /// ([allPlaylistsGroupId]) stands for every playlist that carries the title,
+  /// so hiding or starring it must reach all of them — otherwise the row would
+  /// hide on one playlist and reappear from the other.
+  List<String> _groupCarriers(String playlistId, String title, String type) {
+    if (playlistId != allPlaylistsGroupId) return [playlistId];
+    final wanted = title.trim().toLowerCase();
+    return [
+      for (final session in _enabledSessionsSortedFor(type))
+        if (groupsForPlaylist(session.profile.id, type)
+            .any((group) => group.title.trim().toLowerCase() == wanted))
+          session.profile.id,
+    ];
+  }
+
+  bool isGroupFavorited(String playlistId, String title) => _groupCarriers(
+          playlistId, title, 'tv')
+      .any((id) => _sessionFor(id)?.isGroupFavorited(title) ?? false);
 
   Set<String> hiddenGroupsFor(String playlistId) =>
       _sessionFor(playlistId)?.hiddenGroups ?? {};
@@ -2238,14 +2288,30 @@ class PlaylistManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> toggleGroupHidden(String playlistId, String groupTitle) =>
-      _sessionFor(playlistId)?.toggleGroupHidden(groupTitle) ?? Future.value();
+  Future<void> toggleGroupHidden(String playlistId, String groupTitle) async {
+    final first = _sessionFor(playlistId);
+    if (first != null && playlistId != allPlaylistsGroupId) {
+      await first.toggleGroupHidden(groupTitle);
+      return;
+    }
+    for (final id in _groupCarriers(playlistId, groupTitle, 'tv')) {
+      await _sessionFor(id)?.toggleGroupHidden(groupTitle);
+    }
+  }
 
   Future<void> setGroupHidden(String playlistId, String groupTitle, bool hidden,
-          {bool loadImmediately = true, String type = 'tv'}) =>
-      _sessionFor(playlistId)?.setGroupHidden(groupTitle, hidden,
-          loadImmediately: loadImmediately, type: type) ??
-      Future.value();
+      {bool loadImmediately = true, String type = 'tv'}) async {
+    final first = _sessionFor(playlistId);
+    if (first != null && playlistId != allPlaylistsGroupId) {
+      await first.setGroupHidden(groupTitle, hidden,
+          loadImmediately: loadImmediately, type: type);
+      return;
+    }
+    for (final id in _groupCarriers(playlistId, groupTitle, type)) {
+      await _sessionFor(id)?.setGroupHidden(groupTitle, hidden,
+          loadImmediately: loadImmediately, type: type);
+    }
+  }
 
   Future<void> setGroupsHidden(
           String playlistId, Iterable<String> groupTitles, bool hidden,
@@ -2255,16 +2321,34 @@ class PlaylistManager extends ChangeNotifier {
       Future.value();
 
   Future<void> setGroupFavorited(
-          String playlistId, String title, bool favorited) =>
-      _sessionFor(playlistId)?.setGroupFavorited(title, favorited) ??
-      Future.value();
+      String playlistId, String title, bool favorited) async {
+    final first = _sessionFor(playlistId);
+    if (first != null && playlistId != allPlaylistsGroupId) {
+      await first.setGroupFavorited(title, favorited);
+      return;
+    }
+    for (final id in _groupCarriers(playlistId, title, 'tv')) {
+      await _sessionFor(id)?.setGroupFavorited(title, favorited);
+    }
+  }
 
   /// See [PlaylistSession.moveGroup].
+  ///
+  /// A merged row moves in every playlist that carries the title, so the order
+  /// a viewer sets is the order they see whichever playlist supplies the row.
   Future<int?> moveGroup(
-          String playlistId, String type, String title, int delta,
-          {List<String>? shown}) =>
-      _sessionFor(playlistId)?.moveGroup(type, title, delta, shown: shown) ??
-      Future.value(null);
+      String playlistId, String type, String title, int delta,
+      {List<String>? shown}) async {
+    final first = _sessionFor(playlistId);
+    if (first != null && playlistId != allPlaylistsGroupId) {
+      return first.moveGroup(type, title, delta, shown: shown);
+    }
+    int? result;
+    for (final id in _groupCarriers(playlistId, title, type)) {
+      result = await _sessionFor(id)?.moveGroup(type, title, delta);
+    }
+    return result;
+  }
 
   // --- Full catalog sync ------------------------------------------------
 

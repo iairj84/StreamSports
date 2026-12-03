@@ -30,7 +30,7 @@ class LiveCategoryCollection extends M3uGroup {
   final RegExp? channelCue;
 
   bool contains(Channel channel) =>
-      channel.playlistId == playlistId &&
+      (playlistId == allPlaylistsGroupId || channel.playlistId == playlistId) &&
       (channelCue != null
           ? sourceTitles.contains(channel.group) &&
               !channel.name.trimLeft().startsWith('###') &&
@@ -111,6 +111,11 @@ LiveCategoryCollection? liveCollectionForSource(
       groups);
 }
 
+/// A merged collection ([allPlaylistsGroupId]) draws from every playlist; any
+/// other collection stays inside its own.
+bool _inScope(String playlistId, M3uGroup group) =>
+    playlistId == allPlaylistsGroupId || group.playlistId == playlistId;
+
 LiveCategoryCollection refreshLiveCategoryCollection(
     LiveCategoryCollection selected, Iterable<M3uGroup> groups) {
   if (selected.channelCue != null) {
@@ -119,7 +124,7 @@ LiveCategoryCollection refreshLiveCategoryCollection(
     final sources = [
       for (final group in groups)
         if (!group.isHidden &&
-            group.playlistId == selected.playlistId &&
+            _inScope(selected.playlistId, group) &&
             isQualityBucketCategory(group.title))
           group
     ];
@@ -134,7 +139,7 @@ LiveCategoryCollection refreshLiveCategoryCollection(
       [
         for (final group in groups)
           if (!group.isHidden &&
-              group.playlistId == selected.playlistId &&
+              _inScope(selected.playlistId, group) &&
               (selected.providerOrganised
                           ? _providerCollection(group.title)
                           : _collection(group.title))
@@ -157,7 +162,7 @@ Set<String> _additionalSources(
         : {
             for (final g in groups)
               if (!g.isHidden &&
-                  g.playlistId == playlistId &&
+                  _inScope(playlistId, g) &&
                   _collection(g.title)?.$1 != name &&
                   !isLivePlaylistInformation(g.title))
                 g.title

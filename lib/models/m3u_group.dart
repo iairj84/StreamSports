@@ -1,5 +1,13 @@
 import 'channel.dart';
 
+/// Stands in for a playlist id on a category row that covers every playlist
+/// carrying that category — the merged Live TV column.
+///
+/// Nothing is stored under it: group preferences (hidden, favourited, order)
+/// expand it to the playlists that actually have the title, see
+/// `PlaylistManager._groupCarriers`.
+const String allPlaylistsGroupId = '__all_playlists__';
+
 /// A `group-title` from the M3U playlist together with the channels that
 /// belong to it. Computed on demand from the flat channel list — never
 /// persisted directly, so it carries no JSON serialization.

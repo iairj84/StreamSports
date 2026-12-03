@@ -1960,3 +1960,30 @@ read from `EpgService` inside the manager, so the player still never opens the
 guide database. That is also what keeps the check a bound set lookup instead of
 a query, and what lets the tests supply their own merged catalogue without
 reimplementing the collapse.
+
+## Merged categories
+
+Collapsing channels still left the category column listing each provider's
+groups, so two playlists that both carry USA / Sports / Movies produced six
+rows. `PlaylistManager.mergedTvGroups` (`lib/utils/merged_categories.dart`)
+merges titles that more than one enabled playlist carries: one row per title,
+matched on trimmed lower case (providers capitalise freely) and shown with the
+first playlist's spelling, because inventing a label would be worse than
+repeating one. Selecting the row already reads that title from every playlist —
+`visibleChannels(groupTitle:)` was always cross-playlist — so only the column
+had to change.
+
+A merged row uses `allPlaylistsGroupId` instead of a playlist id. Nothing is
+stored under that id: hiding, favouriting and moving a merged row expand it to
+the playlists that actually carry the title (`_groupCarriers`), or the row would
+hide on one provider and come straight back from the other. A title only one
+playlist has keeps that playlist's own row, so unique categories and their
+preferences are untouched, and a single-playlist account gets its list back
+unchanged.
+
+A merged row is hidden only when every copy is hidden, and it reads as
+favourited when any copy is. Folders fold a merged column only when every
+playlist is organised — a viewer who chose folders for one provider and raw
+titles for another asked for exactly that, and the merged list keeps their raw
+titles. `LiveCategoryCollection` gained the same scope rule: a merged folder
+contains channels from any playlist, a normal folder stays inside its own.
