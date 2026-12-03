@@ -134,6 +134,14 @@ class AppConstants {
   /// here.
   static const String keyChannelLinks = 'nox_channel_links';
 
+  /// Channel stations — groups of the same real-world channel across playlists
+  /// (see `lib/models/station.dart`). One device-wide JSON blob rather than a
+  /// per-playlist key, because a station spans playlists by definition, and not
+  /// per-viewer either: it describes the catalogue, not a viewing profile.
+  /// Coexists with [keyChannelLinks], which keeps naming a single manual
+  /// failover target per channel.
+  static const String keyStations = 'vesper_stations';
+
   /// Track automatic links and guide overrides separately per playlist. Manual changes remove
   /// the automatic marker so undoing auto-pairing cannot erase a manual choice.
   static const String keyAutoPairedChannelLinks = 'nox_auto_paired_links';

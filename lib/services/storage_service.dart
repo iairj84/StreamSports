@@ -8,6 +8,7 @@ import '../models/channel.dart';
 import '../models/custom_guide_source.dart';
 import '../models/playlist_profile.dart';
 import '../models/sports.dart';
+import '../models/station.dart';
 import '../utils/constants.dart';
 import '../utils/playback_buffer.dart';
 
@@ -807,6 +808,31 @@ class StorageService {
           '${AppConstants.keyChannelLinks}_$playlistId',
           jsonEncode(links.map((k, v) =>
               MapEntry(k, {'playlistId': v.playlistId, 'rawId': v.rawId}))));
+
+  /// Channel stations, one device-wide blob — see [AppConstants.keyStations]
+  /// for why this is not namespaced per playlist or per viewer. A blob that
+  /// fails to decode, or an entry that is not a station, reads back as nothing
+  /// rather than throwing: this is stored data the viewer never typed.
+  List<Station> getStations() {
+    final raw = _prefs.getString(AppConstants.keyStations);
+    if (raw == null) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      final stations = <Station>[];
+      for (final entry in decoded) {
+        final station = Station.fromJson(entry);
+        if (station != null) stations.add(station);
+      }
+      return stations;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> setStations(List<Station> stations) => _prefs.setString(
+      AppConstants.keyStations,
+      jsonEncode([for (final station in stations) station.toJson()]));
 
   /// The viewer's display names for one playlist (`rawId` -> name). Empty
   /// when nothing is renamed; a corrupt blob reads back empty.
