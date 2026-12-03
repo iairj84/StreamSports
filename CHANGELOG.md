@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.135 — 3 December 2026
+
+- Fixes the hang introduced by the station update. On a large account - a few thousand channels that also exist on another playlist - opening Settings > Your TV > Channel links, or the app restoring onto that screen, could stop responding long enough for Android to offer to close it. Working out the stations is now cheap, happens only when you open the Stations screen, and no longer writes thousands of entries to storage on the way.
+- The Stations button on Channel links no longer shows a count, because counting them was what forced that work on every visit; the station list itself is built as you scroll it.
+- Everything from the previous version still works: Split, Not the same channel and Put back together all survive a catalogue refresh, and a feed that fails or keeps stalling still falls over to its station's other copies.
+
 ## 0.2.134 — 3 December 2026
 
 - Stations: the same channel carried by more than one of your playlists is now one station, and the player falls over between its feeds instead of ending the stream. A feed that fails to open, or a stream that keeps stalling, tries the station's other copies before you see an error; a link you set on purpose (ESPN to ESPN2) is still tried first.
