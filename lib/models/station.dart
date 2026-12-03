@@ -65,6 +65,7 @@ class Station {
     required List<StationMember> members,
     this.preferred,
     this.manual = false,
+    this.splitFrom,
     Set<String> blockedKeys = const {},
   })  : members = List.unmodifiable(members),
         blockedKeys = Set.unmodifiable(blockedKeys);
@@ -86,6 +87,12 @@ class Station {
   /// [stationPairKey]s this station must never rejoin, so a viewer's split
   /// survives the next catalogue load.
   final Set<String> blockedKeys;
+
+  /// The station a split or a dismissal set this one aside from. Present only
+  /// on what that action produced, so the Stations screen can offer to put the
+  /// feeds back together — the blocks stop an automatic reseed from rejoining
+  /// them, but a viewer who changes their mind must still be able to.
+  final String? splitFrom;
 
   bool get isStation => members.length > 1;
 
@@ -111,6 +118,7 @@ class Station {
       members: rest,
       preferred: preferred == member ? null : preferred,
       manual: true,
+      splitFrom: splitFrom,
       blockedKeys: blockedKeys,
     );
   }
@@ -133,6 +141,7 @@ class Station {
     StationMember? preferred,
     bool clearPreferred = false,
     bool? manual,
+    String? splitFrom,
     Set<String>? blockedKeys,
   }) =>
       Station(
@@ -140,6 +149,7 @@ class Station {
         members: members ?? this.members,
         preferred: clearPreferred ? null : (preferred ?? this.preferred),
         manual: manual ?? this.manual,
+        splitFrom: splitFrom ?? this.splitFrom,
         blockedKeys: blockedKeys ?? this.blockedKeys,
       );
 
@@ -150,6 +160,7 @@ class Station {
         'members': [for (final member in members) member.toJson()],
         if (preferred != null) 'preferred': preferred!.toJson(),
         'manual': manual,
+        if (splitFrom != null) 'splitFrom': splitFrom,
         if (blockedKeys.isNotEmpty) 'blockedKeys': blockedKeys.toList()..sort(),
       };
 
@@ -182,6 +193,10 @@ class Station {
       members: members,
       preferred: members.contains(parsedPreferred) ? parsedPreferred : null,
       manual: json['manual'] == true,
+      splitFrom: json['splitFrom'] is String &&
+              (json['splitFrom'] as String).isNotEmpty
+          ? json['splitFrom'] as String
+          : null,
       blockedKeys: blocked,
     );
   }

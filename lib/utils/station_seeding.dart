@@ -53,6 +53,9 @@ List<Station> seedStations({
       members: members,
       preferred: preferred,
       manual: true,
+      // Provenance, not membership: the Stations screen needs it to offer
+      // putting the feeds back together. Nothing here reads it.
+      splitFrom: station.splitFrom,
       blockedKeys: station.blockedKeys,
     ));
     takenByManual.addAll(members.map((member) => member.channelId));

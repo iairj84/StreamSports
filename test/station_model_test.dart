@@ -41,6 +41,7 @@ void main() {
         members: const [_a, _b],
         preferred: _b,
         manual: true,
+        splitFrom: 'gone',
         blockedKeys: {'two::espn|three::espn', 'one::espn|two::espn'},
       );
       final json = station.toJson();
@@ -51,6 +52,7 @@ void main() {
       expect(back.members, [_a, _b]);
       expect(back.preferred, _b);
       expect(back.manual, isTrue);
+      expect(back.splitFrom, 'gone');
       expect(back.blockedKeys, station.blockedKeys);
     });
 

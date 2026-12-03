@@ -218,6 +218,8 @@ Selected extra guides run after each playlist guide update. Only missing listing
 Send a backup the phone holds to this device, then confirm here
 Send settings
 Server error {code}
+Put back together
+Set aside: {names}
 Set up another device
 Show betting lines
 Show multiview in the player and Settings. Each screen uses a provider connection.
@@ -232,6 +234,7 @@ Split
 Sport category feed
 Sports in this playlist
 Sports options
+Split apart
 Start over
 Start-up buffering
 Starts or pauses the player; in Live TV it is a spare button you can remap below.

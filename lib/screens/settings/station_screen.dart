@@ -10,7 +10,8 @@ import '../../widgets/settings_scaffold.dart';
 /// The stations the guide and the player share: one service the viewer's
 /// playlists each carry a copy of. Splitting a member says "this is a different
 /// channel"; dismissing says "none of these belong together" — both survive the
-/// next catalogue load, which is the whole point of showing them here.
+/// next catalogue load, and both can be taken back here, because a blocked pair
+/// is the app refusing to guess, not the viewer's last word.
 class StationScreen extends StatelessWidget {
   const StationScreen({super.key});
 
@@ -23,11 +24,27 @@ class StationScreen extends StatelessWidget {
                 (playlistId: member.playlistId, rawId: member.rawId))
             ?.name ??
         '';
-    final stations = playlist.stations.where((station) => station.isStation).toList()
+    final all = playlist.stations;
+    // What each split or dismissal set aside, keyed by the station it came from.
+    final setAside = <String, List<Station>>{};
+    for (final station in all) {
+      final from = station.splitFrom;
+      if (from != null) (setAside[from] ??= <Station>[]).add(station);
+    }
+    final stations = all.where((station) => station.isStation).toList()
       ..sort((a, b) => a
           .labelFor(nameOf)
           .toLowerCase()
           .compareTo(b.labelFor(nameOf).toLowerCase()));
+    // A dismissal (or a split that left a single feed behind) removes the
+    // parent id, so those groups have no station row to hang the undo on.
+    final orphans = setAside.keys
+        .where((id) => !all.any((station) => station.id == id))
+        .toList()
+      ..sort((a, b) => _labelOf(setAside[a]!, nameOf)
+          .toLowerCase()
+          .compareTo(_labelOf(setAside[b]!, nameOf).toLowerCase()));
+    final empty = stations.isEmpty && orphans.isEmpty;
 
     return SettingsScaffold(
       title: tr('Stations'),
@@ -39,7 +56,7 @@ class StationScreen extends StatelessWidget {
                 'The same channel carried by more than one playlist. Playback tries every feed here before showing a failure.')),
           ),
           Expanded(
-            child: stations.isEmpty
+            child: empty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
@@ -47,55 +64,86 @@ class StationScreen extends StatelessWidget {
                           textAlign: TextAlign.center),
                     ),
                   )
-                : ListView.builder(
-                    itemCount: stations.length,
-                    itemBuilder: (context, i) {
-                      final station = stations[i];
-                      return Column(
-                        key: ValueKey('station-${station.id}'),
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-                            child: Text(station.labelFor(nameOf),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style:
-                                    Theme.of(context).textTheme.titleMedium),
-                          ),
-                          for (final channel in playlist.membersFor(station))
-                            ListTile(
-                              title: Text(channel.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis),
-                              subtitle:
-                                  Text(_memberSubtitle(playlist, channel)),
-                              trailing: TextButton(
-                                onPressed: () =>
-                                    playlist.splitStation(channel),
-                                child: Text(tr('Split')),
-                              ),
-                            ),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: TextButton.icon(
-                                icon: const Icon(Icons.link_off),
-                                label: Text(tr('Not the same channel')),
-                                onPressed: () =>
-                                    playlist.dismissStation(station),
-                              ),
+                : ListView(
+                    children: [
+                      for (final station in stations) ...[
+                        Padding(
+                          key: ValueKey('station-${station.id}'),
+                          padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+                          child: Text(station.labelFor(nameOf),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium),
+                        ),
+                        for (final channel in playlist.membersFor(station))
+                          ListTile(
+                            title: Text(channel.name,
+                                maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text(_memberSubtitle(playlist, channel)),
+                            trailing: TextButton(
+                              onPressed: () => playlist.splitStation(channel),
+                              child: Text(tr('Split')),
                             ),
                           ),
-                        ],
-                      );
-                    },
+                        if (setAside[station.id] case final aside?)
+                          _SetAsideRow(
+                            key: ValueKey('set-aside-${station.id}'),
+                            label: tr('Set aside: {names}', {
+                              'names': _namesOf(aside, nameOf),
+                            }),
+                            onRejoin: () =>
+                                playlist.rejoinStation(station.id),
+                          ),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: TextButton.icon(
+                              icon: const Icon(Icons.link_off),
+                              label: Text(tr('Not the same channel')),
+                              onPressed: () =>
+                                  playlist.dismissStation(station),
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (orphans.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 24, 16, 4),
+                          child: Text(tr('Split apart'),
+                              style: Theme.of(context).textTheme.titleSmall),
+                        ),
+                        for (final id in orphans)
+                          _SetAsideRow(
+                            key: ValueKey('set-aside-$id'),
+                            label: _namesOf(setAside[id]!, nameOf),
+                            onRejoin: () => playlist.rejoinStation(id),
+                          ),
+                      ],
+                    ],
                   ),
           ),
         ],
       ),
     );
+  }
+
+  /// The members of [group] as one readable list, labelled by the shortest
+  /// member name so a rejoined group reads like the station it will become.
+  String _namesOf(
+      List<Station> group, String Function(StationMember member) nameOf) {
+    final names = <String>[
+      for (final station in group)
+        for (final member in station.members)
+          if (nameOf(member).isNotEmpty) nameOf(member),
+    ];
+    return names.join(', ');
+  }
+
+  String _labelOf(
+      List<Station> group, String Function(StationMember member) nameOf) {
+    final members = [for (final station in group) ...station.members];
+    return Station(id: 'label', members: members).labelFor(nameOf);
   }
 
   /// Where this feed comes from, plus the manual link when it has one — the two
@@ -109,5 +157,36 @@ class StationScreen extends StatelessWidget {
           'p': playlist.playlistNameFor(target.playlistId),
           'name': target.name
         })}';
+  }
+}
+
+/// One group of feeds a split or a dismissal set aside, with the way back.
+class _SetAsideRow extends StatelessWidget {
+  const _SetAsideRow(
+      {super.key, required this.label, required this.onRejoin});
+
+  final String label;
+  final VoidCallback onRejoin;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 16, right: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          ),
+          TextButton(
+            onPressed: onRejoin,
+            child: Text(tr('Put back together')),
+          ),
+        ],
+      ),
+    );
   }
 }

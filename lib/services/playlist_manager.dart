@@ -1183,6 +1183,7 @@ class PlaylistManager extends ChangeNotifier {
             id: 'manual:${others.first.channelId}',
             members: others,
             manual: true,
+            splitFrom: station.id,
             blockedKeys: blocks,
           );
     await _setStations([
@@ -1193,6 +1194,7 @@ class PlaylistManager extends ChangeNotifier {
           id: 'manual:${mine.channelId}',
           members: [mine],
           manual: true,
+          splitFrom: station.id,
           blockedKeys: blocks),
     ]);
   }
@@ -1207,6 +1209,7 @@ class PlaylistManager extends ChangeNotifier {
           id: 'manual:${member.channelId}',
           members: [member],
           manual: true,
+          splitFrom: station.id,
           blockedKeys: {
             ...station.blockedKeys,
             for (final other in station.members)
@@ -1218,6 +1221,49 @@ class PlaylistManager extends ChangeNotifier {
       for (final existing in stations)
         if (existing.id != station.id) existing,
       ...singles,
+    ]);
+  }
+
+  /// Puts the feeds a split or a dismissal set aside back into one station.
+  /// [splitFrom] is the id of the station they came from: the parent keeps that
+  /// id while it still has two members, so the rejoined station reuses it and
+  /// the next reseed recognises the group instead of inventing a second id.
+  ///
+  /// The blocks this group recorded are dropped, but only the pairs *inside* it
+  /// — a pair blocked by an earlier, unrelated split stays blocked.
+  Future<void> rejoinStation(String splitFrom) async {
+    final group = [
+      for (final station in stations)
+        if (station.id == splitFrom || station.splitFrom == splitFrom) station,
+    ];
+    final members = <StationMember>[];
+    for (final station in group) {
+      for (final member in station.members) {
+        if (!members.contains(member)) members.add(member);
+      }
+    }
+    if (group.length < 2 || members.length < 2) return;
+    final parent = group.where((s) => s.id == splitFrom).firstOrNull;
+    final internal = <String>{};
+    for (var i = 0; i < members.length; i++) {
+      for (var j = i + 1; j < members.length; j++) {
+        internal.add(stationPairKey(members[i], members[j]));
+      }
+    }
+    final blocked = <String>{
+      for (final station in group) ...station.blockedKeys,
+    }..removeAll(internal);
+    final preferred = parent?.preferred;
+    await _setStations([
+      for (final station in stations)
+        if (station.id != splitFrom && station.splitFrom != splitFrom) station,
+      Station(
+        id: splitFrom,
+        members: members,
+        preferred: members.contains(preferred) ? preferred : null,
+        manual: true,
+        blockedKeys: blocked,
+      ),
     ]);
   }
 

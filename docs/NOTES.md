@@ -1884,6 +1884,16 @@ nothing about which side it belongs to; joining it to either one would silently
 undo the split. Refusing costs a merge, never a channel, because the split
 member's own manual station has already taken it out of the group.
 
+A split or dismissal has to be undoable, or the screen is a one-way trap: the
+feed disappears from the list and its blocks make reseeding refuse exactly that
+pair forever. So what the action produces carries `Station.splitFrom` — the id
+of the station it came from — and `rejoinStation` merges that group back. The
+blocks it recorded are dropped, but only the pairs *inside* the rejoined group:
+a pair blocked by an earlier, unrelated split stays blocked. Merging reuses the
+original id when the parent still exists, so the next reseed recognises the
+group instead of inventing a second id, and a group whose parent id is gone
+(the whole station was dismissed) still has a stable id to come back to.
+
 Demotion is memory-only (`lib/services/station_failover.dart`). A dead feed is a
 fact about this connection right now — a box that overheated, a provider that
 was down for a minute — not a property of the channel, so a fresh launch deserves
