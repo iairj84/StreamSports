@@ -158,12 +158,15 @@ Files: `lib/services/station_failover.dart` (new),
 
 - `StationFailures`: in-memory demotion map `channelId → until`, injected clock,
   `demote(id)`, `isDemoted(id)`, `clear(id)`, `clearAll()`. 30 minutes.
-- `nextFailoverTarget({required List<Channel> candidates, required Channel
-  current, required bool Function(Channel) usable})` returns the first candidate
-  that is neither the current channel nor demoted, or null when the list is
-  exhausted. Its `candidates` are exactly `failoverTargetsFor(current)`, link
-  first — so a deliberate `ESPN → ESPN2` is tried before the station walk, and
-  the demotion map is the single reason a candidate is skipped. Pure.
+- `StationFailures.nextTarget({required List<Channel> candidates, required
+  Channel current, required bool Function(Channel) usable})` returns the first
+  candidate that is neither the current channel nor demoted, or null when the
+  list is exhausted. Its `candidates` are exactly `failoverTargetsFor(current)`,
+  link first — so a deliberate `ESPN → ESPN2` is tried before the station walk,
+  and the demotion map is the single reason a candidate is skipped. Pure.
+  `buffering_failover.dart`'s `autoFailoverTarget` is deleted: its two-id bounce
+  rule is what demotion plus "skip the current channel" now does for lists of
+  any length, and leaving both would give the next reader two answers.
 - `PlaybackService`:
   - **Stall path** (`_onHealthChanged`): after the watcher fires, walk
     `failoverTargetsFor(channel)` instead of `channelLinkFor`'s single target.

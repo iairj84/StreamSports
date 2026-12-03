@@ -1,4 +1,3 @@
-import '../models/channel.dart';
 import 'playback_health.dart';
 
 /// Counts real buffering stalls on the live channel being watched and says
@@ -57,19 +56,4 @@ class BufferingFailoverWatcher {
     _stalls.clear();
     _inStall = false;
   }
-}
-
-/// The channel [channel] should fall over to: its resolved [backup], unless
-/// there is none, it is the channel itself, or the channel is one of the two
-/// sides of the last automatic switch. That last rule is what stops two
-/// struggling feeds from bouncing a viewer back and forth.
-Channel? autoFailoverTarget(
-  Channel channel, {
-  required Channel? backup,
-  String? lastFromId,
-  String? lastToId,
-}) {
-  if (backup == null || backup.id == channel.id) return null;
-  if (channel.id == lastFromId || channel.id == lastToId) return null;
-  return backup;
 }

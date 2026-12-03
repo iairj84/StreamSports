@@ -1,19 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:nox_iptv/models/channel.dart';
 import 'package:nox_iptv/services/buffering_failover.dart';
 import 'package:nox_iptv/services/playback_health.dart';
 import 'package:nox_iptv/services/storage_service.dart';
-
-Channel _channel(String rawId, String name, {String playlistId = 'fixture'}) =>
-    Channel(
-        id: '$playlistId::$rawId',
-        rawId: rawId,
-        playlistId: playlistId,
-        name: name,
-        group: 'Sports',
-        url: 'https://example.invalid/never-opened');
 
 void main() {
   final start = DateTime(2026, 11, 21, 20);
@@ -75,31 +65,6 @@ void main() {
       watcher.reset();
       expect(feed(watcher, StreamPhase.playing, 0, 20), isFalse);
       expect(feed(watcher, StreamPhase.buffering, 3, 30), isFalse);
-    });
-  });
-
-  group('failover target', () {
-    final channel = _channel('espn', 'ESPN');
-    final backup = _channel('espn_star', 'ESPN *');
-
-    test('returns the resolved backup', () {
-      expect(autoFailoverTarget(channel, backup: backup), backup);
-    });
-
-    test('nothing to switch to leaves the channel alone', () {
-      expect(autoFailoverTarget(channel, backup: null), isNull);
-      expect(autoFailoverTarget(channel, backup: channel), isNull);
-    });
-
-    test('either side of the last switch is never switched again', () {
-      expect(
-          autoFailoverTarget(channel,
-              backup: backup, lastFromId: channel.id, lastToId: backup.id),
-          isNull);
-      expect(
-          autoFailoverTarget(backup,
-              backup: channel, lastFromId: channel.id, lastToId: backup.id),
-          isNull);
     });
   });
 

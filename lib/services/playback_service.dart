@@ -16,6 +16,7 @@ import 'playlist_http_client.dart';
 import 'picture_in_picture_service.dart';
 import 'live_buffer.dart';
 import 'buffering_failover.dart';
+import 'station_failover.dart';
 import 'playback_health.dart';
 import '../l10n/l10n.dart';
 
@@ -43,11 +44,11 @@ class PlaybackService extends ChangeNotifier {
   /// [BufferingFailoverWatcher].
   final _failoverWatcher = BufferingFailoverWatcher();
 
-  /// Composite ids of the two channels the last automatic switch connected.
-  /// While either is still playing, nothing switches automatically again:
-  /// two struggling feeds would otherwise bounce between each other through
-  /// their reciprocal links. Cleared when playback stops.
-  String? _autoFailoverFromId, _autoFailoverToId;
+  /// Feeds that recently died here. The walk skips them and the channel
+  /// playing now, which is what stops two struggling feeds from bouncing a
+  /// viewer between them; a deliberate tap clears its own entry, and stopping
+  /// clears them all.
+  final _failures = StationFailures();
 
   /// Set by the fullscreen player to announce an automatic switch and offer
   /// Undo; null while no player is watching.
@@ -90,21 +91,16 @@ class PlaybackService extends ChangeNotifier {
         phase: state.phase, seconds: state.seconds, now: DateTime.now())) {
       return;
     }
-    final link = _playlistManager.channelLinkFor(channel);
-    final backup =
-        link == null ? null : _playlistManager.resolveChannelLink(link);
-    // A restored link can outlive the playlist it points at; play() would
-    // refuse that target, which must not be announced as a switch.
-    final target = backup != null &&
-            _playlistManager.isPlaylistEnabled(backup.playlistId)
-        ? autoFailoverTarget(channel,
-            backup: backup,
-            lastFromId: _autoFailoverFromId,
-            lastToId: _autoFailoverToId)
-        : null;
+    // A restored link or station member can outlive the playlist it points at;
+    // play() would refuse that target, which must not be announced as a switch.
+    final target = _failures.nextTarget(
+      candidates: _playlistManager.failoverTargetsFor(channel),
+      current: channel,
+      usable: (candidate) =>
+          _playlistManager.isPlaylistEnabled(candidate.playlistId),
+    );
     if (target == null) return;
-    _autoFailoverFromId = channel.id;
-    _autoFailoverToId = target.id;
+    _failures.demote(channel.id);
     _failoverWatcher.reset();
     final notice = AutoFailoverNotice(from: channel, to: target);
     unawaited(play(target));
@@ -469,6 +465,10 @@ class PlaybackService extends ChangeNotifier {
       notifyListeners();
       return;
     }
+    // A deliberate tap: forget that this feed just failed and offer it again.
+    if (urlOverride == null && Channel.isLiveId(channel.rawId)) {
+      _failures.clear(channel.id);
+    }
     // No-op only when already on the requested stream: a plain play()
     // while a catch-up URL is active means "back to live" and retunes.
     if (urlOverride == null &&
@@ -601,6 +601,7 @@ class PlaybackService extends ChangeNotifier {
       if (!_owns(newController, request)) return;
       if (await _retryOnBackupServers(channel, e, request)) return;
       if (_disposed || request != _request) return;
+      if (_walkStation(channel, e, request)) return;
       error = _releaseFailed ? _releaseFailure : e.toString();
       // A timed-out initialization must stop loading before the user retries.
       if (identical(controller, newController)) {
@@ -805,6 +806,29 @@ class PlaybackService extends ChangeNotifier {
     return false;
   }
 
+  /// A dead open on a live channel is not necessarily the end: the same
+  /// service from the viewer's other provider may open fine. Walks
+  /// [PlaylistManager.failoverTargetsFor] — the deliberate link first, then the
+  /// station — skipping anything that already failed or whose playlist is
+  /// disabled. True means it is retuning, so the caller leaves [error] alone:
+  /// the viewer hears about a failure only once every feed has had its turn.
+  ///
+  /// A decoder failure never walks — no feed fixes a device codec limit.
+  bool _walkStation(Channel channel, Object failure, int request) {
+    if (!Channel.isLiveId(channel.rawId)) return false;
+    if (isDecoderPlaybackError(failure.toString())) return false;
+    final target = _failures.nextTarget(
+      candidates: _playlistManager.failoverTargetsFor(channel),
+      current: channel,
+      usable: (candidate) =>
+          _playlistManager.isPlaylistEnabled(candidate.playlistId),
+    );
+    if (target == null) return false;
+    _failures.demote(channel.id);
+    unawaited(play(target));
+    return true;
+  }
+
   /// The `scheme://host:port` of a URL, with nothing after it — what has
   /// to change to point the same stream at a different server.
   static String _originOf(String url) {
@@ -854,8 +878,7 @@ class PlaybackService extends ChangeNotifier {
     await _teardown();
     if (_disposed || request != _request) return;
     currentChannel = null;
-    _autoFailoverFromId = null;
-    _autoFailoverToId = null;
+    _failures.clearAll();
     _catchupUrl = null;
     error = null;
     reconnectStatus = null;

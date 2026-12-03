@@ -24,8 +24,18 @@ class TestStorage extends StorageService {
 
 class TestPlaylist extends PlaylistManager {
   TestPlaylist(StorageService storage) : super(storage, CatalogDatabase());
+  final catalogue = <Channel>[];
   @override
   bool isPlaylistEnabled(String id) => true;
+  @override
+  List<Channel> visibleChannels(
+          {String? playlistId, String? groupTitle, required String category}) =>
+      category == 'tv' ? List<Channel>.unmodifiable(catalogue) : const [];
+  @override
+  Channel? resolveChannelLink(ChannelLink link) => catalogue
+      .where(
+          (c) => c.playlistId == link.playlistId && c.rawId == link.rawId)
+      .firstOrNull;
 }
 
 class FakePlayer extends VideoPlayerHdrController {
@@ -37,10 +47,13 @@ class FakePlayer extends VideoPlayerHdrController {
   Completer<void>? release;
   int plays = 0;
   bool failRelease = false;
+  Object? initializeFailure;
   @override
   Future<void> initialize(
       {VideoViewType viewType = VideoViewType.textureView}) async {
     log.add('$name.initialize');
+    final failure = initializeFailure;
+    if (failure != null) throw failure;
     await ready.future;
     value = value.copyWith(isInitialized: true, size: const Size(1920, 1080));
   }
@@ -71,21 +84,26 @@ class TestPlayback extends PlaybackService {
   TestPlayback(super.storage, super.playlistManager, this.log);
   final List<String> log;
   final created = <FakePlayer>[];
+  final failing = <String, Object>{};
   @override
   FakePlayer createController(Channel channel, {String? url}) {
     final c = FakePlayer(channel.rawId, log);
+    final failure = failing[channel.rawId];
+    if (failure != null) c.initializeFailure = failure;
     created.add(c);
     return c;
   }
 }
 
-Channel channel(String id) => Channel(
-    id: 'p::$id',
-    rawId: id,
-    playlistId: 'p',
-    name: id,
+Channel channel(String id) => chan('p', id, id);
+
+Channel chan(String playlistId, String rawId, String name) => Channel(
+    id: '$playlistId::$rawId',
+    rawId: rawId,
+    playlistId: playlistId,
+    name: name,
     group: 'TV',
-    url: 'https://example.invalid/$id');
+    url: 'https://example.invalid/$rawId');
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -423,4 +441,46 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
   }
+
+  playerTestWidgets('a dead feed falls over to the station sibling',
+      (tester) async {
+    final a = chan('p', 'espn1', 'ESPN');
+    final b = chan('q', 'espn2', 'ESPN');
+    playlist.catalogue.addAll([a, b]);
+    expect(playlist.stations.single.members, hasLength(2));
+    playback.failing['espn1'] = StateError('dead feed');
+
+    await settleTask(tester, playback.play(a));
+    expect(log.where((entry) => entry.endsWith('.initialize')),
+        ['espn1.initialize', 'espn2.initialize']);
+
+    await ready(tester, playback.created.last);
+    expect(playback.error, isNull);
+    expect(playback.currentChannel?.id, 'q::espn2');
+  });
+
+  playerTestWidgets('every feed dead shows the failure once', (tester) async {
+    final a = chan('p', 'espn1', 'ESPN');
+    final b = chan('q', 'espn2', 'ESPN');
+    playlist.catalogue.addAll([a, b]);
+    playback.failing['espn1'] = StateError('dead feed');
+    playback.failing['espn2'] = StateError('dead feed');
+
+    await settleTask(tester, playback.play(a));
+    expect(playback.created, hasLength(2));
+    expect(playback.error, contains('dead feed'));
+  });
+
+  playerTestWidgets('a decoder failure does not walk to another feed',
+      (tester) async {
+    final a = chan('p', 'espn1', 'ESPN');
+    final b = chan('q', 'espn2', 'ESPN');
+    playlist.catalogue.addAll([a, b]);
+    playback.failing['espn1'] =
+        StateError('MediaCodecVideoRenderer error on 10bit HEVC');
+
+    await settleTask(tester, playback.play(a));
+    expect(playback.created, hasLength(1));
+    expect(playback.error, isNotNull);
+  });
 }
