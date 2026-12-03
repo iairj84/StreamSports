@@ -91,6 +91,36 @@ bool hasTrailingNameMarker(String name) {
   return !_nameCoreCharacter.hasMatch(String.fromCharCode(trimmed.runes.last));
 }
 
+/// Words a provider appends to name an *alternative feed* of the channel before
+/// them — "ESPN BK", "ESPN BACKUP", "ESPN ALT" — as opposed to a quality
+/// marker ("ESPN HD"), which describes the same feed rather than a spare one.
+const Set<String> backupFeedWords = {'BK', 'BACKUP', 'ALT'};
+
+final RegExp _trailingWord = RegExp(r'([A-Za-z0-9+]+)\s*$');
+
+/// The backup word [name] ends in, upper-cased, or null when it ends in a word.
+/// Only the last word counts: a channel that happens to contain "BK" earlier
+/// ("BK Racing") is not a backup feed.
+String? trailingBackupWord(String name) {
+  final match = _trailingWord.firstMatch(name);
+  if (match == null) return null;
+  final word = match.group(1)!.toUpperCase();
+  return backupFeedWords.contains(word) ? word : null;
+}
+
+/// [canonicalChannelKey] with a trailing [backupFeedWords] word dropped, so
+/// "ESPN BK" compares equal to "ESPN" the way "SPT | ESPN" already does. A
+/// name with no backup word reduces to exactly [canonicalChannelKey].
+String canonicalChannelKeyWithoutBackup(String name) {
+  final match = _trailingWord.firstMatch(name);
+  if (match != null &&
+      backupFeedWords.contains(match.group(1)!.toUpperCase())) {
+    final rest = name.substring(0, match.start).trim();
+    if (rest.isNotEmpty) return canonicalChannelKey(rest);
+  }
+  return canonicalChannelKey(name);
+}
+
 /// [normalizedChannelTokens] collapsed into one comparable/hashable
 /// `String` (sorted, so token order in the original name never matters)
 /// — lets a bulk "auto-pair everything" operation bucket hundreds or
