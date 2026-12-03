@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.143 — 3 December 2026
+
+- Fixed high-confidence Sports matches losing their channels on refresh: when the guide rebinds a game's programmes (slot rollover, retitle), the card now keeps showing its channels while the recheck runs instead of flashing back to pending with nothing on screen.
+- A genuinely changed event (different teams or timing on the same slot) still invalidates outright, and an actually-ended programme still withdraws; the recheck after a rebind still runs immediately.
+
 ## 0.2.142 — 3 December 2026
 
 - A Sports game matched with high confidence now sticks like a channel you picked yourself: the board leaves it alone for up to six hours while its programme runs instead of rechecking it every few minutes.
