@@ -43,6 +43,38 @@ void main() {
     expect(merged.every((group) => group.playlistId == allPlaylistsGroupId), isTrue);
   });
 
+  test('invisible bytes do not block a merge of identical-looking titles', () {
+    final merged = mergeCategories([
+      [_group('a', 'USA')],
+      [_group('b', '\u200bUSA\u200b')],
+      [_group('c', 'U\u00adSA')],
+    ]);
+    expect(merged, hasLength(1));
+    expect(merged.single.title, 'USA');
+    expect(merged.single.playlistId, allPlaylistsGroupId);
+  });
+
+  test('repeated inner whitespace does not block a merge', () {
+    final merged = mergeCategories([
+      [_group('a', 'Sports News')],
+      [_group('b', 'Sports   News')],
+    ]);
+    expect(merged, hasLength(1));
+    expect(merged.single.title, 'Sports News');
+    expect(merged.single.playlistId, allPlaylistsGroupId);
+  });
+
+  test('visible differences still keep rows apart', () {
+    final merged = mergeCategories([
+      [_group('a', 'USA'), _group('a', 'USA \u2022 East')],
+      [_group('b', 'USA')],
+    ]);
+    expect([for (final group in merged) group.title],
+        ['USA', 'USA \u2022 East']);
+    expect(merged.first.playlistId, allPlaylistsGroupId);
+    expect(merged.last.playlistId, 'a');
+  });
+
   test('the row shows the first playlist\'s own spelling', () {
     final merged = mergeCategories([
       [_group('a', 'Sports')],

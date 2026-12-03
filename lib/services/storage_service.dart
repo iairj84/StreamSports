@@ -419,6 +419,14 @@ class StorageService {
       _prefs.getBool(_vk('live_category_folders')) ?? true;
   Future<void> setLiveCategoryFolders(bool enabled) =>
       _prefs.setBool(_vk('live_category_folders'), enabled);
+  // "Merge and Organize Playlists" (Settings > Playlists & guide): one
+  // USA/Sports/Movies row across playlists instead of one set each. On by
+  // default: two playlists carrying the same title already select channels
+  // from every copy, so the merged column only shows what tapping it does.
+  bool getMergePlaylists() =>
+      _prefs.getBool(_vk('merge_playlists')) ?? true;
+  Future<void> setMergePlaylists(bool enabled) =>
+      _prefs.setBool(_vk('merge_playlists'), enabled);
   Set<String> getOpenLiveCategoryFolders() =>
       (_prefs.getStringList(_vk('live_category_open')) ?? const <String>[])
           .toSet();

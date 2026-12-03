@@ -12,6 +12,7 @@ import 'package:provider/provider.dart';
 import '../../models/playlist_profile.dart';
 import '../../services/playback_service.dart';
 import '../../services/playlist_manager.dart';
+import '../../services/storage_service.dart';
 import '../../utils/time_format.dart';
 import '../../utils/constants.dart';
 import '../../utils/tv_theme.dart';
@@ -77,6 +78,8 @@ class PlaylistManagerScreen extends StatelessWidget {
                                   builder: (_) =>
                                       const PlaylistPriorityScreen())),
                         ),
+                        const Divider(height: 1),
+                        const _MergePlaylistsTile(),
                       ],
                       if (profiles.isNotEmpty) const Divider(height: 1),
                       for (var i = 0; i < profiles.length; i++) ...[
@@ -96,6 +99,27 @@ class PlaylistManagerScreen extends StatelessWidget {
                 ],
               ),
             ));
+  }
+}
+
+/// "Merge and Organize Playlists": one row for a category every enabled
+/// playlist carries (USA, Sports, Movies) instead of one set per playlist.
+/// Off restores each playlist's own rows. Only shown with two or more
+/// enabled playlists — with one, there is nothing to merge. The screen
+/// already watches [PlaylistManager], so the persisted switch rebuilds
+/// this tile through [PlaylistManager.setMergePlaylists]'s notify.
+class _MergePlaylistsTile extends StatelessWidget {
+  const _MergePlaylistsTile();
+  @override
+  Widget build(BuildContext context) {
+    final playlist = context.watch<PlaylistManager>();
+    return TvSwitchListTile(
+      title: Text(tr('Merge and Organize Playlists')),
+      subtitle: Text(tr(
+          'Show one row for a category every playlist carries instead of one set per playlist. Turn off to browse each playlist separately.')),
+      value: context.read<StorageService>().getMergePlaylists(),
+      onChanged: (value) => playlist.setMergePlaylists(value),
+    );
   }
 }
 

@@ -1987,3 +1987,21 @@ playlist is organised — a viewer who chose folders for one provider and raw
 titles for another asked for exactly that, and the merged list keeps their raw
 titles. `LiveCategoryCollection` gained the same scope rule: a merged folder
 contains channels from any playlist, a normal folder stays inside its own.
+
+The merge is a switch, not a fact: Settings > Playlists & guide > Merge and
+Organize Playlists (`StorageService.get/setMergePlaylists`, on by default,
+shown only with two or more enabled playlists). Off restores each playlist's
+own rows. The default is on because selecting a shared title already reads
+channels from every copy — the merged column only shows what tapping the row
+does. The switch lives in `PlaylistManager` (`liveTvColumnGroups()`), not in
+the screen, so the source choice is testable; the column cache keys on it
+because flipping it changes no catalogue revision. "Move to Top" on a merged
+row sends a big negative delta (the session clamps it: that is the documented
+"move to top"), since a merged row has no single-playlist `shown` list and
+`-0` would have left it put.
+
+Merge keys ignore zero-width/format characters and collapse whitespace
+(`mergeKey`): providers pad or BOM-mark titles, and two rows that *look* the
+same must merge even when the bytes differ. Anything visible still keeps rows
+apart, and `_groupCarriers` uses the same key so hiding a merged row cannot
+miss a copy.

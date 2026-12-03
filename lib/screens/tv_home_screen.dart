@@ -382,12 +382,15 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
 
   /// "Move to Top" from [_showGroupOptions]: first among its playlist's
   /// visible groups. Scrolls the column to the top and keeps focus on it.
-  Future<void> _moveGroupToTop(
-      String playlistId, String title, String type) async {
+    Future<void> _moveGroupToTop(String playlistId, String title, String type) async {
     final playlist = context.read<PlaylistManager>();
     final shown = _shownGroupTitles(playlist, playlistId, type);
-    await playlist.moveGroup(playlistId, type, title, -shown.length,
-        shown: shown);
+    // A merged row has no single-playlist `shown` list (its carriers each
+    // move positionally inside their own order), and a big negative delta
+    // is the documented "move to top" — otherwise -0 would leave it put.
+    final delta =
+        playlistId == allPlaylistsGroupId ? -(1 << 20) : -shown.length;
+    await playlist.moveGroup(playlistId, type, title, delta, shown: shown);
     if (!mounted) return;
     setState(() => _focusGroupKeyOnBuild = _groupKey(playlistId, title));
     final topRow = _firstGroupRowFocusNode.context;
@@ -1081,16 +1084,23 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
   Set<String> _liveFavoriteCache = const {};
 
   List<M3uGroup> _liveCategories(PlaylistManager playlist) {
-    final key = (playlist, playlist.liveRevision);
+    // The merge switch is part of the key: flipping it must rebuild even
+    // though no catalogue revision changed.
+    final key = (
+      playlist,
+      playlist.liveRevision,
+      playlist.mergePlaylistsAcrossProviders
+    );
     if (_liveCategoryCacheKey != key) {
       _liveCategoryCacheKey = key;
       final providerLayouts = {
         for (final profile in playlist.profiles)
           if (playlist.categoryLayoutFor(profile.id) == 'provider') profile.id
       };
-      // mergedTvGroups, not tvGroups: the same category from two playlists is
-      // one row. Selecting it already reads that title from every playlist.
-      _liveCategoryCache = playlist.mergedTvGroups
+      // Merged rows when "Merge and Organize Playlists" is on, each
+      // playlist's own rows when it is off. Selecting a merged row already
+      // reads that title from every playlist.
+      _liveCategoryCache = playlist.liveTvColumnGroups()
           .where((g) =>
               !g.isHidden &&
               (providerLayouts.contains(g.playlistId) ||

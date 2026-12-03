@@ -14,13 +14,27 @@ import '../models/m3u_group.dart';
 /// ("Sports" / "SPORTS"); the row shows the first copy's own spelling, so no
 /// name is invented.
 ///
+/// Zero-width and format characters (BOMs, joiners, bidi controls, soft
+/// hyphens) and repeated whitespace never survive rendering, so they never
+/// block a merge either: two rows that *look* the same merge even when the
+/// provider's bytes differ. Anything visible — letters, digits, punctuation,
+/// emoji — still keeps rows apart.
+///
 /// Pure: the manager owns the caching and the per-playlist group getters.
+final _invisibleForMerge =
+    RegExp('[\u200b-\u200d\ufeff\u00ad\u202a-\u202e\u2060]');
+final _whitespaceRun = RegExp(r'\s+');
+String mergeKey(String title) => title
+    .toLowerCase()
+    .replaceAll(_invisibleForMerge, '')
+    .replaceAll(_whitespaceRun, ' ')
+    .trim();
 List<M3uGroup> mergeCategories(List<List<M3uGroup>> perPlaylist) {
   final carriers = <String, List<M3uGroup>>{};
   final order = <String>[];
   for (final groups in perPlaylist) {
     for (final group in groups) {
-      final key = group.title.trim().toLowerCase();
+      final key = mergeKey(group.title);
       final existing = carriers[key];
       if (existing == null) {
         carriers[key] = [group];

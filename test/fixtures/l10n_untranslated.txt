@@ -121,6 +121,7 @@ Mono · 1
 Most remotes send keys the app has no default for. If a button does nothing, remap it below.
 Move a backup with your phone
 Moves through channels in Live TV, rows in the guide, and lines in a menu.
+Merge and Organize Playlists
 Movies & series
 Moving {name} — Up/Down to move, OK to drop
 Muted
@@ -224,6 +225,7 @@ Set up another device
 Show betting lines
 Show multiview in the player and Settings. Each screen uses a provider connection.
 Show My Teams scores
+Show one row for a category every playlist carries instead of one set per playlist. Turn off to browse each playlist separately.
 Show scores
 Showing the first 200 of {n}.
 Skip this build

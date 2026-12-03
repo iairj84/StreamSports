@@ -948,6 +948,23 @@ class PlaylistManager extends ChangeNotifier {
           for (final id in order) byPlaylist[id]!,
         ]));
       });
+  /// "Merge and Organize Playlists" (Settings > Playlists & guide): one
+  /// row for a title every enabled playlist carries, instead of one set
+  /// per playlist. On unless the viewer turned it off — two playlists
+  /// carrying the same title already select from every copy, so merging
+  /// only shows what tapping the row does.
+  bool get mergePlaylistsAcrossProviders => _storage.getMergePlaylists();
+  /// The Live TV category column source: merged rows when the switch is on,
+  /// each playlist's own rows when it is off. The switch is part of the
+  /// column's cache key (see `_liveCategories`), so flipping it rebuilds.
+  List<M3uGroup> liveTvColumnGroups() =>
+      mergePlaylistsAcrossProviders ? mergedTvGroups : tvGroups;
+  /// Persists the switch and re-publishes so the column rebuilds from the
+  /// other source on the next frame.
+  Future<void> setMergePlaylists(bool merged) async {
+    await _storage.setMergePlaylists(merged);
+    notifyListeners();
+  }
   List<M3uGroup> get vodGroups => _groups('vod');
   List<M3uGroup> get seriesGroups => _groups('series');
   List<M3uGroup> groupsForPlaylist(String id, String type) =>
@@ -988,11 +1005,11 @@ class PlaylistManager extends ChangeNotifier {
   /// hide on one playlist and reappear from the other.
   List<String> _groupCarriers(String playlistId, String title, String type) {
     if (playlistId != allPlaylistsGroupId) return [playlistId];
-    final wanted = title.trim().toLowerCase();
+    final wanted = mergeKey(title);
     return [
       for (final session in _enabledSessionsSortedFor(type))
         if (groupsForPlaylist(session.profile.id, type)
-            .any((group) => group.title.trim().toLowerCase() == wanted))
+            .any((group) => mergeKey(group.title) == wanted))
           session.profile.id,
     ];
   }
