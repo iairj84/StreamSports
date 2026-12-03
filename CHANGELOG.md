@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.137 — 3 December 2026
+
+- The guide's category column is now one list across your playlists. When two playlists both carry USA, Sports and Movies, you get USA, Sports and Movies — once each — instead of the same three categories twice.
+- Opening one of those categories shows that category's channels from every playlist that has it, with the same one-row-per-station collapse, so the group really is the merged group rather than one provider's copy of it.
+- A category only one playlist has keeps its own row, and hiding, favouriting or reordering a shared category applies to all the playlists that carry it, so it cannot hide on one and come back from the other.
+- Organised folders merge only when every playlist uses them; if one playlist is on raw titles, the merged column lists raw titles.
+
 ## 0.2.136 — 3 December 2026
 
 - The guide now lists one row per station, so a channel carried by two playlists is no longer two rows in Live TV. The row shows how many feeds it stands for, and the playlist name on focus is the one that member came from.
