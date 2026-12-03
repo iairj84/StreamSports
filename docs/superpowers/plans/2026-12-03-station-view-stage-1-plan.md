@@ -86,8 +86,9 @@ single-member stations never appear; running twice changes nothing; the big
 catalogue case stays linear (a 20k-channel fixture in the test, asserted only
 by wall-clock sanity, not a benchmark).
 
-Done when: the seeding test passes and `test/channel_name_matching_test.dart`
-(if present) still passes.
+Done when: the seeding test passes and `test/channel_name_token_parity_test.dart`
+and `test/channel_names_test.dart` still pass — the suffix rule must not change
+what `canonicalChannelKey` or the rename screen do.
 
 ## Task 3 — Manager wiring and the preferred-member resolver
 
@@ -121,9 +122,11 @@ unchanged catalogue produce identical JSON.
 override beating guide coverage, and a memo test proving one `hasPrograms` call
 per member per epoch rather than per query.
 
-Done when: both test files pass, and `test/channel_linking_screen_test.dart`
-(if present) still passes — links and stations coexist, links win for the
-one-press backup button.
+Done when: both test files pass, and `test/channel_link_backup_test.dart` still
+passes — links and stations coexist, and a link still wins for the one-press
+backup button. Its `_Playlist` fake already overrides exactly the surface
+stations read (`visibleChannels`, `resolveChannelLink`, `playlistNameFor`), so
+extend that fake rather than writing a new harness.
 
 ## Task 4 — The failover walk
 
@@ -155,14 +158,20 @@ member skipped, all-demoted returns null, demotion expires with the injected
 clock, clearing one id does not clear the rest, a two-member station cannot
 bounce (the second failure exhausts the list rather than returning the first).
 
-The `play()` wiring itself has no unit test — the walk is pure and the wiring
-is three calls. Look for an existing `PlaybackService` test during this task; if
-one exists, add a case for "dead open replays the next member"; if not, say so
-in the commit message rather than claiming it is covered.
+Plus a wiring case in `test/playback_recovery_test.dart`, which already has the
+harness for this: its `FakePlayer` records every `initialize` and can be made to
+fail, and its `TestPlaylist` overrides `isPlaylistEnabled`. Add:
 
-Done when: the pure tests pass, `test/buffering_failover_test.dart` still
-passes, and the existing failover behaviour of a single linked backup is
-unchanged for a station of two (its one test case must still be green).
+- a station of two where the first member's `initialize` fails → the log shows
+the second member initialised and no error surfaced to the viewer;
+- the same station with the second member failing too → the error is shown
+  once, not twice;
+- a `MediaCodecVideoRenderer` failure → no second `initialize` at all.
+
+Done when: the pure tests pass, the new wiring cases pass,
+`test/buffering_failover_test.dart` still passes,
+`test/playback_error_message_test.dart` still passes, and the existing follow-back
+to a single linked backup is unchanged for a station of two.
 
 ## Task 5 — Settings surface, docs, and the exit check
 
@@ -182,8 +191,9 @@ Files: `lib/screens/settings/channel_linking_screen.dart` (or a small
 - Any new user-facing string goes in `test/fixtures/l10n_untranslated.txt`,
   same convention as the sports-only chooser.
 
-Done when: `flutter analyze` clean, `test/l10n_parity_test.dart` and the
-settings layout tests pass, and `python3 tools/preflight.py` is green.
+Done when: `flutter analyze` clean, `test/l10n_parity_test.dart` and
+`test/settings_polish_test.dart` pass, and `python3 tools/preflight.py` is
+green.
 
 ---
 
