@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.139 — 3 December 2026
+
+- Merge and Organize Playlists now does what it says. With it on, the guide builds one category tree for every playlist: one US guide, one Sports folder, one Movies row, and no playlist headings. Turn it on in Settings > Playlists & guide; it is off by default.
+- Guide regions fold their spellings, so a provider's "TV Guide (US)" and another's "TV Guide (USA)" are one row instead of two nearly identical ones.
+- Selecting a merged folder reads the channels from every playlist that carries it, so the group really is the merged group.
+- Fixed: Move to Top on a merged category row did nothing; it now moves the category to the top in every playlist that carries it.
+
 ## 0.2.138 — 3 December 2026
 
 - New: Settings > Playlists & guide > Merge and Organize Playlists. When two playlists both carry USA, Sports and Movies, the guide shows one of each instead of one set per playlist. Turn it off to browse each playlist's own categories separately.
