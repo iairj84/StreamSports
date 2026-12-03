@@ -99,6 +99,14 @@ Files: `lib/services/playlist_manager.dart`,
   `membersFor(Channel)`, `membersForChannelId(String)`. Member resolution reuses
   the existing `resolveChannelLink`, so an id that outlives its playlist simply
   yields fewer members.
+- `failoverTargetsFor(Channel)` returns the ordered, deduped candidate list:
+  the channel's explicit link target first (when the link exists and its target
+  is a playable channel), then the station's remaining members in preferred
+  order, minus the current channel and minus anything already present. A link to
+  a station sibling therefore appears once. This is the only function the player
+  needs, and it is what keeps a deliberate `ESPN → ESPN2` pair driving failover.
+- Split and dismiss never read or write `channelLinks`. A link survives every
+  reseed; demotion never deletes one.
 - `splitStation(Channel)`: gives the channel its own station, marks both
   stations `manual`, records the blocking key so seeding cannot rejoin them.
 - `dismissStation(Station)`: removes it and records the key the same way.
@@ -122,6 +130,12 @@ unchanged catalogue produce identical JSON.
 override beating guide coverage, and a memo test proving one `hasPrograms` call
 per member per epoch rather than per query.
 
+`test/station_failover_targets_test.dart`: link target first even when the
+station's preferred member outranks it; a link pointing at a sibling member
+appears once; no link means the station order; a link to another station is
+followed as a plain channel with no transitive walk; split and dismiss leave the
+link intact.
+
 Done when: both test files pass, and `test/channel_link_backup_test.dart` still
 passes — links and stations coexist, and a link still wins for the one-press
 backup button. Its `_Playlist` fake already overrides exactly the surface
@@ -136,14 +150,17 @@ Files: `lib/services/station_failover.dart` (new),
 
 - `StationFailures`: in-memory demotion map `channelId → until`, injected clock,
   `demote(id)`, `isDemoted(id)`, `clear(id)`, `clearAll()`. 30 minutes.
-- `nextStationMember({required List<Channel> members, required Channel current,
-  required bool Function(Channel) usable, required String? lastFailedId})`
-  returns the next member, or null when the station is exhausted. Pure.
+- `nextFailoverTarget({required List<Channel> candidates, required Channel
+  current, required bool Function(Channel) usable})` returns the first candidate
+  that is neither the current channel nor demoted, or null when the list is
+  exhausted. Its `candidates` are exactly `failoverTargetsFor(current)`, link
+  first — so a deliberate `ESPN → ESPN2` is tried before the station walk, and
+  the demotion map is the single reason a candidate is skipped. Pure.
 - `PlaybackService`:
-  - **Stall path** (`_onHealthChanged`): after the watcher fires, walk to
-    `nextStationMember` instead of `channelLinkFor`'s single target. The
-    `_autoFailoverFromId/_autoFailoverToId` pair is replaced by demotion plus
-    "skip the current member", which generalises to lists longer than two.
+  - **Stall path** (`_onHealthChanged`): after the watcher fires, walk
+    `failoverTargetsFor(channel)` instead of `channelLinkFor`'s single target.
+    The `_autoFailoverFromId/_autoFailoverToId` pair is replaced by demotion plus
+    "skip the current channel", which generalises to lists longer than two.
   - **Dead open** (`play()`'s `.catchError`, after `_retryOnBackupServers`
     returns false and before `error` is shown): demote and replay the next
     member. The viewer sees the error only once every member has failed.
@@ -156,7 +173,9 @@ Files: `lib/services/station_failover.dart` (new),
 Tests — `test/station_failover_test.dart` (pure): order respected, demoted
 member skipped, all-demoted returns null, demotion expires with the injected
 clock, clearing one id does not clear the rest, a two-member station cannot
-bounce (the second failure exhausts the list rather than returning the first).
+bounce (the second failure exhausts the list rather than returning the first),
+and the link-first candidate order is what a station with a linked sibling and a
+linked stranger both see.
 
 Plus a wiring case in `test/playback_recovery_test.dart`, which already has the
 harness for this: its `FakePlayer` records every `initialize` and can be made to
@@ -180,9 +199,10 @@ Files: `lib/screens/settings/channel_linking_screen.dart` (or a small
 `test/fixtures/l10n_untranslated.txt`.
 
 - Settings > Channel links gains a Stations section: station label, member
-  count, the members by playlist name, Split for each member, and "Not the same
-  channel" for the station. `ValueKey('station-<id>')` on rows for the layout
-  tests.
+  count, the members by playlist name, Split for each member, "Not the same
+  channel" for the station, and — when the channel has one — its manual link
+  target named plainly, so a viewer can see both mechanisms on one row.
+  `ValueKey('station-<id>')` on rows for the layout tests.
 - README: one bullet under the playlist/guide section — a channel that stalls
   or fails to open now falls over to the same channel from your other provider.
 - NOTES.md: a "Stations" section recording why membership is three token rules

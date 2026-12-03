@@ -27,7 +27,10 @@ Worth stating plainly, because most of the failover half is already built:
   stores `rawId → (playlistId, rawId)` per playlist; `ChannelLinkingScreen`
   edits them; `planAutoPairLinks` seeds them across playlists by exact
   `canonicalChannelKey` and to a provider's own backup copy (`ESPN` →
-  `ESPN *`) via `channelNameCore`.
+  `ESPN *`) via `channelNameCore`. A link does two jobs: it usually names a copy
+  of the same service, but it can just as well pair two different channels
+  (`ESPN` → `ESPN2`, a provider's overflow feed). Stations must not take the
+  second kind away.
 - **Buffering failover.** `BufferingFailoverWatcher` counts stalls ≥3s, two
   inside ten minutes; `PlaybackService._onHealthChanged` then plays the linked
   channel, announces the switch and offers Undo. The
@@ -71,6 +74,8 @@ These count as failure even if the feature works:
 - A station whose row plays a feed with no programme data when another member
   had it.
 - A merge the viewer cannot undo.
+- A station merge that quietly overrides, or drops, a link the viewer made on
+  purpose.
 - A catalogue rebuild that changes station membership behind their back.
 
 ## Approaches considered
@@ -210,6 +215,28 @@ in memory only — restarting the app gives every member a fresh chance — and 
 manual tap on a demoted member clears its demotion, because the viewer
 overruling the app is always allowed.
 
+### Manual links keep their meaning
+
+A deliberate pairing (`ESPN` → `ESPN2`) is not a station: seeding never invents
+it, and no rule above outranks it. It must keep driving failover once the walk
+takes over, so the failover targets for a channel are one ordered, deduped list:
+
+1. its explicit link target, when the link exists, the target's playlist is
+   enabled and the target is not demoted;
+2. the station's remaining members in preferred order, minus the current one and
+   minus anything already in the list;
+3. nothing — the error is shown, once.
+
+Links are therefore a first-choice hint and stations are the breadth behind it.
+A link that happens to point at a station sibling (the usual auto-paired
+`ESPN → ESPN *`) collapses to one candidate instead of being tried twice, and a
+link to a channel in a *different* station is followed as a plain channel: stage
+1 does not then walk that station's members.
+
+Splitting or dismissing a station never reads, writes or removes a link, and a
+link survives every reseed. Demoting a linked target leaves the link in place —
+demotion is temporary, a link is the viewer's decision.
+
 Why this order: the preferred playlist is the viewer's stated taste, but it
 should not win against a member whose guide holds no data at all — a feed the
 guide knows nothing about is the one that produces a station row with no
@@ -257,8 +284,9 @@ Cut from this design, on purpose:
 
 **Stage 1 — stations and failover, guide unchanged.** Station storage, seeding
 by the three tiers, manual split/dismiss, `membersFor`, the walk on stalls and
-dead open, demotion. Ships a reliability win and, critically, is the part a red
-test would catch before any visual change.
+dead open, demotion — with the viewer's existing links tried ahead of the walk.
+Ships a reliability win and, critically, is the part a red test would catch
+before any visual change.
 
 **Stage 2 — the collapsed row.** `visibleChannels` collapse, feed-count badge,
 favourite/star resolution, resume resolution, and the multiview picker reading
