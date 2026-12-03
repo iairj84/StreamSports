@@ -104,6 +104,43 @@ void main() {
     expect(seedStations(channels: channels, existing: const []), hasLength(1));
   });
 
+  test('a blocked pair refuses the whole group, even through a third copy',
+      () {
+    final channels = [
+      _channel('a', 'espn', 'ESPN'),
+      _channel('b', 'espn', 'ESPN'),
+      _channel('c', 'espn', 'ESPN'),
+    ];
+    expect(seedStations(channels: channels, existing: const []), hasLength(1),
+        reason: 'unblocked, three copies are one service');
+
+    final blocked = {stationPairKey(_member('a', 'espn'), _member('b', 'espn'))};
+    expect(
+        seedStations(
+            channels: channels, existing: const [], blockedKeys: blocked),
+        isEmpty,
+        reason: 'a third copy cannot resolve which side of a blocked pair it is');
+
+    // A manual singleton takes its member out before grouping, so the blocked
+    // member can never be in the same group as the pair's other side.
+    final split = Station(
+      id: 'mine',
+      members: [_member('a', 'espn')],
+      manual: true,
+      blockedKeys: blocked,
+    );
+    final stations = seedStations(channels: channels, existing: [split]);
+    expect(stations.where((s) => !s.manual), hasLength(1));
+    expect(_namesIn(stations.firstWhere((s) => !s.manual)),
+        ['b::espn', 'c::espn']);
+    for (final station in stations) {
+      expect(
+          station.hasMember(_member('a', 'espn')) &&
+              station.hasMember(_member('b', 'espn')),
+          isFalse);
+    }
+  });
+
   test('a single channel is never a station', () {
     expect(
         seedStations(channels: [_channel('a', 'espn', 'ESPN')],

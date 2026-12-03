@@ -21,7 +21,10 @@ import 'stable_hash.dart';
 /// [existing] manual stations are the viewer's decisions and come back as they
 /// are (minus channels that left the catalogue); their members are never
 /// absorbed into an automatic station. [blockedKeys] names pairs a viewer split
-/// apart, and those pairs are never joined again.
+/// apart, and those pairs are never joined again — a group containing one is
+/// refused whole rather than split by a guess, because a third copy that
+/// matches both sides of a blocked pair says nothing about which side it
+/// belongs to.
 ///
 /// Pure and deterministic: the same catalogue, stations and blocks produce the
 /// same station ids and the same member order, so seeding twice changes nothing.
@@ -54,6 +57,13 @@ List<Station> seedStations({
     ));
     takenByManual.addAll(members.map((member) => member.channelId));
   }
+
+  // Blocks live on the manual stations that recorded them, so a dismissed
+  // station's singletons keep working even though the station itself is gone.
+  final blocked = <String>{
+    ...blockedKeys,
+    for (final station in existing) ...station.blockedKeys,
+  };
 
   final byPlaylist = <String, List<Channel>>{};
   for (final channel in live.values) {
@@ -103,13 +113,14 @@ List<Station> seedStations({
     if (first != second) parent[second] = first;
   }
 
+  // Blocked pairs are deliberately *not* removed edge by edge: the group is
+  // built whole and then refused whole (see [_holdsBlockedPair]). Dropping only
+  // the blocked edge would leave the third copy joined to one side of it, which
+  // is a guess about which side it belongs to.
   for (final members in byKey.values) {
     if (members.length < 2) continue;
     final first = members.first;
     for (final other in members.skip(1)) {
-      final a = _ref(first);
-      final b = _ref(other);
-      if (blockedKeys.contains(stationPairKey(a, b))) continue;
       join(first, other);
     }
   }
@@ -131,6 +142,7 @@ List<Station> seedStations({
   final auto = <Station>[];
   for (final members in grouped.values) {
     if (members.length < 2) continue;
+    if (_holdsBlockedPair(members, blocked)) continue;
     final refs = [for (final channel in members) _ref(channel)];
     Station? previous;
     for (final candidate in autoIds.values) {
@@ -170,6 +182,22 @@ String _keyOf(Channel channel) => canonicalChannelKeyWithoutBackup(channel.name)
 bool _isMarked(Channel channel) =>
     hasTrailingNameMarker(channel.name) ||
     trailingBackupWord(channel.name) != null;
+
+/// True when two of these channels are a pair the viewer split apart. Such a
+/// group produces no station at all: a third copy that matches both sides
+/// cannot be assigned to either without guessing, and guessing is how a
+/// viewer's split gets silently undone.
+bool _holdsBlockedPair(List<Channel> members, Set<String> blocked) {
+  if (blocked.isEmpty || members.length < 2) return false;
+  for (var i = 0; i < members.length; i++) {
+    for (var j = i + 1; j < members.length; j++) {
+      if (blocked.contains(stationPairKey(_ref(members[i]), _ref(members[j])))) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 /// This playlist's channels grouped by [_keyOf], keeping only keys that can be
 /// merged safely: a single channel, or exactly one marked channel beside

@@ -134,7 +134,12 @@ Ambiguous keys stay out, exactly as `planAutoPairLinks` already refuses them
 Re-seeding runs on catalogue load and is keyed by member set:
 
 - `manual` stations are never recomputed. A viewer's edit is final.
-- `blocked` pair keys are never merged again, in either direction.
+- `blocked` pair keys are never merged again, in either direction. A group
+  that holds a blocked pair is refused **whole** — the group is built first and
+  then rejected — because dropping only the blocked edge would attach a third
+  copy to one side of the pair, which is a guess about which side it belongs
+  to. The blocked member's own manual station takes it out before grouping, so a
+  refused group only ever costs a merge, never a channel.
 - An auto station whose members shrink to one is dropped.
 - A dismissed pair key stays dismissed.
 
@@ -208,6 +213,11 @@ running in this exact slot". A slot-level check would mean scanning
 programmes per member and cannot run per row; it is not in stage 1, and a
 station whose preferred member has data later in the evening but nothing now
 behaves exactly as the guide already does for that channel.
+
+At playback time the order collapses to what a failure can use: the explicit
+link, then the viewer's pick, then stored member order. `hasPrograms` is a
+question about which row to *show* and needs the guide, which the player has no
+business reading; it belongs to stage 2's row, not to the failover walk.
 
 Then, during playback: a member that fails to open or keeps stalling is
 **demoted for 30 minutes** and the station walks to the next one. Demotion is
