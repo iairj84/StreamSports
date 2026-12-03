@@ -163,11 +163,11 @@ class _ChannelLinkingScreenState extends State<ChannelLinkingScreen> {
               width: double.infinity,
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.view_list),
-                label: Text(tr('Stations ({n})', {
-                  'n': playlist.stations
-                      .where((station) => station.isStation)
-                      .length
-                })),
+                // No count here on purpose: stations are seeded lazily from
+                // the whole catalogue, and a count on this screen made opening
+                // it pay for that seeding. The Stations screen shows the
+                // number once you actually ask for it.
+                label: Text(tr('Stations')),
                 onPressed: () => Navigator.of(context).push(MaterialPageRoute(
                     builder: (_) => const StationScreen())),
               ),

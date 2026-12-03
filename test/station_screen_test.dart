@@ -137,6 +137,23 @@ void main() {
     });
   }
 
+  testWidgets('a huge station list builds only what is on screen',
+      (tester) async {
+    catalogue
+      ..clear()
+      ..addAll([
+        for (var i = 0; i < 2500; i++) ...[
+          _channel('a', 'live_$i', 'Channel $i'),
+          _channel('b', 'live_$i', 'Channel $i HD'),
+        ],
+      ]);
+    await open(tester, const Size(390, 844));
+    expect(find.text('Split'), findsWidgets);
+    expect(find.text('Split').evaluate().length, lessThan(40),
+        reason: 'building every station at once is what hung the app');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a split can be put back together', (tester) async {
     catalogue.removeWhere((channel) => channel.name.startsWith('Boxing'));
     await open(tester, const Size(390, 844));

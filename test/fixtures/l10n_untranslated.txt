@@ -239,7 +239,6 @@ Start over
 Start-up buffering
 Starts or pauses the player; in Live TV it is a spare button you can remap below.
 Stations
-Stations ({n})
 Steps between categories and channels, and through time in the guide. In the player, Left opens the channel list and Right returns to the last channel — both can be changed above.
 Stereo · 2
 Stop

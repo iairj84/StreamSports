@@ -1085,7 +1085,7 @@ class PlaylistManager extends ChangeNotifier {
     final fingerprint = _stationsFingerprintOf(seeded);
     if (fingerprint != _stationsFingerprint) {
       _stationsFingerprint = fingerprint;
-      _stationsWrite = _storage.setStations(seeded);
+      _stationsWrite = _storage.setStations(_persisted(seeded));
     }
     return seeded;
   }
@@ -1273,10 +1273,20 @@ class PlaylistManager extends ChangeNotifier {
     _stationIndex = null;
     _stationsStamp = _liveCatalogueStampOf();
     _stationsFingerprint = _stationsFingerprintOf(sorted);
-    _stationsWrite = _storage.setStations(sorted);
+    _stationsWrite = _storage.setStations(_persisted(sorted));
     notifyListeners();
     await _stationsWrite;
   }
+
+  /// Only what a reseed cannot recreate: the viewer's own edits. An automatic
+  /// station is a pure function of the catalogue and its id is the hash of its
+  /// members, so storing it bought nothing — and on a real account there are
+  /// thousands of them, which meant a half-megabyte blob written on the UI
+  /// thread at startup and decoded on every open.
+  static List<Station> _persisted(List<Station> stations) => [
+        for (final station in stations)
+          if (station.manual) station,
+      ];
 
   static String _stationsFingerprintOf(List<Station> stations) => [
         for (final station in stations)

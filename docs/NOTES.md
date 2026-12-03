@@ -1894,6 +1894,24 @@ original id when the parent still exists, so the next reseed recognises the
 group instead of inventing a second id, and a group whose parent id is gone
 (the whole station was dismissed) still has a stable id to come back to.
 
+The first shipped station build hung on a real account, and the shape of that
+is worth keeping: a viewer with 4,322 stations opened Channel links, whose
+button asked for the station count — that seeded the whole catalogue inside a
+build, on the UI thread. Seeding then tried to carry over each group's old id
+by scanning every stored station for every group, which is quadratic: 161 ms for
+the first pass over 4,300 stations but 643 ms for the second, and Android's
+restart-into-the-same-screen made it a startup hang. Three changes, all of them
+about doing less:
+
+* The old-id carry-over is a member -> station index with an order rank, not a
+  scan (643 ms -> 131 ms for the same input, measured on the dev machine).
+* Only manual stations are persisted. An automatic station is a pure function of
+  the catalogue and its id is the hash of its members, so writing thousands of
+  them bought nothing and cost a half-megabyte JSON blob on the UI thread.
+* The Stations screen is a flat row list behind `ListView.builder`, and the
+  Channel links button no longer asks for a count. Building every station up
+  front is the other half of the hang.
+
 Demotion is memory-only (`lib/services/station_failover.dart`). A dead feed is a
 fact about this connection right now — a box that overheated, a provider that
 was down for a minute — not a property of the channel, so a fresh launch deserves

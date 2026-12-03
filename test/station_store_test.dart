@@ -84,7 +84,9 @@ void main() {
     expect(_idsIn(playlist.membersForChannelId('b::espn')), ['a::espn', 'b::espn']);
 
     await playlist.stationsWritten;
-    expect(storage.getStations(), hasLength(1));
+    // Automatic stations are pure functions of the catalogue: storing thousands
+    // of them cost a large JSON write for nothing.
+    expect(storage.getStations(), isEmpty);
     playlist.dispose();
   });
 
