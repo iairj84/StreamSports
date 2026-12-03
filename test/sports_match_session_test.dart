@@ -142,7 +142,9 @@ void main() {
           _Picks(),
           change == 'catalogue' ? 2 : 1,
           change == 'age'
-              ? now.add(const Duration(minutes: 5))
+              // High-confidence matches stick past the old five-minute
+              // horizon; the hidden entry only expires past six hours.
+              ? now.add(const Duration(hours: 7))
               : change == 'rollback'
                   ? now.subtract(const Duration(seconds: 1))
                   : now,
@@ -331,15 +333,16 @@ void main() {
     expect(session.matches.values.single, isEmpty);
     expect(session.checked, isEmpty);
     complete([strong]);
+    // A high-confidence guide match sticks past the old five-minute horizon.
     session.updateInputs(
         [game()], _Picks(), 1, now.add(const Duration(minutes: 6)));
     expect(session.matches.values.single, [strong]);
-    expect(session.checked, isEmpty);
+    expect(session.checked, {'eng.1:one'});
     session.updateInputs(
         [game()], _Picks(), 1, now.add(const Duration(minutes: 7)));
     expect(session.matches.values.single, [strong]);
-    expect(session.checked, isEmpty);
-    expect(session.recheckingCount, 1);
+    expect(session.checked, {'eng.1:one'});
+    expect(session.recheckingCount, 0);
   });
   test('reused model inputs still detect pick changes and evidence expiry', () {
     final fixture = game(), picks = _Picks();
@@ -359,12 +362,12 @@ void main() {
     session
         .updateInputs([fixture], picks, 1, now.add(const Duration(minutes: 6)));
     expect(session.matches.values.single, [strong]);
-    expect(session.checked, isEmpty);
+    expect(session.checked, {'eng.1:one'});
     session
         .updateInputs([fixture], picks, 1, now.add(const Duration(minutes: 7)));
     expect(session.matches.values.single, [strong]);
-    expect(session.checked, isEmpty);
-    expect(session.recheckingCount, 1);
+    expect(session.checked, {'eng.1:one'});
+    expect(session.recheckingCount, 0);
   });
   test(
       'trying and replacing a pick retains alternatives and rejects stale work',
@@ -408,20 +411,23 @@ void main() {
   });
   test('a stale check rejects partial downgrades and accepts a recheck',
       () {
-    complete([strong]);
+    // Possible-only rows still age out on the short horizon; high-confidence
+    // rows stick (see the sticky tests below), so exercise the stale path
+    // with a possible match.
+    complete([weak]);
     final resumed = now.add(const Duration(minutes: 6));
     session.updateInputs([game()], _Picks(), 1, resumed);
     expect(session.recheckingCount, 1);
     session.apply(batch([weak]), session.identities, 1, resumed,
         complete: false);
-    expect(session.matches.values.single, [strong]);
-    session.apply(batch([strong]), session.identities, 1, resumed,
+    expect(session.matches.values.single, [weak]);
+    session.apply(batch([weak]), session.identities, 1, resumed,
         complete: true);
     expect(session.checked, {'eng.1:one'});
     expect(session.recheckingCount, 0);
     session.updateInputs(
         [game()], _Picks(), 1, resumed.add(const Duration(seconds: 40)));
-    expect(session.matches.values.single, [strong]);
+    expect(session.matches.values.single, [weak]);
     session.apply(batch([]), session.identities, 1, resumed, complete: true);
     expect(session.matches.values.single, isEmpty);
   });
@@ -445,8 +451,9 @@ void main() {
           [game()], _Picks(), 1, now.add(Duration(seconds: seconds)));
     }
     expect(session.matches.values.single, [strong]);
-    expect(session.checked, isEmpty);
-    expect(session.recheckingCount, 1);
+    // High-confidence evidence sticks: still checked, no recheck due.
+    expect(session.checked, {'eng.1:one'});
+    expect(session.recheckingCount, 0);
   });
   test('bursts coalesce to one running job and only the latest follow-up',
       () async {
@@ -546,5 +553,29 @@ void main() {
     final copy = session.copy();
     expect(copy.identitiesRevision, session.identitiesRevision);
     expect(copy.identities, session.identities);
+  });
+  test('high-confidence matches stick past the five-minute horizon', () {
+    complete([strong]);
+    session.updateInputs(
+        [game()], _Picks(), 1, now.add(const Duration(minutes: 30)));
+    expect(session.matches.values.single, [strong]);
+    expect(session.checked, {'eng.1:one'});
+    expect(session.recheckingCount, 0);
+  });
+  test('possible matches still age out on the short horizon', () {
+    complete([weak]);
+    session.updateInputs(
+        [game()], _Picks(), 1, now.add(const Duration(minutes: 6)));
+    expect(session.matches.values.single, [weak]);
+    expect(session.checked, isEmpty);
+    expect(session.recheckingCount, 1);
+  });
+  test('empty results are never sticky', () {
+    session.apply(batch(const []), session.identities, 1, now,
+        complete: true);
+    session.updateInputs(
+        [game()], _Picks(), 1, now.add(const Duration(minutes: 6)));
+    expect(session.checked, isEmpty);
+    expect(session.recheckingCount, 1);
   });
 }

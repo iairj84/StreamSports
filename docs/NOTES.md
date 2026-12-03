@@ -1300,6 +1300,16 @@ and drops the part that did not: a fixture hours away is no longer rechecked
 all afternoon. Programme end is still not a recheck trigger; it withdraws the
 evidence through `_programmeIsFresh`.
 
+High-confidence matches stick like a saved pick. A completed row whose top
+match is the picker's "High confidence" evidence (guide, name, category) or
+a saved pick uses a six-hour horizon instead of five/thirty minutes, still
+capped by the same boundaries, so a live game is not rechecked every five
+minutes while its programme runs. Programme stop, kick-off or a listing
+change still ends it early, empty rows are never sticky, and a guide
+revision still rechecks - the saving is the timer, not new evidence. Possible
+coverage keeps the short horizon, and the live-cohort recheck still runs when
+a new competitor arrives, because shared feeds need the conflict check.
+
 Retention follows the same vocabulary: `sportsMatchMemoryUntil` replaces the
 `checkedAt + 5 minutes` expiry, so a retained card lives until the fixture's own
 next transition instead of evaporating early. Age still never blanks a card:

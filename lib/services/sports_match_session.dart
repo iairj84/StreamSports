@@ -116,10 +116,9 @@ class SportsMatchSession {
         }
         final at = _checkedAt[entry.key];
         if (at == null) continue;
-        // Retention follows the fixture's own transitions - kick-off, end,
-        // programme start/stop, listing expiry - rather than a blanket five
-        // minutes that expired long before the evidence did.
-        final until = sportsMatchMemoryUntil(_games[entry.key]!, at);
+        // Retention uses the same sticky horizon as the recheck below.
+        final until = sportsMatchMemoryUntil(_games[entry.key]!, at,
+            sticky: _isStickyMatch(entry.value));
         final retained = _RetainedMatch(
             fixture: _fixtures[entry.key]!,
             pickId: _pickIds[entry.key],
@@ -186,10 +185,13 @@ class SportsMatchSession {
       // hours once over, and never past a known transition (kick-off, end,
       // programme or listing change). A blanket five minutes rechecked
       // tomorrow's fixtures all afternoon; no horizon at all would leave a
-      // live match unchecked after its channels rotated.
+      // live match unchecked after its channels rotated. High-confidence
+      // matches use the sticky six-hour horizon instead, so a live game with
+      // event-specific evidence is not rechecked while its programme runs.
       final game = current[e.key]!;
       final due = at == null ||
-          !now.isBefore(sportsMatchMemoryUntil(game, at));
+          !now.isBefore(sportsMatchMemoryUntil(game, at,
+              sticky: _isStickyMatch(e.value)));
       if (due && _completed.containsKey(e.key)) _stale.add(e.key);
       bool isUsable(ChannelMatch m) {
         if (picks is SportsMatchRejections &&
@@ -289,6 +291,13 @@ class SportsMatchSession {
     }
     return accepted && _publish(next ?? matches);
   }
+
+  /// A game sticks when its top match carries sticky evidence (see
+  /// [ChannelMatch.isStickyEvidence]). Rows are ranked best-first, so the
+  /// first row decides. Empty rows are never sticky, so a game with no
+  /// channels is still rechecked for new coverage.
+  static bool _isStickyMatch(List<ChannelMatch> rows) =>
+      rows.isNotEmpty && rows.first.isStickyEvidence;
 
   static bool _programmeIsFresh(
       ChannelMatch match, SportsGame game, DateTime now) {

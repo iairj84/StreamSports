@@ -137,6 +137,19 @@ class ChannelMatch {
           true,
         _ => false,
       };
+
+  /// Evidence strong enough to leave alone while its programme runs: the
+  /// picker's "High confidence" rows plus a saved pick. Deliberately
+  /// narrower than [isConfident], which also counts the "Likely"
+  /// broadcaster/listing rows that still earn a five-minute recheck.
+  bool get isStickyEvidence => switch (reason) {
+        MatchReason.pick ||
+        MatchReason.guide ||
+        MatchReason.name ||
+        MatchReason.category =>
+          true,
+        _ => false,
+      };
 }
 
 class ChannelSearchResult {

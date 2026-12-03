@@ -33,14 +33,24 @@ DateTime? sportsMatchBoundary(SportsGame game, DateTime checkedAt) {
 /// one later today, six hours once it is over. The next known transition —
 /// kick-off, programme start or stop, listing expiry — still ends it early,
 /// because that is when the evidence itself moves.
-DateTime sportsMatchMemoryUntil(SportsGame game, DateTime now) {
-  final horizon = switch (game.state) {
-    GameState.live => const Duration(minutes: 5),
-    GameState.post => const Duration(hours: 6),
-    GameState.pre => game.start.difference(now) <= const Duration(minutes: 45)
-        ? const Duration(minutes: 5)
-        : const Duration(minutes: 30),
-  };
+///
+/// A high-confidence match (the picker's "High confidence" rows plus a
+/// saved pick) sticks like a manual choice: its horizon is six hours
+/// whatever the state, so a live game is not rechecked every five minutes
+/// while its programme still runs. The boundary cap still applies, so a
+/// programme stop, kick-off or listing change ends it early.
+DateTime sportsMatchMemoryUntil(SportsGame game, DateTime now,
+    {bool sticky = false}) {
+  final horizon = sticky
+      ? const Duration(hours: 6)
+      : switch (game.state) {
+          GameState.live => const Duration(minutes: 5),
+          GameState.post => const Duration(hours: 6),
+          GameState.pre =>
+            game.start.difference(now) <= const Duration(minutes: 45)
+                ? const Duration(minutes: 5)
+                : const Duration(minutes: 30),
+        };
   final cap = now.add(horizon);
   var until = cap;
   void boundary(DateTime? at) {

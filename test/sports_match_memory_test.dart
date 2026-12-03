@@ -86,6 +86,21 @@ void main() {
               fixture(GameState.post, -const Duration(hours: 3)), now),
           now.add(const Duration(hours: 6)));
     });
+    test('sticks a high-confidence game for six hours', () {
+      // Sticky stretches the horizon to six hours: a live game is kept to
+      // its end instead of five minutes, and a later game to its start
+      // instead of thirty minutes. The boundary cap still applies.
+      expect(
+          sportsMatchMemoryUntil(
+              fixture(GameState.live, -const Duration(minutes: 5)), now,
+              sticky: true),
+          now.add(const Duration(hours: 1, minutes: 55)));
+      expect(
+          sportsMatchMemoryUntil(
+              fixture(GameState.pre, const Duration(hours: 3)), now,
+              sticky: true),
+          now.add(const Duration(hours: 3)));
+    });
   });
 
   group('SportsMatchDiskCache memory', () {
