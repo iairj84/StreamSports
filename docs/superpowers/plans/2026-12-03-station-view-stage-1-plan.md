@@ -54,7 +54,7 @@ Files: `lib/utils/station_seeding.dart` (new), plus one helper in
 List<Station> seedStations({
   required List<Channel> channels,
   required List<Station> existing,
-  required Set<String> blockedRediscoveredKeys,
+  Set<String> blockedKeys = const {},
 })
 ```
 
@@ -79,12 +79,17 @@ Rules that keep it safe:
 - Idempotent: seeding twice with the same input is a no-op.
 
 Tests — `test/station_seeding_test.dart`: ESPN + `SPT | ESPN` + `ESPN *` +
-`ESPN BK` across two playlists collapse to one station; `ESPN HD` and
-`ESPN+` do not join it; two `ESPN`s in one playlist merge with nothing; a
-blocked pair stays split through a reseed; a manual station survives;
-single-member stations never appear; running twice changes nothing; the big
-catalogue case stays linear (a 20k-channel fixture in the test, asserted only
-by wall-clock sanity, not a benchmark).
+`ESPN BK` across two playlists collapse to one station; `ESPN+` stays out (its
+`+` is part of the name) while `ESPN HD` *does* join, because a quality marker
+is dropped by `canonicalChannelKey` on purpose — a correction to the earlier
+wording here, which had both staying out; `BK Racing` is not a spare
+feed because the backup word must be last; two unmarked copies (or two marked
+ones) in one playlist merge with nothing; a blocked pair stays split through a
+reseed; a manual station survives with its pick and blocks and its members stay
+out of auto stations; single-member stations never appear; running twice changes
+nothing; a 4,000-channel fixture seeds without a per-channel allocation blow-up,
+asserted by result rather than by wall clock, to keep the test off the timing
+flake list.
 
 Done when: the seeding test passes and `test/channel_name_token_parity_test.dart`
 and `test/channel_names_test.dart` still pass — the suffix rule must not change
