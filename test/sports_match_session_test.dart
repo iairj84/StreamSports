@@ -36,7 +36,8 @@ void main() {
           {String id = 'one',
           String away = 'Leeds',
           String score = '0',
-          List<SportsBroadcast> online = const []}) =>
+          List<SportsBroadcast> online = const [],
+          List<EpgProgram> guide = const []}) =>
       SportsGame(
           id: id,
           league: sportsLeagueById('eng.1')!,
@@ -44,6 +45,7 @@ void main() {
           state: GameState.live,
           statusText: 'Live',
           onlineBroadcasts: online,
+          guideProgrammes: guide,
           home: SportsTeam(
               id: 'home',
               name: 'Everton',
@@ -107,6 +109,40 @@ void main() {
     expect(session.checked, {'eng.1:one'});
     expect(session.apply(batch([strong]), identities, 1, now, complete: true),
         false);
+  });
+  test('a rebound fixture keeps published channels while the recheck runs',
+      () {
+    final slotA = EpgProgram(
+        channelId: 'one',
+        title: 'Everton vs Leeds',
+        start: now,
+        stop: now.add(const Duration(hours: 2)));
+    session.updateInputs([game(guide: [slotA])], _Picks(), 1, now);
+    final row = ChannelMatch(channel, MatchReason.guide, 500, programme: slotA);
+    complete([row]);
+    expect(session.checked, {'eng.1:one'});
+    // The guide rebinds the same game to a retitled slot mid-match. The
+    // card must keep its channels (still completed, queued for recheck),
+    // not flash back to pending with nothing on screen.
+    final slotB = EpgProgram(
+        channelId: 'one',
+        title: 'Everton v Leeds',
+        start: now,
+        stop: now.add(const Duration(hours: 2)));
+    session.updateInputs([game(guide: [slotB])], _Picks(), 1, now);
+    expect(session.matches['eng.1:one'], [row]);
+    expect(session.wasCompleted('eng.1:one'), isTrue);
+    expect(session.checked, isEmpty);
+    expect(session.hasDueRechecks, isTrue);
+    // The recheck lands the rebound row; the card never went pending.
+    final rebound =
+        ChannelMatch(channel, MatchReason.guide, 500, programme: slotB);
+    expect(
+        session.apply(batch([rebound]), session.identities, 1, now,
+            complete: true),
+        isTrue);
+    expect(session.checked, {'eng.1:one'});
+    expect(session.matches['eng.1:one'], [rebound]);
   });
   test('filtering an event out and back keeps its completed evidence', () {
     complete([strong]);

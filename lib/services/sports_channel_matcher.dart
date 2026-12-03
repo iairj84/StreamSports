@@ -1943,14 +1943,20 @@ class SportsChannelMatcher {
   /// Inputs that affect channel evidence. Score/clock updates deliberately do
   /// not invalidate matching; fixture, broadcast and manual-pick changes do.
   static String matchingIdentity(SportsGame g, SportsMatchPicks picks,
-      {bool includeBroadcasts = true, bool includePick = true}) {
+      {bool includeBroadcasts = true,
+      bool includePick = true,
+      bool includeGuideProgrammes = true}) {
     identityComputations++;
     return _matchingIdentity(g, picks,
-        includeBroadcasts: includeBroadcasts, includePick: includePick);
+        includeBroadcasts: includeBroadcasts,
+        includePick: includePick,
+        includeGuideProgrammes: includeGuideProgrammes);
   }
 
   static String _matchingIdentity(SportsGame g, SportsMatchPicks picks,
-          {bool includeBroadcasts = true, bool includePick = true}) =>
+          {bool includeBroadcasts = true,
+          bool includePick = true,
+          bool includeGuideProgrammes = true}) =>
       jsonEncode([
         g.league.id,
         g.league.allowSportOnlySuggestions,
@@ -1971,7 +1977,7 @@ class SportsChannelMatcher {
         g.event?.session,
         g.event?.matchingNames,
         g.state.name,
-        if (g.guideProgrammes.isNotEmpty)
+        if (includeGuideProgrammes && g.guideProgrammes.isNotEmpty)
           [
             for (final p in g.guideProgrammes)
               [

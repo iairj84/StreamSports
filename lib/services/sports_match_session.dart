@@ -175,8 +175,21 @@ class SportsMatchSession {
     }
     final kept = <String, List<ChannelMatch>>{};
     for (final e in previousMatches.entries) {
-      if (_catalogue != catalogue ||
-          fixtures[e.key] != (restored[e.key]?.fixture ?? _fixtures[e.key])) {
+      // A new catalogue is a different board: nothing carries over. A hidden
+      // event's rows were already archived above, and an archive is only
+      // restored against the exact fixture it was checked with.
+      if (_catalogue != catalogue || !current.containsKey(e.key)) continue;
+      final game = current[e.key]!;
+      final archived = restored[e.key];
+      final fixtureChanged =
+          fixtures[e.key] != (archived?.fixture ?? _fixtures[e.key]);
+      if (fixtureChanged &&
+          (archived != null || _coreFixtureChanged(game, e.key, picks))) {
+        // A different core event (teams, timing, phase) wearing this key
+        // invalidates the old rows outright. But a mere rebinding of the
+        // same event's guide slots must not yank its channels off the card:
+        // it keeps showing them while the recheck it now owes runs, the
+        // same as an evidence-version change.
         continue;
       }
       final at = _checkedAt[e.key];
@@ -188,8 +201,9 @@ class SportsMatchSession {
       // live match unchecked after its channels rotated. High-confidence
       // matches use the sticky six-hour horizon instead, so a live game with
       // event-specific evidence is not rechecked while its programme runs.
-      final game = current[e.key]!;
-      final due = at == null ||
+      // Changed inputs always owe a recheck now, whatever the horizon says.
+      final due = fixtureChanged ||
+          at == null ||
           !now.isBefore(sportsMatchMemoryUntil(game, at,
               sticky: _isStickyMatch(e.value)));
       if (due && _completed.containsKey(e.key)) _stale.add(e.key);
@@ -298,6 +312,20 @@ class SportsMatchSession {
   /// channels is still rechecked for new coverage.
   static bool _isStickyMatch(List<ChannelMatch> rows) =>
       rows.isNotEmpty && rows.first.isStickyEvidence;
+
+  /// True when the event itself changed (teams, timing, phase), as opposed
+  /// to a mere rebinding of its guide slots. Only computed after the full
+  /// fixture already mismatched, so quiet polls never pay for it.
+  bool _coreFixtureChanged(
+      SportsGame game, String key, SportsMatchPicks picks) {
+    final old = _games[key];
+    if (old == null) return true;
+    String core(SportsGame g) => SportsChannelMatcher.matchingIdentity(g, picks,
+        includeBroadcasts: false,
+        includePick: false,
+        includeGuideProgrammes: false);
+    return core(game) != core(old);
+  }
 
   static bool _programmeIsFresh(
       ChannelMatch match, SportsGame game, DateTime now) {

@@ -1310,6 +1310,18 @@ revision still rechecks - the saving is the timer, not new evidence. Possible
 coverage keeps the short horizon, and the live-cohort recheck still runs when
 a new competitor arrives, because shared feeds need the conflict check.
 
+A changed fixture used to blank the card even though age never does: any
+fixture-identity change (a rebound guide slot, a retitle) dropped the rows
+before the usability check, so the card flashed to pending while the recheck
+ran. Manual picks only looked immune because the matcher reproduces them in
+the first progressive batch; guide rows need the slow guide queries. Now a
+visible event whose core is unchanged (same teams, timing) keeps its rows
+while the change it owes rechecks - validated by the same usability filter,
+so an actually-ended programme still withdraws. A changed core (teams,
+timing, phase) or a restored archive against a new fixture still invalidates
+outright, and the core comparison only runs after the full fixture already
+mismatched, so quiet polls compute nothing extra.
+
 Retention follows the same vocabulary: `sportsMatchMemoryUntil` replaces the
 `checkedAt + 5 minutes` expiry, so a retained card lives until the fixture's own
 next transition instead of evaporating early. Age still never blanks a card:
