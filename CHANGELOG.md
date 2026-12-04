@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.151 — 4 December 2026
+
+- Team names in the saved mappings list stay names: Sports saving its own team names no longer replaces the ones the mapping screen stored, which had put raw team ids back on screen.
+
 ## 0.2.150 — 4 December 2026
 
 - A mapped team channel now shows on the Sports card straight away, before the guide has been read. Mapped cards no longer sit on "Waiting for guide" after a restart.
