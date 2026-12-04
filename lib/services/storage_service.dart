@@ -668,8 +668,26 @@ class StorageService {
   Future<void> setSportsTeamNames(Map<String, String> names) =>
       _prefs.setString(_vk('sports_team_names'), jsonEncode(names));
 
+  /// Adds [names] to the stored team names, keeping every other entry.
+  ///
+  /// Sports follows and the Team mapping screen both write this map, and each
+  /// holds only the teams it has seen. Replacing it meant one writer's save
+  /// dropped the other's entries, which put raw team ids back in the mapping
+  /// screen's saved list.
+  Future<void> mergeSportsTeamNames(Map<String, String> names) async {
+    if (names.isEmpty) return;
+    await setSportsTeamNames({...getSportsTeamNames(), ...names});
+  }
+
   Future<void> setSportsTeamLogos(Map<String, String> logos) =>
       _prefs.setString(_vk('sports_team_logos'), jsonEncode(logos));
+
+  /// Adds [logos] to the stored team logos, keeping every other entry; see
+  /// [mergeSportsTeamNames].
+  Future<void> mergeSportsTeamLogos(Map<String, String> logos) async {
+    if (logos.isEmpty) return;
+    await setSportsTeamLogos({...getSportsTeamLogos(), ...logos});
+  }
 
   /// Last Multiview layout: true = 4 screens (2x2), false = 2 stacked.
   bool getMultiviewQuad() =>

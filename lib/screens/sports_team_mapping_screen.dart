@@ -82,21 +82,20 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
       SportsLeague league, Iterable<SportsTeam> teams) async {
     final names = _storage.getSportsTeamNames();
     final logos = _storage.getSportsTeamLogos();
-    var changed = false;
+    final addedNames = <String, String>{};
+    final addedLogos = <String, String>{};
     for (final team in teams) {
       final key = FollowedTeam(league.id, team.id).key;
-      if (names[key] != team.name) {
-        names[key] = team.name;
-        changed = true;
-      }
+      if (names[key] != team.name) addedNames[key] = team.name;
       if (team.logoUrl != null && logos[key] != team.logoUrl) {
-        logos[key] = team.logoUrl!;
-        changed = true;
+        addedLogos[key] = team.logoUrl!;
       }
     }
-    if (!changed) return;
-    await _storage.setSportsTeamNames(names);
-    await _storage.setSportsTeamLogos(logos);
+    if (addedNames.isEmpty && addedLogos.isEmpty) return;
+    // Merged, never replaced: Sports follows writes the same map for the teams
+    // it saw, and a wholesale write here would drop them.
+    await _storage.mergeSportsTeamNames(addedNames);
+    await _storage.mergeSportsTeamLogos(addedLogos);
   }
 
   Future<void> _backfillNames() async {

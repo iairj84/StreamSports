@@ -140,13 +140,16 @@ void main() {
 
   testWidgets('Apply all writes the league in one pass and closes',
       (tester) async {
+    await storage.setSportsTeamNames({'nba|bos': 'Boston Celtics'});
     await open(tester);
     await tester.tap(find.text('Apply all'));
     await tester.pumpAndSettle();
 
     expect(savedTeams(), {'nfl:sf': 'p::niners', 'nfl:sea': 'p::seahawks'});
-    // Names are kept beside the picks, so the saved list can name its teams.
+    // Names are kept beside the picks, so the saved list can name its teams -
+    // and the league already on file is not dropped by the write.
     expect(storage.getSportsTeamNames()['nfl|sf'], 'San Francisco 49ers');
+    expect(storage.getSportsTeamNames()['nba|bos'], 'Boston Celtics');
     // The screen popped: the host page is back.
     expect(find.text('open'), findsOneWidget);
   });

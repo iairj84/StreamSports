@@ -55,9 +55,13 @@ class SportsFollows {
     return changed;
   }
 
+  // Merged, never replaced: the Team mapping screen writes the same maps for
+  // the whole league it applied, and a wholesale write here dropped those and
+  // left its saved rows reading raw team ids. Names therefore outlive an
+  // unfollow, which is what a shared identity cache should do.
   Future<void> _saveIdentity() async {
-    await _storage.setSportsTeamNames(_names);
-    await _storage.setSportsTeamLogos(_logos);
+    await _storage.mergeSportsTeamNames(_names);
+    await _storage.mergeSportsTeamLogos(_logos);
   }
 
   Future<void> rememberTeams(String league, Iterable<SportsTeam> teams) =>
