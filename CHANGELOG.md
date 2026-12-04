@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.148 — 4 December 2026
+
+- Team mapping: Sports options now opens a screen that proposes the channel named after each team for a whole league, so a dedicated feed like a 49ers channel is used for every game with that team. Review the rows, change or skip any of them, then apply the league at once.
+- A mapped team channel always wins over ordinary matching, and the same screen lists every saved mapping and clears a row, a league or the whole list after a confirm that names the counts. Game picks and rejections stay as they were.
+- Live, Plus and Feed channels are never proposed as a team's channel: they are a different feed, not another copy of the team's.
+
 ## 0.2.147 — 4 December 2026
 
 - TVs that had saved the old built-in sync address move to the new one automatically instead of waiting on a server that no longer exists.
