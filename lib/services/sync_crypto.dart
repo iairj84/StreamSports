@@ -196,12 +196,16 @@ class SyncLink {
   }
 
   /// Null when the viewer typed something that is not a 16-digit code.
+  ///
+  /// Forgiving about pastes: a full `.../pair/copy#1234...` URL, grouped
+  /// `1234 5678 9012 3456`, or OCR text around the digits all resolve to the
+  /// first 16-digit run bounded by non-digits. A 17-digit run is still
+  /// refused so a mistyped code cannot join the wrong household.
   static Future<SyncLink?> fromCode(String typed) async {
-    final value = typed.replaceAll(RegExp(r'[\s-]'), '');
-    if (value.length != digits || !RegExp(r'^\d+$').hasMatch(value)) {
-      return null;
-    }
-    return _forCode(value);
+    final cleaned = typed.replaceAll(RegExp(r'[\s-]'), '');
+    final match = RegExp(r'(?<!\d)\d{16}(?!\d)').firstMatch(cleaned);
+    if (match == null) return null;
+    return _forCode(match.group(0)!);
   }
 
   static Future<SyncLink> _forCode(String value) async {

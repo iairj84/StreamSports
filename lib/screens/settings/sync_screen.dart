@@ -255,7 +255,8 @@ class _SyncScreenState extends State<SyncScreen> {
     }
   }
 
-  /// Another TV: type the 16 digits, collect the sealed secret, verify it reads.
+  /// Another TV: type the 16 digits (or paste a recovery code), collect the
+  /// sealed secret, verify it reads.
   Future<void> _join() async {
     final server = _serverText();
     if (server.isEmpty) {
@@ -263,8 +264,9 @@ class _SyncScreenState extends State<SyncScreen> {
       return;
     }
     final link = await SyncLink.fromCode(_joinCode.text);
-    if (link == null) {
-      setState(() => _error = tr('That code does not look right — 16 digits, like 1234 5678 9012 3456.'));
+    final recoveryKeys = link == null ? await SyncKeys.fromRecoveryCode(_joinCode.text) : null;
+    if (link == null && recoveryKeys == null) {
+      setState(() => _error = tr('That code does not look right — 16 digits, like 1234 5678 9012 3456, or the recovery code.'));
       return;
     }
     setState(() {
@@ -274,15 +276,24 @@ class _SyncScreenState extends State<SyncScreen> {
     });
     final client = SyncClient(base: server);
     try {
-      final sealed = await client.fetchLink(link);
-      if (sealed == null) {
-        if (mounted) {
-          setState(() => _error = tr('That code is wrong, expired or already used. Ask the other TV for a new one.'));
+      SyncKeys? keys = recoveryKeys;
+      if (link != null) {
+        final sealed = await client.fetchLink(link);
+        if (sealed == null) {
+          if (mounted) {
+            setState(() => _error = tr('That code is wrong, expired or already used. Ask the other TV for a new one.'));
+          }
+          return;
         }
-        return;
+        final secret = await link.open(sealed);
+        keys = secret == null ? null : await SyncKeys.fromSecret(secret);
+        if (keys == null) {
+          if (mounted) {
+            setState(() => _error = tr('That code could not be read. Ask the other TV for a new one.'));
+          }
+          return;
+        }
       }
-      final secret = await link.open(sealed);
-      final keys = secret == null ? null : await SyncKeys.fromSecret(secret);
       if (keys == null) {
         if (mounted) {
           setState(() => _error = tr('That code could not be read. Ask the other TV for a new one.'));
@@ -290,7 +301,15 @@ class _SyncScreenState extends State<SyncScreen> {
         return;
       }
       // The secret opens the slot; prove it reads before replacing this TV.
-      await client.fetch(keys: keys, deviceId: 'join-check');
+      // A recovery code that no sync answers means the code is wrong — never
+      // start an empty household under it.
+      final remote = await client.fetch(keys: keys, deviceId: 'join-check');
+      if (!remote.exists) {
+        if (mounted) {
+          setState(() => _error = tr('No sync matches that recovery code yet. Check it, or start a new sync on this TV.'));
+        }
+        return;
+      }
       await _storage.setSyncSecret(base64Encode(keys.secret));
       await _storage.setSyncServer(server);
       await _storage.setSyncCursor('');
@@ -555,6 +574,11 @@ class _SyncScreenState extends State<SyncScreen> {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(tr('Join with a code from another TV'), style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 4),
+              Text(
+                tr('Either the 16-digit code the other TV shows, or the recovery code for this household.'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
               const SizedBox(height: 8),
               TvTextFieldGate(
                 focusNode: _joinCodeFocus,
@@ -562,9 +586,10 @@ class _SyncScreenState extends State<SyncScreen> {
                   controller: _joinCode,
                   focusNode: _joinCodeFocus,
                   readOnly: readOnly,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9\s-]'))],
-                  decoration: InputDecoration(hintText: tr('1234 5678 9012 3456')),
+                  keyboardType: TextInputType.text,
+                  autocorrect: false,
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9A-Za-z\s\-:/#._?=&%]+'))],
+                  decoration: InputDecoration(hintText: tr('1234 5678 9012 3456 or recovery code')),
                   onSubmitted: (_) => _join(),
                 ),
               ),
@@ -733,7 +758,7 @@ class _SyncScreenState extends State<SyncScreen> {
             padding: const EdgeInsets.all(16),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(
-                tr('Write this down. It is the only way back if every TV is replaced — anyone holding it can join the sync.'),
+                tr('Write this down. It is the only way back if every TV is replaced — anyone holding it can join the sync. To pair a TV, open Join on it and type this code; scanning it opens a page that copies it with a phone.'),
                 style: Theme.of(context).textTheme.bodyMedium,
               ),
               const SizedBox(height: 16),
@@ -742,7 +767,8 @@ class _SyncScreenState extends State<SyncScreen> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12)),
                   child: QrImageView(
-                    data: _recoveryCode!,
+                    data:
+                        '${_storage.getSyncServer().replaceAll(RegExp(r'/+$'), '')}/pair/recover#$_recoveryCode',
                     size: 140,
                     errorCorrectionLevel: QrErrorCorrectLevel.M,
                     backgroundColor: Colors.white,

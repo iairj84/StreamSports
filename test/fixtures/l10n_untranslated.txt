@@ -349,10 +349,11 @@ Preview organised Live TV folders
 Showing the first {n} rows; the full tree is longer.
 {folders} folders from {categories} Live TV categories:
 {n} feeds
-1234 5678 9012 3456
+1234 5678 9012 3456 or recovery code
 Check now
 Checked just now — this TV matches the household.
 Checked, but: {message}
+Either the 16-digit code the other TV shows, or the recovery code for this household.
 Favorites, sports picks, channel names and settings follow the household. No account — one TV shows a code, the others type it. Point your phone camera at the code to copy it or send it to someone near the other TV. Playlists join in at the next launch so nothing interrupts what is playing.
 Join
 Join with a code from another TV
@@ -360,6 +361,7 @@ Keep every TV the same
 Keeps its settings, leaves the household
 Last sync needed attention: {message}
 Leave or reset
+No sync matches that recovery code yet. Check it, or start a new sync on this TV.
 No answer from the sync service yet — Check now lists the TVs. This sync holds four at most.
 Nothing to reset — this TV is not linked.
 On the other TV: Sync between TVs → Join, then type this code. It works once and expires in ten minutes.
@@ -389,7 +391,7 @@ Syncing TVs...
 TV {slot}
 TVs on this sync ({n})
 That code could not be read. Ask the other TV for a new one.
-That code does not look right — 16 digits, like 1234 5678 9012 3456.
+That code does not look right — 16 digits, like 1234 5678 9012 3456, or the recovery code.
 That code is wrong, expired or already used. Ask the other TV for a new one.
 That request expired or was already used. Pair with phone again for a new one.
 The Worker URL from setup, the same on every TV. Households that run their own relay change only this.
@@ -408,7 +410,7 @@ This TV uploads what it has; the others join it
 This household
 Type on the other TV
 Waiting for the phone — {time} left
-Write this down. It is the only way back if every TV is replaced — anyone holding it can join the sync.
+Write this down. It is the only way back if every TV is replaced — anyone holding it can join the sync. To pair a TV, open Join on it and type this code; scanning it opens a page that copies it with a phone.
 closing soon…
 https://streamsports-sync.<you>.workers.dev
 today

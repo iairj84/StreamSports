@@ -53,14 +53,19 @@
       statusEl.textContent = 'Copied.';
       statusEl.className = '';
     }
-    function fallback() {
-      // Clipboard API refused (e.g. non-HTTPS origin): select the digits so
-      // the viewer can copy them by hand. Nothing leaves this page.
-      var range = document.createRange();
-      range.selectNodeContents(codeEl);
-      var selection = window.getSelection();
-      selection.removeAllRanges();
-      selection.addRange(range);
+    function legacyCopy() {
+      // Android WebView / older Chrome: execCommand on a div selection is
+      // unreliable, so copy from a temporary textarea instead. Nothing
+      // leaves this page.
+      var ta = document.createElement('textarea');
+      ta.value = digits;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '0';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
       try {
         var ok = document.execCommand('copy');
         statusEl.textContent = ok ? 'Copied.' : 'Long-press the code, then copy it by hand.';
@@ -68,11 +73,12 @@
         statusEl.textContent = 'Long-press the code, then copy it by hand.';
       }
       statusEl.className = '';
+      document.body.removeChild(ta);
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(digits).then(done, fallback);
+      navigator.clipboard.writeText(digits).then(done, legacyCopy);
     } else {
-      fallback();
+      legacyCopy();
     }
   });
 })();

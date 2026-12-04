@@ -362,6 +362,7 @@ async function handleDevices(request, env, id) {
 
 import copyPage from './pages/copy.html';
 import pastePage from './pages/paste.html';
+import recoverPage from './pages/recover.html';
 
 function pageResponse(html) {
   return new Response(html, {
@@ -442,6 +443,7 @@ export default {
     if (url.pathname === '/health') return json(200, { ok: true });
     if (request.method === 'GET' && url.pathname === '/pair/copy') return pageResponse(copyPage);
     if (request.method === 'GET' && url.pathname === '/pair/paste') return pageResponse(pastePage);
+    if (request.method === 'GET' && url.pathname === '/pair/recover') return pageResponse(recoverPage);
     if (rateLimited(request, now)) return fail(429, 'rate');
 
     const parts = url.pathname.split('/').filter(Boolean);

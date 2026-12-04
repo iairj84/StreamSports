@@ -92,6 +92,11 @@ fetched, posted, or logged — view-source shows nothing per-household.
 - `GET /api/pickup/<id>`: 404 when missing/expired (deleting the row);
   single-use: valid read deletes the row, returns the digits with
   `cache-control: no-store`.
+- `GET /pair/recover`: the same shape for the household's recovery code, so
+  the recovery QR opens a page that copies it instead of decoding to a text
+  blob a phone camera cannot use. Join accepts either code (16 digits first,
+  then `SyncKeys.fromRecoveryCode`) and refuses a recovery code that no sync
+  answers rather than creating an empty household under it.
 - `GET /pair/copy`, `GET /pair/paste`: static pages, no per-household data
   server-side, `no-store`. Pickup id and digits live only in fragments.
   Built as `worker/src/pages/*.html`, imported into the Worker entry as

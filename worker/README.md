@@ -37,7 +37,7 @@ paired TV, `X-Sync-Device` (a random per-device id, 8–64 chars).
 | `GET /api/sync/<id>/devices` | live slots, with `you` on the caller's own |
 | `PUT` / `GET /api/link/<id>` | a 10-minute, single-use link code envelope |
 | `PUT` / `GET /api/pickup/<id>` | a 5-minute, single-use 16-digit stage for phone pairing |
-| `GET /pair/copy`, `GET /pair/paste` | static phone pages; secrets stay in URL fragments, `no-store` |
+| `GET /pair/copy`, `GET /pair/paste`, `GET /pair/recover` | static phone pages; secrets stay in URL fragments, `no-store` |
 
 `PUT` with `X-Sync-Revoke: 1` overwrites the snapshot with an opaque reset marker,
 drops every device slot and answers `410` for 30 days afterwards.

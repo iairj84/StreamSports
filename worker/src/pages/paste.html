@@ -51,8 +51,17 @@
   }
 
   function parseDigits(typed) {
-    var value = typed.replace(/[\s-]/g, '');
-    return /^\d{16}$/.test(value) ? value : null;
+    // Forgiving about pastes: a full .../pair/copy#1234... URL, grouped
+    // digits, or OCR text around the digits all resolve to the first
+    // 16-digit run bounded by non-digits.
+    var cleaned = typed.replace(/[\s-]/g, '');
+    var m = cleaned.match(/\d{16}/);
+    if (!m) return null;
+    var i = m.index;
+    var before = i > 0 ? cleaned[i - 1] : '';
+    var after = cleaned[i + 16] || '';
+    if (/\d/.test(before) || /\d/.test(after)) return null;
+    return m[0];
   }
 
   function fail(message) {

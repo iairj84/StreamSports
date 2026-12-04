@@ -2176,3 +2176,38 @@ skill is not installed in this environment, so this is the recorded review):
   rate bucket covers the API (static pages bypass it — no DB cost).
 - Cron sweeps expired pickup rows alongside link rows; a TV polls at most
   ~120 cheap GETs per session, inside the hourly budget.
+
+## The recovery code needed a page, not a QR of itself
+
+The recovery code's QR encoded the 26 Crockford characters as plain text. That
+looks like a handoff and is not one: a phone camera shows a text blob with
+nothing to tap, no copy button and no way to send it on, so pairing with the
+recovery code meant reading 26 characters off a TV across the room. The join
+field was worse — `TextInputType.number` with a digits-only formatter, so the
+one code that survives every TV being replaced could not even be typed on the
+TV that needed it.
+
+Three changes, one per break in that chain:
+
+- The QR now carries `<server>/pair/recover#<code>` and the Worker serves that
+  page. Scanning it opens the code big, with a Copy button; the fragment still
+  never reaches the server, as with the copy and paste pages.
+- Join accepts either code: 16 digits is tried first (it is the common case and
+  costs one HKDF), then `SyncKeys.fromRecoveryCode`. The field is
+  `TextInputType.text` with an alphanumeric + URL-character allowlist, because
+  every phone path ends in a paste that may carry a whole URL.
+- `SyncLink.fromCode` and the paste page both pull the first 16-digit run
+  bounded by non-digits out of whatever was pasted — the `.../pair/copy#...`
+  URL, grouped digits, or OCR text with words around it. A 17-digit run is
+  still refused, so a mistyped code cannot address a neighbouring slot.
+
+Android needed the copy fallback rewritten too: `document.execCommand('copy')`
+on a `<div>` selection is refused in Chrome and WebViews on Android, which is
+why "Copy" appeared to do nothing on a real phone. Both pages now copy from a
+temporary textarea, which is the path that works there.
+
+A recovery code that no sync answers is refused before anything is written. It
+derives a valid id and a valid key from any 26 Crockford characters, so without
+that check a typo would silently create an empty household under an id the
+other TVs will never reach — the failure would surface later as "my other TV
+joined nothing" instead of "that code is wrong".

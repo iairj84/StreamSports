@@ -258,7 +258,7 @@ test('unknown pickup ids are 404', async () => {
 });
 
 test('pair pages serve HTML with no-store', async () => {
-  for (const path of ['/pair/copy', '/pair/paste']) {
+  for (const path of ['/pair/copy', '/pair/paste', '/pair/recover']) {
     const response = await fetch(`${BASE}${path}`);
     assert.equal(response.status, 200, path);
     assert.match(response.headers.get('content-type') || '', /text\/html/);

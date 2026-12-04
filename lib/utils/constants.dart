@@ -326,7 +326,7 @@ class AppConstants {
   static const String keySyncServer = 'vesper_sync_server';
   static const String defaultSyncServer = String.fromEnvironment(
     'SYNC_SERVER',
-    defaultValue: 'https://streamsports-sync.mattmasters.workers.dev',
+    defaultValue: 'https://streamsports-sync.streamsports.workers.dev',
   );
 
   /// UI language for the whole device (not per viewer): 'auto' follows the
