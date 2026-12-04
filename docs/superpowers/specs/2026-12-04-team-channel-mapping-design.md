@@ -206,16 +206,27 @@ left exactly as they are.
    leave `HD` in place. `SportsChannelMatcher._teamPhrases` gives the phrases a
    team may be called by: full name, nickname, abbreviation, plus the club-marker
    and short-code aliases the matcher already builds (`49ers`, `SF`, `SFO`).
-   A proposal requires the channel's token set to **equal** one of those phrases —
-   never substring, never fuzzy. `49ers Talk` and `Niners Rewind` reduce to extra
-   tokens, so they are not proposals.
+   A proposal requires the channel's token set to **equal** one of those phrases
+   after at most two trailing **provider decorations** are dropped — never
+   substring, never fuzzy. The decoration set is closed and lives beside the
+   proposal code, not in `_qualityTokens` (channel linking shares that one):
+   `VIP`, `BACKUP`, `BKP`, `ALT`, `ALTERNATE`, `FEED`, `MAIN`, `24/7`, `PLUS`,
+   `LIVE`, and a pure trailing number (`1`–`9`).
+
+   Trailing only, and bounded, so a talk show cannot pass: `San Francisco 49ers
+   VIP`, `San Francisco 49ers Backup 1` and `SPT | San Francisco 49ers HD` all
+   reduce to the team, while `49ers Talk`, `Niners Rewind` and `49ers vs
+   Seahawks` keep a word that is not decoration and are not proposals. The
+   unstripped token set is tried first, so a name that genuinely ends in one of
+   those words still matches itself; the review row always shows the channel's
+   full name, so a VIP or Backup copy is visible before it is applied.
 2. Ambiguity fails closed: a bare `Panthers` with no league evidence is not
    proposed for the NFL team (two leagues have one), and a channel whose category
    names the league is preferred when it does. A team with no exact match simply
    has no proposal.
 3. Duplicates collapse to one channel per team, preferring: the preferred
    playlist (`getSportsPreferredPlaylistId`), then non-SD over SD, then the
-   lower channel number.
+   provider's own order (there is no channel-number field to sort by).
 4. Scope: channels from `playlist.sportsMatchChannels`, minus playlists the
    viewer excluded from sports matching (`sportsSearchExcludedPlaylistIds`) —
    a mapping is a sports suggestion like any other. (If an existing mapping
