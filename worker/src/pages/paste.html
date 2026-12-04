@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send the code to the TV</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         background: #101014; color: #f2f2f5; font-family: system-ui, -apple-system, sans-serif; padding: 24px; }
+  main { max-width: 420px; width: 100%; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { color: #b9b9c4; font-size: 15px; }
+  input { font-size: 24px; letter-spacing: 2px; font-variant-numeric: tabular-nums; text-align: center;
+          width: 100%; box-sizing: border-box; padding: 14px 12px; border-radius: 12px;
+          border: 1px solid #33333d; background: #1c1c22; color: #f2f2f5; margin: 20px 0 12px; }
+  button { font-size: 17px; padding: 12px 28px; border-radius: 10px; border: 0;
+           background: #4f7cff; color: #fff; }
+  button:active { background: #3d64d8; }
+  button:disabled { background: #33333d; color: #8a8a95; }
+  #status { min-height: 22px; margin-top: 12px; font-size: 14px; }
+  #status.ok { color: #9fe6a0; }
+  #status.error { color: #ff9d9d; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Send the code to the TV</h1>
+  <p id="hint">Paste the 16 digits from the other TV, then send.</p>
+  <input id="code" inputmode="numeric" autocomplete="off" autocapitalize="off"
+         spellcheck="false" placeholder="1234 5678 9012 3456" aria-label="16-digit pairing code">
+  <br>
+  <button id="send" type="button">Send to TV</button>
+  <p id="status" role="status"></p>
+</main>
+<script>
+(function () {
+  'use strict';
+  var input = document.getElementById('code');
+  var sendBtn = document.getElementById('send');
+  var statusEl = document.getElementById('status');
+  // The pickup id travels in the fragment only: browsers never send it, and
+  // this script only ever places the validated id in the PUT path below.
+  var pickupId = (location.hash || '').replace(/^#+/, '').trim();
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(pickupId)) {
+    statusEl.textContent = 'That link does not look right — open it from the TV\u2019s QR code.';
+    statusEl.className = 'error';
+    sendBtn.disabled = true;
+    input.disabled = true;
+    return;
+  }
+
+  function parseDigits(typed) {
+    var value = typed.replace(/[\s-]/g, '');
+    return /^\d{16}$/.test(value) ? value : null;
+  }
+
+  function fail(message) {
+    statusEl.textContent = message;
+    statusEl.className = 'error';
+    sendBtn.disabled = false;
+  }
+
+  sendBtn.addEventListener('click', function () {
+    // Same forgiving parse as the TV: spaces and dashes are ignored.
+    var digits = parseDigits(input.value);
+    if (digits == null) {
+      fail('That code does not look right — 16 digits, like 1234 5678 9012 3456.');
+      return;
+    }
+    sendBtn.disabled = true;
+    statusEl.textContent = 'Sending…';
+    statusEl.className = '';
+    // Only origin + the validated id: the fragment itself never goes on the wire.
+    var url = location.origin + '/api/pickup/' + encodeURIComponent(pickupId);
+    fetch(url, { method: 'PUT', body: digits }).then(function (response) {
+      if (response.status === 204) {
+        statusEl.textContent = 'Sent. The TV joins itself — watch it confirm.';
+        statusEl.className = 'ok';
+        input.disabled = true;
+        return;
+      }
+      if (response.status === 400) {
+        fail('That code does not look right — 16 digits, like 1234 5678 9012 3456.');
+      } else if (response.status === 404) {
+        fail('That request expired or was already used. Ask the TV for a new one.');
+      } else if (response.status === 429) {
+        fail('The sync service is busy. Try again in a few minutes.');
+      } else {
+        fail('The TV could not be reached. Check the connection and try again.');
+      }
+    }, function () {
+      fail('The TV could not be reached. Check the connection and try again.');
+    });
+  });
+})();
+</script>
+</body>
+</html>

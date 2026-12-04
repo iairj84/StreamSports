@@ -24,6 +24,7 @@ import 'channel_names_screen.dart';
 import 'channel_linking_screen.dart';
 import 'backup_screen.dart';
 import 'settings_from_phone_screen.dart';
+import 'sync_screen.dart';
 
 enum SettingsAction {
   live,
@@ -171,6 +172,11 @@ class SettingsMenuScreen extends StatelessWidget {
                           'Transfer to another device',
                           'Copy playlists, settings and sports picks over Wi-Fi',
                           const DeviceTransferScreen()),
+                      link(
+                          Icons.cloud_sync_outlined,
+                          'Sync between TVs',
+                          'Keep favorites, sports and settings the same on every TV',
+                          const SyncScreen()),
                       link(
                           Icons.settings_backup_restore,
                           'Backup & restore',

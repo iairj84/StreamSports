@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StreamSports pairing code</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+         background: #101014; color: #f2f2f5; font-family: system-ui, -apple-system, sans-serif; padding: 24px; }
+  main { max-width: 420px; width: 100%; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { color: #b9b9c4; font-size: 15px; }
+  #code { font-size: 34px; letter-spacing: 2px; font-variant-numeric: tabular-nums;
+          background: #1c1c22; border: 1px solid #33333d; border-radius: 12px;
+          padding: 18px 12px; margin: 20px 0; user-select: all; }
+  button { font-size: 17px; padding: 12px 28px; border-radius: 10px; border: 0;
+           background: #4f7cff; color: #fff; }
+  button:active { background: #3d64d8; }
+  #status { min-height: 22px; margin-top: 12px; font-size: 14px; color: #9fe6a0; }
+  #status.error { color: #ff9d9d; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pairing code</h1>
+  <p>Type these digits into the other TV, or copy them:</p>
+  <div id="code" aria-live="polite"></div>
+  <button id="copy" type="button">Copy</button>
+  <p id="status" role="status"></p>
+</main>
+<script>
+(function () {
+  'use strict';
+  var codeEl = document.getElementById('code');
+  var statusEl = document.getElementById('status');
+  var copyBtn = document.getElementById('copy');
+  // The digits travel in the fragment only: browsers never send it anywhere.
+  var raw = (location.hash || '').replace(/^#+/, '').trim();
+  var digits = raw.replace(/[\s-]/g, '');
+  if (!/^\d{16}$/.test(digits)) {
+    codeEl.textContent = '–––– –––– –––– ––––';
+    statusEl.textContent = 'That link does not look right — open it from the TV\u2019s QR code.';
+    statusEl.className = 'error';
+    copyBtn.disabled = true;
+    return;
+  }
+  var grouped = digits.replace(/(\d{4})(?=\d)/g, '$1 ');
+  codeEl.textContent = grouped;
+
+  copyBtn.addEventListener('click', function () {
+    function done() {
+      statusEl.textContent = 'Copied.';
+      statusEl.className = '';
+    }
+    function fallback() {
+      // Clipboard API refused (e.g. non-HTTPS origin): select the digits so
+      // the viewer can copy them by hand. Nothing leaves this page.
+      var range = document.createRange();
+      range.selectNodeContents(codeEl);
+      var selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      try {
+        var ok = document.execCommand('copy');
+        statusEl.textContent = ok ? 'Copied.' : 'Long-press the code, then copy it by hand.';
+      } catch (e) {
+        statusEl.textContent = 'Long-press the code, then copy it by hand.';
+      }
+      statusEl.className = '';
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(digits).then(done, fallback);
+    } else {
+      fallback();
+    }
+  });
+})();
+</script>
+</body>
+</html>

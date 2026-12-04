@@ -310,6 +310,25 @@ class AppConstants {
   /// delete it. Device-only: never part of a transfer.
   static const String keyCloudTransfer = 'vesper_cloud_transfer';
 
+  /// Cloud sync between this household's TVs (no account): the 16-byte sync
+  /// secret as base64, this TV's random device id, and the last agreed snapshot
+  /// plus what the preferences held then (`{"version":…, "values":…,
+  /// "stamps":…, "applied":…}`). The secret, the device and the cursor never
+  /// leave this TV — not in a transfer, not in a sync payload.
+  static const String keySyncSecret = 'vesper_sync_secret';
+  static const String keySyncDevice = 'vesper_sync_device';
+  static const String keySyncCursor = 'vesper_sync_cursor';
+
+  /// Where the sync store lives. Defaults to the hosted relay so a TV just
+  /// works — the Sync screen's address field stays as an override for a
+  /// self-hosted Worker or a Pi on the LAN. Override the default at build
+  /// time with `--dart-define=SYNC_SERVER=https://...` for a different fork.
+  static const String keySyncServer = 'vesper_sync_server';
+  static const String defaultSyncServer = String.fromEnvironment(
+    'SYNC_SERVER',
+    defaultValue: 'https://streamsports-sync.mattmasters.workers.dev',
+  );
+
   /// UI language for the whole device (not per viewer): 'auto' follows the
   /// system language, or a language code ('en', 'fr', 'es', 'it'). See lib/l10n/l10n.dart.
   static const String keyLanguage = 'vesper_language';

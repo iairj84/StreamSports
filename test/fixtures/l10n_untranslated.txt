@@ -349,3 +349,66 @@ Preview organised Live TV folders
 Showing the first {n} rows; the full tree is longer.
 {folders} folders from {categories} Live TV categories:
 {n} feeds
+1234 5678 9012 3456
+Check now
+Checked just now — this TV matches the household.
+Checked, but: {message}
+Favorites, sports picks, channel names and settings follow the household. No account — one TV shows a code, the others type it. Point your phone camera at the code to copy it or send it to someone near the other TV. Playlists join in at the next launch so nothing interrupts what is playing.
+Join
+Join with a code from another TV
+Keep every TV the same
+Keeps its settings, leaves the household
+Last sync needed attention: {message}
+Leave or reset
+No answer from the sync service yet — Check now lists the TVs. This sync holds four at most.
+Nothing to reset — this TV is not linked.
+On the other TV: Sync between TVs → Join, then type this code. It works once and expires in ten minutes.
+Pair with phone instead
+Phone camera reads it too — scan to open the page, copy the digits, or send them to someone near the other TV.
+Pull the latest, push this TV’s changes
+Recovery code
+Refresh list
+Reset sync for every TV
+Reset sync for every TV?
+Scan with the phone, then send the code
+Scan with your phone, send the code here
+Seen {days}
+Set the sync address first — it is the Worker URL from setup.
+Show a code for another TV
+Single use, expires in ten minutes
+Start a new sync on this TV
+Start or join
+Stop syncing
+Stop syncing this TV
+Stop syncing this TV?
+Sync address
+Sync address saved.
+Sync between TVs
+Sync was reset. The other TVs join again with a new code from this TV.
+Syncing TVs...
+TV {slot}
+TVs on this sync ({n})
+That code could not be read. Ask the other TV for a new one.
+That code does not look right — 16 digits, like 1234 5678 9012 3456.
+That code is wrong, expired or already used. Ask the other TV for a new one.
+That request expired or was already used. Pair with phone again for a new one.
+The Worker URL from setup, the same on every TV. Households that run their own relay change only this.
+The code could not be made. Try again.
+The household snapshot is replaced and every other TV must join again with a new code. Do this only when something is stuck.
+The other TVs must join again
+The sync could not start. Check the address and try again.
+The sync screen could not load.
+This TV
+This TV could not join. Check the address and try a new code.
+This TV joined the sync. Its favorites and settings now match the household.
+This TV keeps its own favorites and settings, but stops following the household. The other TVs are unchanged.
+This TV no longer syncs. Join again any time with a code from another TV.
+This TV started a new sync. On the next TV, choose Join and type the code this TV shows.
+This TV uploads what it has; the others join it
+This household
+Type on the other TV
+Waiting for the phone — {time} left
+Write this down. It is the only way back if every TV is replaced — anyone holding it can join the sync.
+closing soon…
+https://streamsports-sync.<you>.workers.dev
+today

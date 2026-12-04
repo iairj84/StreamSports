@@ -1,0 +1,18 @@
+{
+  // StreamSports cloud sync store. Ciphertext only: the Worker never sees a
+  // preference, a channel name or a playlist login.
+  "name": "streamsports-sync",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "streamsports-sync",
+      "database_id": "009ee651-857c-4cea-a1e7-cfabc292ef55"
+    }
+  ],
+  "triggers": {
+    "crons": ["*/5 * * * *"]
+  },
+  "rules": [{ "type": "Text", "globs": ["**/*.html"], "fallthrough": true }]
+}

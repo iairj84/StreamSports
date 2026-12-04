@@ -1,0 +1,236 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:nox_iptv/services/sync_merge.dart';
+import 'package:nox_iptv/utils/constants.dart';
+
+SyncSnapshot snap(Map<String, Object?> values, [Map<String, int> stamps = const {}]) =>
+    SyncSnapshot(values: values, stamps: stamps);
+
+SyncMergeResult merge(
+  Map<String, Object?> base,
+  Map<String, Object?> ours,
+  Map<String, Object?> theirs, {
+  Map<String, int> oursStamps = const {},
+  Map<String, int> theirsStamps = const {},
+}) =>
+    mergeSyncSnapshots(
+      base: snap(base),
+      ours: snap(ours, oursStamps),
+      theirs: snap(theirs, theirsStamps),
+    );
+
+void main() {
+  test('a key only they changed comes across', () {
+    final result = merge(
+      {AppConstants.keyLanguage: 'en'},
+      {AppConstants.keyLanguage: 'en'},
+      {AppConstants.keyLanguage: 'fr'},
+    );
+    expect(result.values[AppConstants.keyLanguage], 'fr');
+    expect(result.conflicts, isEmpty);
+  });
+
+  test('a key only we changed is kept', () {
+    final result = merge(
+      {AppConstants.keyLanguage: 'en'},
+      {AppConstants.keyLanguage: 'it'},
+      {AppConstants.keyLanguage: 'en'},
+    );
+    expect(result.values[AppConstants.keyLanguage], 'it');
+  });
+
+  test('two scalar edits resolve by the newer stamp and are reported', () {
+    final newer = merge(
+      {AppConstants.keyLanguage: 'en'},
+      {AppConstants.keyLanguage: 'it'},
+      {AppConstants.keyLanguage: 'fr'},
+      oursStamps: {AppConstants.keyLanguage: 200},
+      theirsStamps: {AppConstants.keyLanguage: 100},
+    );
+    expect(newer.values[AppConstants.keyLanguage], 'it');
+    expect(newer.conflicts, [AppConstants.keyLanguage]);
+
+    final older = merge(
+      {AppConstants.keyLanguage: 'en'},
+      {AppConstants.keyLanguage: 'it'},
+      {AppConstants.keyLanguage: 'fr'},
+      oursStamps: {AppConstants.keyLanguage: 100},
+      theirsStamps: {AppConstants.keyLanguage: 200},
+    );
+    expect(older.values[AppConstants.keyLanguage], 'fr');
+  });
+
+  test('favourites union both additions and honour a removal', () {
+    const key = AppConstants.keyFavorites;
+    final result = merge(
+      {key: ['a', 'b']},
+      {key: ['a', 'b', 'c']}, // we added c
+      {key: ['b', 'd']}, // they added d, removed a
+    );
+    final favourites = (result.values[key]! as List).cast<String>();
+    expect(favourites, containsAll(['b', 'c', 'd']));
+    expect(favourites, isNot(contains('a')), reason: 'a removal wins over a stale copy');
+  });
+
+  test('favourites stored as a JSON string stay a JSON string', () {
+    const key = AppConstants.keyFavorites;
+    final result = merge(
+      {key: jsonEncode(['a'])},
+      {key: jsonEncode(['a', 'b'])},
+      {key: jsonEncode(['a', 'z'])},
+    );
+    final raw = result.values[key];
+    expect(raw, isA<String>());
+    expect((jsonDecode(raw! as String) as List).cast<String>(),
+        containsAll(['a', 'b', 'z']));
+  });
+
+  test('group order is never interleaved: the newer edit wins whole', () {
+    const key = AppConstants.keyGroupOrder;
+    final result = merge(
+      {key: ['one', 'two']},
+      {key: ['two', 'one']},
+      {key: ['one', 'two', 'three']},
+      oursStamps: {key: 100},
+      theirsStamps: {key: 300},
+    );
+    expect(result.values[key], ['one', 'two', 'three']);
+  });
+
+  test('My Teams keeps follow order and resolves by stamp', () {
+    const key = AppConstants.keySportsFollowedTeams;
+    final result = merge(
+      {key: ['nhl|mtl']},
+      {key: ['nhl|mtl', 'nba|bos']},
+      {key: ['nhl|mtl', 'nfl|buf']},
+      oursStamps: {key: 500},
+      theirsStamps: {key: 400},
+    );
+    expect(result.values[key], ['nhl|mtl', 'nba|bos']);
+  });
+
+  test('a per-viewer suffix still resolves to the right merge kind', () {
+    const key = '${AppConstants.keySportsFollowedTeams}${AppConstants.viewerKeySuffix}x1';
+    expect(defaultSyncKeyKind(key), SyncKeyKind.orderedList);
+    expect(defaultSyncKeyKind(AppConstants.keyFavorites), SyncKeyKind.setOfStrings);
+    expect(defaultSyncKeyKind(AppConstants.keySportsChannelPicks),
+        SyncKeyKind.jsonEntries);
+    expect(defaultSyncKeyKind(AppConstants.keyPlaylists), SyncKeyKind.jsonById);
+    expect(defaultSyncKeyKind(AppConstants.keyLanguage), SyncKeyKind.scalar);
+  });
+
+  test('playlists merge per id: additions from both sides survive', () {
+    const key = AppConstants.keyPlaylists;
+    final base = jsonEncode([
+      {'id': 'p1', 'name': 'Main'},
+    ]);
+    final ours = jsonEncode([
+      {'id': 'p1', 'name': 'Main'},
+      {'id': 'p2', 'name': 'Bedroom'},
+    ]);
+    final theirs = jsonEncode([
+      {'id': 'p1', 'name': 'Main'},
+      {'id': 'p3', 'name': 'Kitchen'},
+    ]);
+    final result = merge({key: base}, {key: ours}, {key: theirs});
+    final ids = (jsonDecode(result.values[key]! as String) as List)
+        .map((e) => (e as Map)['id'])
+        .toList();
+    expect(ids, containsAll(['p1', 'p2', 'p3']));
+    expect(result.conflicts, isEmpty);
+  });
+
+  test('a playlist removed on one side and untouched on the other stays removed', () {
+    const key = AppConstants.keyPlaylists;
+    final base = jsonEncode([
+      {'id': 'p1', 'name': 'Main'},
+      {'id': 'p2', 'name': 'Old'},
+    ]);
+    final ours = jsonEncode([
+      {'id': 'p1', 'name': 'Main'},
+    ]);
+    final result = merge({key: base}, {key: ours}, {key: base});
+    final ids = (jsonDecode(result.values[key]! as String) as List)
+        .map((e) => (e as Map)['id'])
+        .toList();
+    expect(ids, ['p1']);
+  });
+
+  test('the same playlist edited on both sides takes the newer one and says so', () {
+    const key = AppConstants.keyPlaylists;
+    final base = jsonEncode([
+      {'id': 'p1', 'name': 'Main'},
+    ]);
+    final ours = jsonEncode([
+      {'id': 'p1', 'name': 'Living room'},
+    ]);
+    final theirs = jsonEncode([
+      {'id': 'p1', 'name': 'Den'},
+    ]);
+    final result = merge({key: base}, {key: ours}, {key: theirs},
+        oursStamps: {key: 900}, theirsStamps: {key: 100});
+    expect((jsonDecode(result.values[key]! as String) as List).first['name'],
+        'Living room');
+    expect(result.conflicts, [key]);
+  });
+
+  test('team channel picks merge per entry and never carry rejected', () {
+    const key = AppConstants.keySportsChannelPicks;
+    final base = jsonEncode({
+      'events': {'e1': {'c': 'chan-a', 't': 1}},
+      'teams': {'nhl|mtl': 'tsn1'},
+      'rejected': {'e1:1': {'chan-b': 9999999999999}},
+    });
+    // We add a team pick; they add a different one and change a shared one.
+    final ours = jsonEncode({
+      'events': {'e1': {'c': 'chan-a', 't': 1}},
+      'teams': {'nhl|mtl': 'tsn1', 'nba|bos': 'nbc'},
+      'rejected': {'e1:1': {'chan-b': 9999999999999}},
+    });
+    final theirs = jsonEncode({
+      'events': {'e1': {'c': 'chan-a', 't': 1}},
+      'teams': {'nhl|mtl': 'tsn1', 'nfl|buf': 'cbs', 'nba|bos': 'espn'},
+      'rejected': {'e1:1': {'chan-z': 1234}},
+    });
+    final result = merge({key: base}, {key: ours}, {key: theirs},
+        oursStamps: {key: 50}, theirsStamps: {key: 90});
+    final merged = jsonDecode(result.values[key]! as String) as Map;
+    expect(merged['teams']['nfl|buf'], 'cbs', reason: 'their addition lands');
+    expect(merged['teams']['nba|bos'], 'espn', reason: 'theirs is newer');
+    expect(merged['teams']['nhl|mtl'], 'tsn1', reason: 'untouched entry is kept');
+    expect(merged['rejected'], {'e1:1': {'chan-b': 9999999999999}},
+        reason: 'rejected is device-local and comes from ours, never theirs');
+    expect(result.conflicts, [key], reason: 'the nba|bos clash is reported');
+  });
+
+  test('a key removed on one side and left alone on the other disappears', () {
+    final result = merge(
+      {AppConstants.keySportsShowOdds: true},
+      {AppConstants.keySportsShowOdds: true},
+      <String, Object?>{},
+    );
+    expect(result.values.containsKey(AppConstants.keySportsShowOdds), isFalse);
+  });
+
+  test('a key removed on one side but changed on the other is kept and reported', () {
+    final result = merge(
+      {AppConstants.keySportsShowOdds: true},
+      <String, Object?>{},
+      {AppConstants.keySportsShowOdds: false},
+    );
+    expect(result.values[AppConstants.keySportsShowOdds], false);
+    expect(result.conflicts, [AppConstants.keySportsShowOdds]);
+  });
+
+  test('a joining device merges its lists in without losing anything', () {
+    const key = AppConstants.keyFavorites;
+    final result = merge(
+      <String, Object?>{}, // no base: first sync on this TV
+      {key: ['mine']},
+      {key: ['theirs']},
+    );
+    final favourites = (result.values[key]! as List).cast<String>();
+    expect(favourites, containsAll(['mine', 'theirs']));
+  });
+}

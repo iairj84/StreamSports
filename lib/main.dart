@@ -16,6 +16,7 @@ import 'screens/tv_home_screen.dart';
 import 'screens/welcome_add_playlist_screen.dart';
 import 'services/app_preferences.dart';
 import 'services/catalog_database.dart';
+import 'services/cloud_sync_service.dart';
 import 'services/database_runtime.dart';
 import 'services/device_memory_service.dart';
 import 'services/epg_service.dart';
@@ -88,7 +89,8 @@ class NoxIptvApp extends StatefulWidget {
   State<NoxIptvApp> createState() => _NoxIptvAppState();
 }
 
-class _NoxIptvAppState extends State<NoxIptvApp> {
+class _NoxIptvAppState extends State<NoxIptvApp>
+    with WidgetsBindingObserver {
   // Nullable rather than `late final`: the startup error screen's Retry has to
   // run bootstrap a second time, and a late final can only be assigned once
   // (a retry used to fail with LateInitializationError instead of recovering).
@@ -99,6 +101,7 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
   EpgService? _epgServiceInstance;
   PlaybackService? _playbackServiceInstance;
   AppUpdateService? _appUpdateServiceInstance;
+  CloudSyncService? _cloudSyncInstance;
 
   StorageService get _storage => _storageInstance!;
   CatalogDatabase get _catalogDb => _catalogDbInstance!;
@@ -107,6 +110,7 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
   EpgService get _epgService => _epgServiceInstance!;
   PlaybackService get _playbackService => _playbackServiceInstance!;
   AppUpdateService get _appUpdateService => _appUpdateServiceInstance!;
+  CloudSyncService get _cloudSync => _cloudSyncInstance!;
 
   bool _bootstrapping = false;
   bool _ready = false;
@@ -160,7 +164,18 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _bootstrap();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // A session ends with the store up to date instead of waiting on a timer
+    // that will never fire again.
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden) {
+      unawaited(_cloudSyncInstance?.flush());
+    }
   }
 
   Future<void> _bootstrap() async {
@@ -181,6 +196,12 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
       await _storage.init();
       // Applied before the first player exists; Settings re-applies it.
       applyPlaybackBufferPreset(_storage.getPlaybackBuffer());
+      _cloudSyncInstance = CloudSyncService(_storage);
+      // One pull before anything reads the preferences: a change made on
+      // another TV is already here when the services load. Capped, and local
+      // data wins every failure, so a slow store never blocks the splash.
+      if (mounted) setState(() => _splashStatus = tr('Syncing TVs...'));
+      await _cloudSync.syncBeforeLoad();
       ChannelRenames.bind(_storage);
       if (mounted) setState(() => _splashStatus = tr('Loading settings...'));
       LiveResumeHint.pillEnabled.value = _storage.getShowResumePill();
@@ -236,6 +257,12 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
         _pendingWelcomeChoice = await _confirmNewUserWantsPlaylist();
       }
       if (mounted) setState(() => _ready = true);
+      // Live keys now apply the moment they arrive; the fingerprint tick
+      // sends this TV's own changes. Both need the services above.
+      _cloudSync
+        ..attachLive(
+            playlistManager: _playlistManager, preferences: _preferences)
+        ..start();
       // The dictionary's first build scans the whole programme table in one
       // transaction on the guide's only connection, so it waits for the
       // first painted frame instead of joining the matcher warm-up below.
@@ -309,10 +336,12 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
     final playback = _playbackServiceInstance;
     final manager = _playlistManagerInstance;
     final preferences = _preferencesInstance;
+    final cloudSync = _cloudSyncInstance;
     _epgServiceInstance = null;
     _playbackServiceInstance = null;
     _playlistManagerInstance = null;
     _preferencesInstance = null;
+    _cloudSyncInstance = null;
     _storageInstance = null;
     _catalogDbInstance = null;
     _appUpdateServiceInstance = null;
@@ -328,10 +357,14 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
     try {
       preferences?.dispose();
     } catch (_) {}
+    try {
+      cloudSync?.stop();
+    } catch (_) {}
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _disposeServices();
     super.dispose();
   }
@@ -570,6 +603,7 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
         ChangeNotifierProvider<PlaybackService>.value(value: _playbackService),
         ChangeNotifierProvider<AppUpdateService>.value(
             value: _appUpdateService),
+        Provider<CloudSyncService>.value(value: _cloudSync),
       ],
       child: _buildReadyContent(context),
     );
@@ -587,7 +621,13 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
           debugShowCheckedModeBanner: false,
           scaffoldMessengerKey: _scaffoldMessengerKey,
           navigatorKey: _navigatorKey,
-          navigatorObservers: [appRouteObserver],
+          navigatorObservers: [
+            appRouteObserver,
+            // Leaving the player or Settings ends the editing session, so the
+            // store is updated now instead of on the next 60-second tick.
+            _CloudSyncFlushObserver(
+                () => _cloudSyncInstance?.flush() ?? Future.value()),
+          ],
           // Flutter's own widget strings (text-selection menu, tooltips)
           // follow the app language, not the device's (see L10n).
           locale: L10n.locale,
@@ -622,5 +662,19 @@ class _NoxIptvAppState extends State<NoxIptvApp> {
         );
       },
     );
+  }
+}
+
+/// Flushes pending cloud-sync changes when a route closes. Leaving the player
+/// or Settings ends the editing session, so the store is updated now instead
+/// of on the next 60-second tick; a round with nothing new costs no request.
+class _CloudSyncFlushObserver extends NavigatorObserver {
+  _CloudSyncFlushObserver(this._flush);
+
+  final Future<void> Function() _flush;
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    unawaited(_flush());
   }
 }

@@ -1,0 +1,269 @@
+// Runs against a local `wrangler dev` (npm run dev). No network, no account:
+// the Worker runs in workerd with a local D1.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+const BASE = process.env.SYNC_BASE || 'http://127.0.0.1:8799';
+
+function rand(n) {
+  const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let out = '';
+  for (let i = 0; i < n; i += 1) out += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return out;
+}
+
+const newId = () => rand(24);
+const newToken = () => rand(40);
+const newDevice = () => rand(16);
+
+function headers(token, extra = {}) {
+  return { 'x-sync-token': token, ...extra };
+}
+
+async function create(id, token, body, device) {
+  return fetch(`${BASE}/api/sync/${id}`, {
+    method: 'PUT',
+    headers: headers(token, {
+      'if-match': '"0"',
+      'content-type': 'application/octet-stream',
+      ...(device ? { 'x-sync-device': device } : {}),
+    }),
+    body,
+  });
+}
+
+async function put(id, token, version, body, extra = {}) {
+  return fetch(`${BASE}/api/sync/${id}`, {
+    method: 'PUT',
+    headers: headers(token, {
+      'if-match': `"${version}"`,
+      'content-type': 'application/octet-stream',
+      ...extra,
+    }),
+    body,
+  });
+}
+
+async function get(id, token, extra = {}) {
+  return fetch(`${BASE}/api/sync/${id}`, { headers: headers(token, extra) });
+}
+
+test('create, read back, and the version advances', async () => {
+  const id = newId();
+  const token = newToken();
+  const payload = new TextEncoder().encode('sealed bytes');
+
+  const created = await create(id, token, payload);
+  assert.equal(created.status, 204);
+  assert.equal(created.headers.get('etag'), '"1"');
+
+  const read = await get(id, token);
+  assert.equal(read.status, 200);
+  assert.equal(read.headers.get('etag'), '"1"');
+  assert.deepEqual(new Uint8Array(await read.arrayBuffer()), payload);
+
+  const updated = await put(id, token, 1, new TextEncoder().encode('second'));
+  assert.equal(updated.status, 204);
+  assert.equal(updated.headers.get('etag'), '"2"');
+  assert.equal(await (await get(id, token)).text(), 'second');
+});
+
+test('a stale If-Match is 412 and changes nothing', async () => {
+  const id = newId();
+  const token = newToken();
+  await create(id, token, new TextEncoder().encode('one'));
+
+  assert.equal((await put(id, token, 1, new TextEncoder().encode('two'))).status, 204);
+  const stale = await put(id, token, 1, new TextEncoder().encode('stale'));
+  assert.equal(stale.status, 412);
+  assert.equal(stale.headers.get('x-sync-error'), 'conflict');
+  assert.equal(await (await get(id, token)).text(), 'two');
+});
+
+test('unknown id is 404, wrong token is 403, moving without a version is 428', async () => {
+  const id = newId();
+  assert.equal((await get(id, newToken())).status, 404);
+
+  const token = newToken();
+  await create(id, token, new TextEncoder().encode('x'));
+  assert.equal((await get(id, newToken())).status, 403);
+  assert.equal((await put(id, newToken(), 1, new TextEncoder().encode('y'))).status, 403);
+
+  const unconditional = await fetch(`${BASE}/api/sync/${id}`, {
+    method: 'PUT',
+    headers: headers(token),
+    body: new TextEncoder().encode('y'),
+  });
+  assert.equal(unconditional.status, 428);
+});
+
+test('If-None-Match answers 304 without resending the snapshot', async () => {
+  const id = newId();
+  const token = newToken();
+  await create(id, token, new TextEncoder().encode('snapshot'));
+
+  const notModified = await get(id, token, { 'if-none-match': '"1"' });
+  assert.equal(notModified.status, 304);
+
+  const moved = await get(id, token, { 'if-none-match': '"7"' });
+  assert.equal(moved.status, 200);
+});
+
+test('a 1.5 MB snapshot survives the chunked store intact', async () => {
+  const id = newId();
+  const token = newToken();
+  const payload = new Uint8Array(1_500_000);
+  for (let i = 0; i < payload.length; i += 1) payload[i] = (i * 31) % 251;
+
+  assert.equal((await create(id, token, payload)).status, 204);
+  const read = new Uint8Array(await (await get(id, token)).arrayBuffer());
+  assert.equal(read.length, payload.length);
+  assert.deepEqual(read.subarray(0, 4096), payload.subarray(0, 4096));
+  assert.deepEqual(
+    read.subarray(read.length - 4096),
+    payload.subarray(payload.length - 4096),
+  );
+  // The seam between chunks must line up, not just the ends.
+  assert.deepEqual(
+    read.subarray(895_000, 905_000),
+    payload.subarray(895_000, 905_000),
+  );
+});
+
+test('over 4 MB is 413', async () => {
+  const id = newId();
+  const token = newToken();
+  const tooBig = new Uint8Array(4 * 1024 * 1024 + 1);
+  const response = await create(id, token, tooBig);
+  assert.equal(response.status, 413);
+  assert.equal((await get(id, token)).status, 404);
+});
+
+test('four devices fit and a fifth is refused with the limit header', async () => {
+  const id = newId();
+  const token = newToken();
+  const devices = [newDevice(), newDevice(), newDevice(), newDevice()];
+  await create(id, token, new TextEncoder().encode('1'), devices[0]);
+
+  for (const device of devices.slice(1)) {
+    assert.equal(
+      (await get(id, token, { 'x-sync-device': device })).status,
+      200,
+      'a device within the limit is admitted',
+    );
+  }
+
+  const fifth = await get(id, token, { 'x-sync-device': newDevice() });
+  assert.equal(fifth.status, 403);
+  assert.equal(fifth.headers.get('x-sync-error'), 'device-limit');
+  assert.equal(fifth.headers.get('x-sync-max-devices'), '4');
+
+  const list = await fetch(`${BASE}/api/sync/${id}/devices`, {
+    headers: headers(token, { 'x-sync-device': devices[1] }),
+  });
+  assert.equal(list.status, 200);
+  const body = await list.json();
+  assert.equal(body.devices.length, 4);
+  assert.equal(body.devices.filter((d) => d.you).length, 1);
+
+  const freed = await fetch(`${BASE}/api/sync/${id}/device`, {
+    method: 'DELETE',
+    headers: headers(token, { 'x-sync-device': devices[2] }),
+  });
+  assert.equal(freed.status, 204);
+  assert.equal(
+    (await get(id, token, { 'x-sync-device': newDevice() })).status,
+    200,
+    'the freed slot is usable',
+  );
+});
+
+test('a reset leaves a marker and the old id answers 410 afterwards', async () => {
+  const id = newId();
+  const token = newToken();
+  await create(id, token, new TextEncoder().encode('before'));
+
+  const reset = await put(id, token, 1, new Uint8Array(0), { 'x-sync-revoke': '1' });
+  assert.equal(reset.status, 204);
+
+  const after = await get(id, token);
+  assert.equal(after.status, 410);
+  assert.equal(after.headers.get('x-sync-error'), 'revoked');
+  assert.equal((await put(id, token, 2, new TextEncoder().encode('x'))).status, 410);
+});
+
+test('link codes are single use', async () => {
+  const id = newId();
+  const blob = new TextEncoder().encode('secret envelope');
+  const put_ = await fetch(`${BASE}/api/link/${id}`, { method: 'PUT', body: blob });
+  assert.equal(put_.status, 204);
+
+  const first = await fetch(`${BASE}/api/link/${id}`);
+  assert.equal(first.status, 200);
+  assert.deepEqual(new Uint8Array(await first.arrayBuffer()), blob);
+
+  assert.equal((await fetch(`${BASE}/api/link/${id}`)).status, 404);
+});
+
+test('deleting the sync removes the snapshot as well', async () => {
+  const id = newId();
+  const token = newToken();
+  await create(id, token, new TextEncoder().encode('gone'));
+  assert.equal((await fetch(`${BASE}/api/sync/${id}`, { method: 'DELETE', headers: headers(token) })).status, 204);
+  assert.equal((await get(id, token)).status, 404);
+});
+
+test('pickup put/get round-trips once, then the second read is 404', async () => {
+  const id = newId();
+  const code = '1234567890123456';
+  const stored = await fetch(`${BASE}/api/pickup/${id}`, { method: 'PUT', body: code });
+  assert.equal(stored.status, 204);
+  assert.equal(stored.headers.get('cache-control'), 'no-store');
+
+  const first = await fetch(`${BASE}/api/pickup/${id}`);
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('content-type'), 'text/plain; charset=utf-8');
+  assert.equal(first.headers.get('cache-control'), 'no-store');
+  assert.equal(await first.text(), code);
+
+  const second = await fetch(`${BASE}/api/pickup/${id}`);
+  assert.equal(second.status, 404);
+  assert.equal(second.headers.get('x-sync-error'), 'missing');
+});
+
+test('pickup rejects non-digit, short, and long bodies with 400', async () => {
+  for (const bad of ['1234abcd90123456', '12345678', '12345678901234567890', '', '  1234-5678-9012-3456  ']) {
+    const id = newId();
+    const response = await fetch(`${BASE}/api/pickup/${id}`, { method: 'PUT', body: bad });
+    assert.equal(response.status, 400, `body ${JSON.stringify(bad)} is rejected`);
+    assert.equal(response.headers.get('x-sync-error'), 'code');
+    assert.equal((await fetch(`${BASE}/api/pickup/${id}`)).status, 404);
+  }
+});
+
+test('pickup rejects an oversized body with 413', async () => {
+  const id = newId();
+  const response = await fetch(`${BASE}/api/pickup/${id}`, {
+    method: 'PUT',
+    body: '1'.repeat(65),
+  });
+  assert.equal(response.status, 413);
+  assert.equal((await fetch(`${BASE}/api/pickup/${id}`)).status, 404);
+});
+
+test('unknown pickup ids are 404', async () => {
+  const response = await fetch(`${BASE}/api/pickup/${newId()}`);
+  assert.equal(response.status, 404);
+  assert.equal(response.headers.get('x-sync-error'), 'missing');
+});
+
+test('pair pages serve HTML with no-store', async () => {
+  for (const path of ['/pair/copy', '/pair/paste']) {
+    const response = await fetch(`${BASE}${path}`);
+    assert.equal(response.status, 200, path);
+    assert.match(response.headers.get('content-type') || '', /text\/html/);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const html = await response.text();
+    assert.match(html, /<html/i);
+  }
+});

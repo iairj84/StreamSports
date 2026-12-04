@@ -1,0 +1,70 @@
+# Cloud sync store
+
+The server half of StreamSports cloud sync: a Cloudflare Worker with a D1 database.
+It stores one encrypted snapshot per household plus a hashed write token, a version
+counter and device slots. It never holds a key and never sees a preference — the
+snapshot is sealed on the TV with AES-256-GCM under a key derived from a secret that
+exists only on the paired devices.
+
+Design: [`docs/superpowers/specs/2026-12-04-cloud-sync-design.md`](../docs/superpowers/specs/2026-12-04-cloud-sync-design.md).
+Phone pairing: [`docs/superpowers/specs/2026-12-04-phone-pairing-design.md`](../docs/superpowers/specs/2026-12-04-phone-pairing-design.md).
+
+## Local
+
+```sh
+cd worker
+npm install
+npm run migrate        # create the schema in the local D1
+npm run dev            # workerd on http://127.0.0.1:8799
+npm test               # integration tests against that server
+```
+
+`npm run dev` and `npm test` run in separate shells; the tests read `SYNC_BASE` if you
+move the port. Nothing here needs a Cloudflare account — `wrangler dev --local` runs
+the real Worker runtime with a local SQLite-backed D1.
+
+## API
+
+All `/api/sync/<id>` calls send `X-Sync-Token` (a hashed write token) and, from a
+paired TV, `X-Sync-Device` (a random per-device id, 8–64 chars).
+
+| Call | Result |
+| --- | --- |
+| `GET /api/sync/<id>` | `200` + body + `ETag: "<version>"`, `304` on `If-None-Match`, `404` before the first push, `410` after a reset |
+| `PUT /api/sync/<id>` | `If-Match: "<version>"` (`"0"` creates) → `204` + new `ETag`; `412` when another device wrote first, `413` over 4 MB, `403` wrong token, `428` without a version |
+| `DELETE /api/sync/<id>` | `204` removes the snapshot and its row |
+| `DELETE /api/sync/<id>/device` | `204` frees this device's slot |
+| `GET /api/sync/<id>/devices` | live slots, with `you` on the caller's own |
+| `PUT` / `GET /api/link/<id>` | a 10-minute, single-use link code envelope |
+| `PUT` / `GET /api/pickup/<id>` | a 5-minute, single-use 16-digit stage for phone pairing |
+| `GET /pair/copy`, `GET /pair/paste` | static phone pages; secrets stay in URL fragments, `no-store` |
+
+`PUT` with `X-Sync-Revoke: 1` overwrites the snapshot with an opaque reset marker,
+drops every device slot and answers `410` for 30 days afterwards.
+
+## Limits and shape
+
+- 4 MB per snapshot, stored in 900 KB chunks (D1 caps a row at 2 MB).
+- 4 devices per sync; a fifth is `403` with `X-Sync-Error: device-limit`. A device
+  silent for 30 days loses its slot.
+- A sync expires after 90 days with no check-in; a `GET` or `PUT` refreshes it at most
+  once a day. The five-minute cron also removes expired link and pickup codes and orphan chunks.
+- 1,200 requests per hour per IP, counted in memory only. No request log, no stored
+  IP addresses.
+
+## Deploy
+
+Needs the owner's Cloudflare account. Nothing above does.
+
+```sh
+cd worker
+npx wrangler login
+npx wrangler d1 create streamsports-sync          # paste the id into wrangler.jsonc
+npx wrangler d1 execute streamsports-sync --remote --file=./migrations/0001_init.sql
+npx wrangler d1 execute streamsports-sync --remote --file=./migrations/0002_pickup.sql
+npx wrangler deploy
+```
+
+The Worker URL becomes the app's sync address (Settings → Devices & app → Sync
+between TVs). Keep the endpoint's address in the app's settings, not in the build:
+a household that later runs its own relay only changes the field.

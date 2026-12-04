@@ -2076,3 +2076,103 @@ six pixels below the 540p fold and broke two navigation tests: they called
 `ensureVisible` then `tap` with no pump between, so the scroll never advanced
 and the tap used stale off-screen coordinates. The tests now settle after the
 scroll — the screen layout is legitimate, the test interaction was not.
+
+## Cloud sync (2026-12-04, building)
+
+Sync is specified in `docs/superpowers/specs/2026-12-04-cloud-sync-design.md`: a
+Cloudflare Worker with D1 holding one sealed snapshot per household, pairing by a
+16-digit single-use link code, three-way merge on the device, a pull at startup and
+a debounced push when something changes. Two build notes worth keeping here.
+
+D1 caps a string, `BLOB` or row at 2 MB, and the snapshot cap is 4 MB, so the Worker
+stores the ciphertext in 900 KB chunks and reads them back in order. The alternative
+was moving blobs to R2, which adds a second binding to every deploy and splits the
+write across two systems; chunking keeps one binding, one migration and a CAS that
+is still a single `UPDATE ... WHERE version = ?`, and the same five-minute cron that
+expires cold syncs also drops orphaned chunks.
+
+The merge reports a conflict whenever both sides changed one value and one had to
+win — scalars and group order included, not just the lists. Silently taking the
+newer theme or the newer group order is the kind of change nobody notices until it
+is wrong, and `SyncMergeResult.conflicts` is what lets the Sync screen say which
+setting was settled for the viewer.
+
+The client's wire choices, all in `lib/services/sync_crypto.dart` and
+`sync_client.dart`:
+
+- The envelope is `nonce || ciphertext || tag` over gzipped JSON, sent as raw
+  bytes rather than the spec's base64. The store transports octets unchanged, so
+  base64 would cost a quarter of the 4 MB cap to encode nothing. Inflating is
+  capped separately, because a few compressed kilobytes can claim gigabytes.
+- The write token is hex, not base64url: the store requires 32 characters and a
+  raw 16-byte value in base64url is 22. Changing the encoding to fit a validator
+  is cheaper than loosening the validator.
+- The 16-digit link code is both the address and the material: HKDF over the
+  digits gives the link slot and the sealing key, so the typing TV needs nothing
+  else and a wrong code cannot open another code's slot. The code is gone after
+  one fetch, which is the whole security model — there is no second reader.
+- A `412` re-reads and re-merges *against the base this device last agreed with*,
+  not against the snapshot it just failed to replace. Our own edits are still in
+  the local snapshot, so the retry keeps both sides' changes; rebasing instead
+  would treat our unpublished edits as already agreed and drop them.
+- Every stopping state is an enum with its own sentence (`SyncFailure`), because
+  "sync failed" on a TV gives the viewer nothing to do.
+
+Cloud sync wiring (`CloudSyncService`, 2026-12-04):
+
+- The fingerprint compares preferences against `applied` — what the last round
+  believed they held — not against the base. The base can legitimately differ
+  from the preferences (deferred keys merged but not yet applied); comparing
+  against it would mistake every held value for a local edit and push the old
+  value back over the household. A first-sync device stamps its factory
+  defaults 0 ("age unknown") for the same reason: joining must adopt the
+  household's theme, not outrank it with a newer stamp on a value nobody
+  chose. The service test that seeds a household theme and watches a new TV
+  take it is the regression test for both halves.
+- Deferred keys are never *detected* differently from live ones — a settings
+  change in-session still uploads — they are only *applied* differently. The
+  write path is one `replaceRawPreferences` filtered by `syncAppliesLive`.
+- Flush hooks ride the existing seams: the app observer for backgrounding and
+  a `NavigatorObserver` for route pops (player, Settings), not per-screen
+  edits. A flush whose fingerprint matches the base costs no request.
+- Nothing is user-visible yet: unlinked TVs (no secret, no server address)
+  skip every round, so this ships dormant behind the Sync screen step.
+
+Phone-assisted pairing (2026-12-04, Worker-hosted pages):
+
+- Secrets travel in URL fragments, never query strings: browsers do not send
+  the fragment, so the 16 digits and the pickup id never reach Worker logs,
+  access logs or history-as-secret. The copy page never transmits anything —
+  view-source shows no per-household data — and the paste page only ever PUTs
+  the validated id plus the typed digits to the pickup endpoint.
+- The pickup table is separate from the link table on purpose: a 5-minute
+  TTL and a bare-digits body versus 10 minutes and a sealed envelope. Sharing
+  one table would join the expiry sweep and the body validation of two things
+  with different lifetimes, and the API's 400-vs-413 shapes differ too.
+- TV 2 reuses `_join` verbatim after collecting digits: the poll only fills
+  the code field and calls the existing method, so there is one join path to
+  keep correct and the pickup's three empty states (not yet sent, expired,
+  already collected) all read as "nothing arrived yet" until the deadline.
+- The TV's 5-minute countdown starts at QR generation while the row TTL runs
+  from the phone's submit, so the poll loop gets a minute of grace past the
+  displayed expiry to absorb skew — and no timer survives the screen (dispose,
+  success, deadline, Cancel, Stop/Reset all stop it).
+
+Phone-pairing security review (2026-12-04, manual — the `security-review`
+skill is not installed in this environment, so this is the recorded review):
+
+- Copy page makes zero requests (verified: no `fetch(` in the file, empty
+  network log in a real browser with a fragment set). Digits render only
+  after a `^\d{16}$` check; everything is `textContent`, no `innerHTML`.
+- Paste page PUTs only `origin + '/api/pickup/' + encodeURIComponent(id)`
+  with a validated id and validated digits; the fragment never goes on the
+  wire, into an image, or anywhere else. Server re-validates (400/413).
+- Stuffing a guessed pickup id parks at most an attacker's own link code:
+  joining still needs the victim's screen (bearer model unchanged), the code
+  is single-use with a 5-minute row and 10-minute link TTL, and a wrong
+  guess surfaces visibly on the TV that tried to join.
+- All D1 access is parameterized binds; pickup ids pass `ID_RE`; bodies are
+  capped (64 bytes); all new responses are `no-store`; the shared per-IP
+  rate bucket covers the API (static pages bypass it — no DB cost).
+- Cron sweeps expired pickup rows alongside link rows; a TV polls at most
+  ~120 cheap GETs per session, inside the hourly budget.

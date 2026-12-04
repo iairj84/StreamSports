@@ -1,0 +1,14 @@
+{
+  "name": "streamsports-sync",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker + D1 store for StreamSports cloud sync. Ciphertext only.",
+  "scripts": {
+    "dev": "wrangler dev --port 8799 --local",
+    "migrate": "wrangler d1 execute streamsports-sync --local --file=./migrations/0001_init.sql",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  }
+}

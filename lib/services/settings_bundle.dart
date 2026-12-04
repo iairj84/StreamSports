@@ -27,6 +27,12 @@ const Set<String> _deviceOnlyKeys = {
   AppConstants.keyLastChannelId,
   AppConstants.keyActiveViewerId,
   AppConstants.keyCloudTransfer,
+  // Cloud sync's own state: the household that receives this transfer must
+  // pair itself — inheriting the secret *and* the device id would put two TVs
+  // on one slot, and the cursor describes preferences this device holds.
+  AppConstants.keySyncSecret,
+  AppConstants.keySyncDevice,
+  AppConstants.keySyncCursor,
   AppConstants.keyLastFullSyncAt,
   AppConstants.keyFavoritesDbReconciled,
   AppConstants.keyMigratedToMultiPlaylist,

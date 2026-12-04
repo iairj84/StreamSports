@@ -28,6 +28,7 @@ The same file installs on 32-bit and 64-bit ARM phones and TVs running Android 7
 - **Per-playlist guide sources**, including custom XMLTV guides, with per-playlist user-agent settings.
 - **Per-playlist Sports scope**: under Settings → Playlists & guide → <playlist> → Sports, choose **Match and browse** (the default), **Sports only** — matched by Sports while its channels stay out of Live TV, the guide's groups and its EPG, so a big provider's rough guide never reaches daily browsing but its coverage still finds your games — or **Off**, left out of Sports matching while staying browsable and searchable by hand. Movies and series are unaffected whichever you choose.
 - **Device transfer** over the local network, with no account and no server in the middle.
+- **Sync between TVs**: favorites, sports picks, channel names and settings follow the whole household with no account — **Settings → Devices & app → Sync between TVs**; one TV shows a code, the others join it. Pair with the phone in your pocket instead of typing: scan the code to open the page and copy the digits, or choose Pair with phone on the joining TV and send the code from the phone.
 
 ## Screenshots
 

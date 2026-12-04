@@ -1150,6 +1150,38 @@ class StorageService {
   Future<void> setFavoritesDbReconciled(bool value) =>
       _prefs.setBool(AppConstants.keyFavoritesDbReconciled, value);
 
+  /// Cloud sync bookkeeping (the secret, this TV's device id, the agreed
+  /// snapshot cursor, the store's address). Read by `CloudSyncService`;
+  /// everything but the address stays on this TV.
+  String? getSyncSecret() => _prefs.getString(AppConstants.keySyncSecret);
+  Future<void> setSyncSecret(String? value) async {
+    if (value == null) {
+      await _prefs.remove(AppConstants.keySyncSecret);
+    } else {
+      await _prefs.setString(AppConstants.keySyncSecret, value);
+    }
+  }
+
+  String? getSyncDevice() => _prefs.getString(AppConstants.keySyncDevice);
+  Future<void> setSyncDevice(String value) =>
+      _prefs.setString(AppConstants.keySyncDevice, value);
+
+  String? getSyncCursor() => _prefs.getString(AppConstants.keySyncCursor);
+  Future<void> setSyncCursor(String value) =>
+      _prefs.setString(AppConstants.keySyncCursor, value);
+
+  /// The hosted relay unless this TV was pointed elsewhere. Never empty:
+  /// an unset key falls back to [AppConstants.defaultSyncServer] so a fresh
+  /// install can Create/Join without typing an address first.
+  String getSyncServer() {
+    final stored = _prefs.getString(AppConstants.keySyncServer);
+    return stored == null || stored.isEmpty
+        ? AppConstants.defaultSyncServer
+        : stored;
+  }
+  Future<void> setSyncServer(String value) =>
+      _prefs.setString(AppConstants.keySyncServer, value);
+
   /// Every stored preference, exactly as saved. The device-transfer bundle
   /// needs the raw values — re-reading 79 typed settings one getter at a time
   /// would silently drop any key added later.
