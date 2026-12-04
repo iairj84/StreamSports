@@ -1173,11 +1173,19 @@ class StorageService {
   /// The hosted relay unless this TV was pointed elsewhere. Never empty:
   /// an unset key falls back to [AppConstants.defaultSyncServer] so a fresh
   /// install can Create/Join without typing an address first.
+  ///
+  /// A retired default that a TV saved while it was current reads as unset
+  /// too: that host is gone, so keeping it would leave the TV on a dead
+  /// address with no way back but the address field.
   String getSyncServer() {
-    final stored = _prefs.getString(AppConstants.keySyncServer);
-    return stored == null || stored.isEmpty
-        ? AppConstants.defaultSyncServer
-        : stored;
+    final stored = _prefs.getString(AppConstants.keySyncServer)?.trim();
+    if (stored == null || stored.isEmpty) return AppConstants.defaultSyncServer;
+    for (final retired in AppConstants.retiredSyncServers) {
+      if (stored == retired || stored == '$retired/') {
+        return AppConstants.defaultSyncServer;
+      }
+    }
+    return stored;
   }
   Future<void> setSyncServer(String value) =>
       _prefs.setString(AppConstants.keySyncServer, value);

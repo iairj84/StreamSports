@@ -329,6 +329,14 @@ class AppConstants {
     defaultValue: 'https://streamsports-sync.streamsports.workers.dev',
   );
 
+  /// Hosts this app used to ship as the default. A TV that pressed Save while
+  /// one of these was the default stored it verbatim, and the host no longer
+  /// answers, so [StorageService.getSyncServer] reads it as unset instead of
+  /// leaving that TV permanently pointed at a dead address.
+  static const List<String> retiredSyncServers = <String>[
+    'https://streamsports-sync.mattmasters.workers.dev',
+  ];
+
   /// UI language for the whole device (not per viewer): 'auto' follows the
   /// system language, or a language code ('en', 'fr', 'es', 'it'). See lib/l10n/l10n.dart.
   static const String keyLanguage = 'vesper_language';

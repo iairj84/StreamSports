@@ -2211,3 +2211,12 @@ derives a valid id and a valid key from any 26 Crockford characters, so without
 that check a typo would silently create an empty household under an id the
 other TVs will never reach — the failure would surface later as "my other TV
 joined nothing" instead of "that code is wrong".
+
+Retiring the default sync host left a trap: a TV that pressed Save while
+`streamsports-sync.mattmasters.workers.dev` was the default stored that URL
+verbatim, and a stored value beats the default forever. Those TVs would keep
+polling a host that no longer resolves with no symptom except "sync stopped
+working". `AppConstants.retiredSyncServers` lists hosts that are gone, and
+`StorageService.getSyncServer()` reads one as unset, so the TV follows the new
+default — including the Sync address field, which is filled from the same
+getter. A host the viewer typed on purpose is untouched.

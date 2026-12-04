@@ -7,6 +7,9 @@ import 'package:flutter/material.dart';
 import 'package:nox_iptv/widgets/phone_pair_panel.dart';
 import 'package:http/http.dart' as http;
 import 'package:nox_iptv/services/phone_pairing_service.dart';
+import 'package:nox_iptv/services/storage_service.dart';
+import 'package:nox_iptv/utils/constants.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _LocalHttpOverrides extends HttpOverrides {}
 
@@ -15,6 +18,33 @@ void main() {
 
   test('fresh builds do not use upstream relay or OAuth registrations', () {
     expect(kPairRelayBase, isEmpty);
+  });
+
+  test('a saved retired sync host reads as the current default', () async {
+    // A TV that pressed Save while the old host was the default kept it
+    // verbatim; that host is gone, so it must follow the default instead of
+    // sitting on a dead address.
+    for (final saved in <String>[
+      AppConstants.retiredSyncServers.single,
+      '${AppConstants.retiredSyncServers.single}/',
+    ]) {
+      SharedPreferences.setMockInitialValues(
+          {AppConstants.keySyncServer: saved});
+      final storage = StorageService();
+      await storage.init();
+      expect(storage.getSyncServer(), AppConstants.defaultSyncServer);
+    }
+    // A host the viewer typed on purpose is still theirs.
+    SharedPreferences.setMockInitialValues(
+        {AppConstants.keySyncServer: 'https://sync.example.test'});
+    final custom = StorageService();
+    await custom.init();
+    expect(custom.getSyncServer(), 'https://sync.example.test');
+    // Nothing saved at all still opens on the default.
+    SharedPreferences.setMockInitialValues({});
+    final fresh = StorageService();
+    await fresh.init();
+    expect(fresh.getSyncServer(), AppConstants.defaultSyncServer);
   });
 
   test('LAN pairing still serves the form without a configured relay',
