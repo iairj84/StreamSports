@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.144 — 4 December 2026
+
+- Sync between TVs: favorites, sports picks, channel names and settings now follow the whole household with no account — Settings → Devices & app → Sync between TVs; one TV shows a single-use code, the others join it, and a recovery code is the way back if every TV is replaced.
+- Pair with the phone in your pocket instead of typing the 16 digits: scan the shown code to open a page and copy the digits, or choose Pair with phone on the joining TV and send the code from the phone (five minutes, single use, works over mobile data).
+
 ## 0.2.143 — 3 December 2026
 
 - Fixed high-confidence Sports matches losing their channels on refresh: when the guide rebinds a game's programmes (slot rollover, retitle), the card now keeps showing its channels while the recheck runs instead of flashing back to pending with nothing on screen.
