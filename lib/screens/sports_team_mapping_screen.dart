@@ -17,11 +17,12 @@ import '../widgets/sports_widgets.dart';
 import '../widgets/tv_text_field_gate.dart';
 
 /// Opens the "Team mapping" exercise.
-Future<bool?> showTeamChannelMapping(BuildContext context) =>
-    Navigator.of(context).push<bool>(MaterialPageRoute(
+Future<void> showTeamChannelMapping(BuildContext context) =>
+    Navigator.of(context).push<void>(MaterialPageRoute(
         builder: (_) => const SportsTeamMappingScreen()));
 
-/// Propose one channel per team for a league, review the rows, apply them.
+/// Propose one channel per team for a league, review the rows, apply them, and
+/// clear saved mappings.
 ///
 /// A mapping is an ordinary team pick (`SportsChannelPicks.teams`), so applying
 /// one needs no new storage and the hub already prefers it for every game with
@@ -43,13 +44,7 @@ class SportsTeamMappingScreen extends StatefulWidget {
       _SportsTeamMappingScreenState();
 }
 
-class _TeamRow {
-  _TeamRow(this.team, this.channel);
-
-  final SportsTeam team;
-  Channel? channel;
-  bool skipped = false;
-}
+typedef _TeamRow = ({SportsTeam team, Channel? channel});
 
 class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
   late final StorageService _storage = context.read<StorageService>();
@@ -61,6 +56,10 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
   bool _loading = false, _busy = false;
   String? _error;
   List<_TeamRow> _rows = const [];
+
+  /// Teams whose row the viewer skipped; the channel stays visible but is not
+  /// written. Kept beside [_rows] so a row is a plain value.
+  final _skipped = <String>{};
 
   List<SportsLeague> _leagueList() {
     final injected = widget.leagues;
@@ -76,12 +75,15 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
   List<Channel> get _channels =>
       widget.channels ?? context.read<PlaylistManager>().visibleLiveChannels;
 
+  String _leagueName(String id) => sportsLeagueById(id)?.shortName ?? id;
+
   Future<void> _open(SportsLeague league) async {
     setState(() {
       _league = league;
       _loading = true;
       _error = null;
       _rows = const [];
+      _skipped.clear();
     });
     try {
       final standings = await _standings.teamDirectory(league);
@@ -108,7 +110,7 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
       setState(() {
         _rows = [
           for (final team in teams)
-            _TeamRow(team, byId[saved[team.id]] ?? proposed[team.id]),
+            (team: team, channel: byId[saved[team.id]] ?? proposed[team.id]),
         ];
         _loading = false;
       });
@@ -121,35 +123,76 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
     }
   }
 
-  Future<void> _change(_TeamRow row) async {
+  Future<void> _change(SportsTeam team) async {
     final channel = await showSportsDialog<Channel>(
         context: context,
         builder: (_) => _ChannelSearchDialog(
-            title: tr('Channel for {name}', {'name': row.team.name}),
+            title: tr('Channel for {name}', {'name': team.name}),
             channels: _channels));
     if (channel == null || !mounted) return;
     setState(() {
-      row.channel = channel;
-      row.skipped = false;
+      _rows = [
+        for (final row in _rows)
+          row.team.id == team.id ? (team: team, channel: channel) : row,
+      ];
+      _skipped.remove(team.id);
     });
   }
 
   int get _applicable =>
-      _rows.where((row) => !row.skipped && row.channel != null).length;
+      _rows.where((row) => !_skipped.contains(row.team.id) && row.channel != null)
+          .length;
 
   Future<void> _applyAll() async {
     final league = _league;
     if (league == null || _busy) return;
     final writes = <String, String>{
       for (final row in _rows)
-        if (!row.skipped && row.channel != null)
+        if (!_skipped.contains(row.team.id) && row.channel != null)
           '${league.id}:${row.team.id}': row.channel!.id,
     };
     if (writes.isEmpty) return;
     setState(() => _busy = true);
     await _picks.setTeamFeeds(writes);
     if (!mounted) return;
-    Navigator.of(context).pop(true);
+    Navigator.of(context).pop();
+  }
+
+  /// Removes [keys] from the saved list and nothing else: game picks and this
+  /// TV's rejections are untouched. Rows of an open league keep their channel,
+  /// which is still a valid proposal.
+  Future<void> _clear(Set<String> keys) async {
+    if (keys.isEmpty) return;
+    await _picks.clearTeamFeeds(keys);
+    if (!mounted) return;
+    setState(_skipped.clear);
+  }
+
+  Future<void> _clearAll(
+      {required int teams, required int series, required bool redZone}) async {
+    String count(int n, String noun) =>
+        tr('{n} {noun} channel{s}', {'n': n, 'noun': noun, 's': n == 1 ? '' : 's'});
+    final parts = [
+      if (teams > 0) count(teams, tr('team')),
+      if (series > 0) count(series, tr('series')),
+      if (redZone) tr('NFL RedZone'),
+    ];
+    if (parts.isEmpty) return;
+    final confirmed = await showSportsDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+              content: Text(tr('Clear {what}?', {'what': parts.join(', ')})),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.of(dialog).pop(false),
+                    child: Text(tr('Cancel'))),
+                TextButton(
+                    onPressed: () => Navigator.of(dialog).pop(true),
+                    child: Text(tr('Clear'))),
+              ],
+            ));
+    if (confirmed != true || !mounted) return;
+    await _clear(_picks.allFeeds().keys.toSet());
   }
 
   @override
@@ -161,7 +204,7 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
     );
   }
 
-  /// The league chooser: how much is already mapped, and a row to open.
+  /// The league chooser: what is already saved, and a row per league.
   Widget _chooser(BuildContext context) {
     final theme = Theme.of(context);
     return ListView(padding: const EdgeInsets.all(16), children: [
@@ -169,6 +212,7 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
         tr('Propose a channel for every team. A mapped team channel is used for every game with that team.'),
         style: theme.textTheme.bodySmall,
       ),
+      ..._saved(context),
       const SizedBox(height: 12),
       if (_leagues.isEmpty)
         Padding(
@@ -189,6 +233,137 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
     ]);
   }
 
+  /// Every saved "always" choice, grouped so a row, a league or the whole list
+  /// can be cleared. A row whose channel has left the playlists still shows, so
+  /// it can be cleared rather than silently kept.
+  List<Widget> _saved(BuildContext context) {
+    final all = _picks.allFeeds();
+    if (all.isEmpty) return const [];
+    final theme = Theme.of(context);
+    final channelById = {for (final channel in _channels) channel.id: channel};
+    final playlists = {
+      for (final profile in _storage.getPlaylists()) profile.id: profile.name,
+    };
+    final names = _storage.getSportsTeamNames();
+    final logos = _storage.getSportsTeamLogos();
+    final byLeague = <String, List<String>>{};
+    final series = <String>[];
+    var redZone = false;
+    for (final key in all.keys) {
+      if (key == SportsChannelPicks.redZoneKey) {
+        redZone = true;
+        continue;
+      }
+      final split = key.indexOf(':');
+      if (split <= 0) continue;
+      if (key.endsWith(':*')) {
+        series.add(key);
+      } else {
+        (byLeague[key.substring(0, split)] ??= <String>[]).add(key);
+      }
+    }
+    final teamCount =
+        byLeague.values.fold<int>(0, (sum, keys) => sum + keys.length);
+    if (teamCount == 0 && series.isEmpty && !redZone) return const [];
+
+    Widget channelLine(String key) {
+      final channel = channelById[all[key]];
+      final playlist = channel == null ? null : playlists[channel.playlistId];
+      return Row(children: [
+        if (channel != null) ...[
+          CachedChannelLogo(url: channel.logoUrl, size: 18),
+          const SizedBox(width: 6),
+        ],
+        Expanded(
+            child: Text(channel?.name ?? tr('Channel missing'),
+                maxLines: 1, overflow: TextOverflow.ellipsis)),
+        if (playlist != null)
+          Padding(
+            padding: const EdgeInsets.only(left: 8),
+            child: Text(playlist,
+                style: theme.textTheme.bodySmall,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis),
+          ),
+      ]);
+    }
+
+    Widget leagueBadge(String id) {
+      final league = sportsLeagueById(id);
+      return SportsLogo(
+          url: league?.logoUrl,
+          size: 24,
+          fallback: league?.shortName ?? id.toUpperCase());
+    }
+
+    Widget clearRow(Set<String> keys) =>
+        TextButton(onPressed: () => _clear(keys), child: Text(tr('Clear')));
+
+    Widget group(String title, Set<String> keys, {Widget? trailing}) => Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(children: [
+            Expanded(
+                child: Text(title,
+                    style: theme.textTheme.labelLarge,
+                    overflow: TextOverflow.ellipsis)),
+            trailing ?? clearRow(keys),
+          ]),
+        );
+
+    return [
+      Padding(
+        padding: const EdgeInsets.only(top: 20, bottom: 4),
+        child: Row(children: [
+          Expanded(
+              child: Text(tr('Saved mappings'),
+                  style: theme.textTheme.titleSmall)),
+          TextButton(
+              onPressed: () => _clearAll(
+                  teams: teamCount, series: series.length, redZone: redZone),
+              child: Text(tr('Clear all'))),
+        ]),
+      ),
+      for (final entry in byLeague.entries) ...[
+        group(tr('{name} team channels', {'name': _leagueName(entry.key)}),
+            entry.value.toSet(),
+            trailing: TextButton(
+                onPressed: () => _clear(entry.value.toSet()),
+                child: Text(tr('Clear league')))),
+        for (final key in entry.value)
+          ListTile(
+            dense: true,
+            leading: SportsLogo(
+                url: logos[key.replaceFirst(':', '|')],
+                size: 24,
+                fallback: key.substring(key.indexOf(':') + 1).toUpperCase()),
+            title: Text(names[key.replaceFirst(':', '|')] ??
+                key.substring(key.indexOf(':') + 1)),
+            subtitle: channelLine(key),
+            trailing: clearRow({key}),
+          ),
+      ],
+      if (series.isNotEmpty) ...[
+        group(tr('Series channels'), series.toSet()),
+        for (final key in series)
+          ListTile(
+            dense: true,
+            leading: leagueBadge(key.substring(0, key.indexOf(':'))),
+            title: Text(_leagueName(key.substring(0, key.indexOf(':')))),
+            subtitle: channelLine(key),
+            trailing: clearRow({key}),
+          ),
+      ],
+      if (redZone)
+        ListTile(
+          dense: true,
+          leading: leagueBadge('nfl'),
+          title: Text(tr('NFL RedZone')),
+          subtitle: channelLine(SportsChannelPicks.redZoneKey),
+          trailing: clearRow({SportsChannelPicks.redZoneKey}),
+        ),
+    ];
+  }
+
   Widget _leagueBody(BuildContext context, SportsLeague league) {
     final theme = Theme.of(context);
     final mapped = _picks.feedsOf(league.id).length;
@@ -207,8 +382,10 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(league.name, style: theme.textTheme.titleMedium),
             Text(
-              tr('{n} of {total} teams mapped',
-                  {'n': mapped, 'total': _rows.isEmpty ? '—' : '${_rows.length}'}),
+              tr('{n} of {total} teams mapped', {
+                'n': mapped,
+                'total': _rows.isEmpty ? '—' : '${_rows.length}',
+              }),
               style: theme.textTheme.bodySmall,
             ),
           ]),
@@ -255,13 +432,17 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
             ]),
             trailing: Row(mainAxisSize: MainAxisSize.min, children: [
               TextButton(
-                  onPressed: _busy ? null : () => _change(row),
+                  onPressed: _busy ? null : () => _change(row.team),
                   child: Text(tr('Change'))),
               TextButton(
                   onPressed: _busy
                       ? null
-                      : () => setState(() => row.skipped = !row.skipped),
-                  child: Text(row.skipped ? tr('Skipped') : tr('Skip'))),
+                      : () => setState(() => _skipped.contains(row.team.id)
+                          ? _skipped.remove(row.team.id)
+                          : _skipped.add(row.team.id)),
+                  child: Text(_skipped.contains(row.team.id)
+                      ? tr('Skipped')
+                      : tr('Skip'))),
             ]),
           ),
     ]);
@@ -335,8 +516,8 @@ class _ChannelSearchDialogState extends State<_ChannelSearchDialog> {
                       final channel = _results[i];
                       return ListTile(
                         dense: true,
-                        leading: CachedChannelLogo(
-                            url: channel.logoUrl, size: 24),
+                        leading:
+                            CachedChannelLogo(url: channel.logoUrl, size: 24),
                         title: Text(channel.name,
                             maxLines: 1, overflow: TextOverflow.ellipsis),
                         subtitle: Text(channel.group,

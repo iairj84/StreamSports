@@ -9,6 +9,7 @@ import 'package:nox_iptv/models/channel.dart';
 import 'package:nox_iptv/models/sports.dart';
 import 'package:nox_iptv/screens/sports_team_mapping_screen.dart';
 import 'package:nox_iptv/services/app_preferences.dart';
+import 'package:nox_iptv/services/sports_channel_matcher.dart';
 import 'package:nox_iptv/services/sports_standings_service.dart';
 import 'package:nox_iptv/services/storage_service.dart';
 import 'package:nox_iptv/utils/constants.dart';
@@ -73,7 +74,7 @@ void main() {
     ];
   });
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> open(WidgetTester tester, {bool league = true}) async {
     await tester.pumpWidget(MultiProvider(
       providers: [
         Provider<StorageService>.value(value: storage),
@@ -98,9 +99,24 @@ void main() {
     ));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
+    if (!league) return;
     await tester.tap(find.text('NFL'));
     await tester.pumpAndSettle();
   }
+
+  Future<void> seed(WidgetTester tester, Map<String, String> teams,
+      {Map<String, Object?> extra = const {}}) async {
+    await storage
+        .setSportsChannelPicks(jsonEncode({'teams': teams, ...extra}));
+    await storage.setSportsTeamNames({
+      'nfl|sf': 'San Francisco 49ers',
+      'nfl|sea': 'Seattle Seahawks',
+      'nba|bos': 'Boston Celtics',
+    });
+  }
+
+  Finder clearOn(String row) => find.descendant(
+      of: find.widgetWithText(ListTile, row), matching: find.text('Clear'));
 
   Map<String, dynamic> saved() =>
       jsonDecode(storage.getSportsChannelPicks() ?? '{}') as Map<String, dynamic>;
@@ -159,6 +175,98 @@ void main() {
 
     expect(storage.getSportsChannelPicks(), isNull);
     expect(saved()['teams'], isNull);
+  });
+
+  testWidgets('a saved league lists its teams and clears one row',
+      (tester) async {
+    await seed(tester, {'nfl:sf': 'p::alt', 'nfl:sea': 'p::alt'});
+    await open(tester, league: false);
+
+    expect(find.text('Saved mappings'), findsOneWidget);
+    expect(find.text('San Francisco 49ers'), findsOneWidget);
+    await tester.tap(clearOn('San Francisco 49ers'));
+    await tester.pumpAndSettle();
+
+    expect(savedTeams(), {'nfl:sea': 'p::alt'});
+    expect(find.text('San Francisco 49ers'), findsNothing);
+  });
+
+  testWidgets('Clear league removes that league only', (tester) async {
+    await seed(tester, {
+      'nfl:sf': 'p::alt',
+      'nfl:sea': 'p::alt',
+      'nba:bos': 'p::alt',
+    });
+    await open(tester, league: false);
+
+    await tester.tap(find.text('Clear league').first);
+    await tester.pumpAndSettle();
+
+    expect(savedTeams(), {'nba:bos': 'p::alt'});
+    expect(find.text('Boston Celtics'), findsOneWidget);
+  });
+
+  testWidgets('Clear all confirms, then removes teams, series and RedZone',
+      (tester) async {
+    // Live values: load drops events older than a week and lapsed rejections.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await seed(tester, {
+      'nfl:sf': 'p::alt',
+      'nfl:*': 'p::alt',
+      SportsChannelPicks.redZoneKey: 'p::alt',
+    }, extra: {
+      'events': {
+        'e1': {'c': 'p::alt', 't': now}
+      },
+      'rejected': {
+        'e1:1': {'p::niners': now + 3600000}
+      },
+    });
+    await open(tester, league: false);
+
+    await tester.tap(find.text('Clear all'));
+    await tester.pumpAndSettle();
+    expect(
+        find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.text('Clear 1 team channel, 1 series channel, NFL RedZone?')),
+        findsOneWidget);
+    await tester.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('Clear')));
+    await tester.pumpAndSettle();
+
+    expect(savedTeams(), isEmpty);
+    // Game picks and this TV's rejections are not the mapping list.
+    expect(saved()['events'], {
+      'e1': {'c': 'p::alt', 't': now}
+    });
+    expect(saved()['rejected'], {
+      'e1:1': {'p::niners': now + 3600000}
+    });
+  });
+
+  testWidgets('cancelling Clear all keeps every mapping', (tester) async {
+    await seed(tester, {'nfl:sf': 'p::alt', 'nfl:*': 'p::alt'});
+    await open(tester, league: false);
+
+    await tester.tap(find.text('Clear all'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('Cancel')));
+    await tester.pumpAndSettle();
+
+    expect(savedTeams(), {'nfl:sf': 'p::alt', 'nfl:*': 'p::alt'});
+  });
+
+  testWidgets('a mapping to a channel no longer in the list says so',
+      (tester) async {
+    await seed(tester, {'nfl:sf': 'p::gone'});
+    await open(tester, league: false);
+
+    expect(find.text('Channel missing'), findsOneWidget);
+    await tester.tap(clearOn('San Francisco 49ers'));
+    await tester.pumpAndSettle();
+    expect(savedTeams(), isEmpty);
   });
 
   testWidgets('a league already mapped shows what the picks say', (tester) async {

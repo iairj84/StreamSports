@@ -53,10 +53,12 @@ List<TeamChannelProposal> proposeTeamChannels({
   String? preferredPlaylistId,
   Map<String, String> playlistNames = const <String, String>{},
 }) {
-  final candidates = <({Channel channel, int order})>[
+  // Tokenise every channel once, not once per team: a league is 20-30 teams
+  // against up to 20k channels, and the name forms never change.
+  final candidates = <({Channel channel, int order, List<List<String>> forms})>[
     for (var i = 0; i < channels.length; i++)
       if (!excludedPlaylistIds.contains(channels[i].playlistId))
-        (channel: channels[i], order: i),
+        (channel: channels[i], order: i, forms: _tokenForms(channels[i].name)),
   ];
   if (candidates.isEmpty || teams.isEmpty) return const [];
 
@@ -71,7 +73,7 @@ List<TeamChannelProposal> proposeTeamChannels({
     }
     if (phrases.isEmpty) continue;
     for (final candidate in candidates) {
-      final match = _phraseFor(candidate.channel, phrases);
+      final match = _matchPhrase(candidate.forms, phrases);
       if (match == null) continue;
       // A one-word phrase ("49ers", "Rangers", "Panthers") needs the league or
       // the team named beside it, or two leagues' teams would claim the same
@@ -109,21 +111,31 @@ bool _ranksBefore((int, int, int) a, (int, int, int) b) {
   return a.$3 < b.$3;
 }
 
-/// The first phrase [channel]'s name equals, trying the name as written and
-/// then with one and two trailing decorations dropped.
-({Set<String> tokens, String phrase})? _phraseFor(
-    Channel channel, List<({Set<String> tokens, String phrase})> phrases) {
-  var current = orderedChannelTokens(channel.name);
-  for (var drop = 0; drop <= 2; drop++) {
-    final tokens = current.toSet();
+/// A channel name's tokens as written, then with one and then two trailing
+/// provider decorations dropped — every form it may equal a phrase as.
+List<List<String>> _tokenForms(String name) {
+  final forms = <List<String>>[];
+  var tokens = orderedChannelTokens(name);
+  forms.add(tokens);
+  for (var drop = 0; drop < 2; drop++) {
+    if (tokens.isEmpty || !_isDecoration(tokens.last)) break;
+    tokens = tokens.sublist(0, tokens.length - 1);
+    forms.add(tokens);
+  }
+  return forms;
+}
+
+/// The first phrase any of [forms] equals as a token set, unstripped first.
+({Set<String> tokens, String phrase})? _matchPhrase(
+    List<List<String>> forms, List<({Set<String> tokens, String phrase})> phrases) {
+  for (final form in forms) {
+    final tokens = form.toSet();
     for (final phrase in phrases) {
       if (tokens.length == phrase.tokens.length &&
           tokens.containsAll(phrase.tokens)) {
         return phrase;
       }
     }
-    if (current.isEmpty || !_isDecoration(current.last)) return null;
-    current = current.sublist(0, current.length - 1);
   }
   return null;
 }
@@ -133,7 +145,9 @@ bool _ranksBefore((int, int, int) a, (int, int, int) b) {
 /// feed and stop the match, which is what keeps `San Francisco 49ers Live`
 /// out of the team's mapping.
 bool _isDecoration(String token) =>
-    teamChannelDecorations.contains(token) || RegExp(r'^\d+$').hasMatch(token);
+    teamChannelDecorations.contains(token) || _pureNumber.hasMatch(token);
+
+final _pureNumber = RegExp(r'^\d+$');
 
 /// True when the channel's category, or the playlist it came from, names the
 /// league or the team — the evidence a one-word phrase needs.

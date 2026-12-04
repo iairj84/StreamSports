@@ -204,6 +204,23 @@ void main() {
     expect(result.conflicts, [key], reason: 'the nba|bos clash is reported');
   });
 
+  test('a cleared team mapping is not resurrected by an untouched peer', () {
+    const key = AppConstants.keySportsChannelPicks;
+    final base = jsonEncode({
+      'teams': {'nfl:sf': 'niners', 'nfl:sea': 'seahawks'},
+    });
+    // Cleared on this TV: the 49ers row is gone, the Seahawks row stays.
+    final ours = jsonEncode({
+      'teams': {'nfl:sea': 'seahawks'},
+    });
+    final result = merge({key: base}, {key: ours}, {key: base},
+        oursStamps: {key: 200}, theirsStamps: {key: 100});
+    final merged = jsonDecode(result.values[key]! as String) as Map;
+    expect(merged['teams'], {'nfl:sea': 'seahawks'},
+        reason: 'the peer never touched that entry, so it stays cleared');
+    expect(result.conflicts, isEmpty);
+  });
+
   test('a key removed on one side and left alone on the other disappears', () {
     final result = merge(
       {AppConstants.keySportsShowOdds: true},

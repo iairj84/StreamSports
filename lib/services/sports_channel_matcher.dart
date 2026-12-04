@@ -363,6 +363,10 @@ class SportsChannelPicks implements SportsMatchPicks, SportsMatchRejections {
   /// The NFL RedZone pill's chosen channel (hold the pill). Stored with the
   /// team picks under a key no league/team id can produce; null = automatic.
   static const _redZoneKey = 'redzone';
+
+  /// The RedZone entry's key in [allFeeds], so a list of saved mappings can
+  /// name it without knowing this string.
+  static const String redZoneKey = _redZoneKey;
   String? get redZoneChannelId => teams[_redZoneKey];
 
   Future<void> setRedZone(String? channelId) {

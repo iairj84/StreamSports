@@ -425,3 +425,14 @@ Your TV
 {n} of {total} teams mapped
 {n} programs · {p}
 {p} live channels
+Channel missing
+Clear all
+Clear league
+Clear {what}?
+NFL RedZone
+Saved mappings
+Series channels
+team
+series
+{name} team channels
+{n} {noun} channel{s}

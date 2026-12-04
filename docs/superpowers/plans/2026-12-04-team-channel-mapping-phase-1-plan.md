@@ -171,9 +171,11 @@ untouched peer stays removed.
 
 Files: `lib/screens/sports_screen.dart`, `README.md`, `docs/NOTES.md`.
 
-- The screen pops `true` when anything was applied or cleared; Sports rematches
-  once (`_rematch()` / a `_load()` with the existing scope guard) so cards show
-  their new channels without reopening the hub. No rematch when nothing changed.
+- The screen reports no result. Sports reloads the picks and rematches once
+  (`_rematch()` / a `_load()` with the existing scope guard) when the screen
+  closes, so applied *and* cleared rows both reach the cards without reopening
+  the hub. A visit that changed nothing costs one pass that the batch plan finds
+  already answered.
 - README: one line under the sports features for team channels and where the
   exercise lives.
 - `docs/NOTES.md`: why the mapping reuses the pick map, why proposals are strict

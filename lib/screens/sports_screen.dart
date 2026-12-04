@@ -3671,14 +3671,16 @@ class _SportsScreenState extends State<SportsScreen>
         await _pickPreferredPlaylist();
       case 'mapping':
         // A mapping is a team pick, so the board has to be matched again for
-        // the cards to show what the exercise just applied.
-        if (await showTeamChannelMapping(context) == true && mounted) {
-          _picks = SportsChannelPicks.load(_storage);
-          _matchSession = SportsMatchSession();
-          _lastMatchSignature = null;
-          setState(() {});
-          unawaited(_rematch());
-        }
+        // the cards to show what the exercise applied. Clearing goes through
+        // the same screen, so reload and rematch either way; games already
+        // answered are skipped by the batch plan.
+        await showTeamChannelMapping(context);
+        if (!mounted) return;
+        _picks = SportsChannelPicks.load(_storage);
+        _matchSession = SportsMatchSession();
+        _lastMatchSignature = null;
+        setState(() {});
+        unawaited(_rematch());
       case 'extras':
         setState(() {
           _onlineExtras = !_onlineExtras;
