@@ -64,6 +64,7 @@ import '../services/sports_channel_attempts.dart';
 import '../services/sports_supplement_service.dart';
 import '../services/sports_follows.dart';
 import '../services/sports_service.dart';
+import 'sports_team_mapping_screen.dart';
 import '../services/storage_service.dart';
 import '../utils/sports_fixture_presentation.dart';
 import '../utils/time_format.dart';
@@ -3609,6 +3610,9 @@ class _SportsScreenState extends State<SportsScreen>
           SportsChoice('preferred', _preferredPlaylistLabel,
               "Match this playlist's channels first.",
               icon: Icons.playlist_play),
+          const SportsChoice('mapping', 'Team mapping',
+              'Propose a channel for every team, like the 49ers channel.',
+              icon: Icons.subdirectory_arrow_right),
           const SportsChoice('sources', 'About sports data',
               'Where events and channel hints come from.',
               icon: Icons.info_outline),
@@ -3665,6 +3669,16 @@ class _SportsScreenState extends State<SportsScreen>
         await _pickCardSize();
       case 'preferred':
         await _pickPreferredPlaylist();
+      case 'mapping':
+        // A mapping is a team pick, so the board has to be matched again for
+        // the cards to show what the exercise just applied.
+        if (await showTeamChannelMapping(context) == true && mounted) {
+          _picks = SportsChannelPicks.load(_storage);
+          _matchSession = SportsMatchSession();
+          _lastMatchSignature = null;
+          setState(() {});
+          unawaited(_rematch());
+        }
       case 'extras':
         setState(() {
           _onlineExtras = !_onlineExtras;

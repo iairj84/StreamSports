@@ -69,6 +69,17 @@ void main() {
       expect(rows.single.phrase, 'san francisco 49ers');
     });
 
+    test('a live, plus or feed suffix is a different feed, not the team', () {
+      for (final name in const [
+        'San Francisco 49ers Live',
+        'San Francisco 49ers Plus',
+        'San Francisco 49ers Feed',
+        'San Francisco 49ers HD Live',
+      ]) {
+        expect(proposed(_niners, [channel(name)]), isNull, reason: name);
+      }
+    });
+
     test('the nickname alone is enough when the category names the league', () {
       expect(proposed(_niners, [channel('49ers')])?.name, '49ers');
       expect(proposed(_niners, [channel('49ers', group: 'Live')]), isNull);

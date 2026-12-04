@@ -19,25 +19,22 @@ class TeamChannelProposal {
 /// Words a provider appends after the team name on a spare or extra copy of
 /// the same channel — `San Francisco 49ers VIP`, `… Backup 1`.
 ///
-/// Deliberately closed and deliberately *not* `_qualityTokens` in
-/// `channel_name_matching.dart`: channel linking shares that set, and widening
-/// it there would merge channels elsewhere. Proposal matching only drops these
-/// from the end of a name, at most two of them, and the unstripped name is
-/// tried first, so a name that genuinely ends in one of these words still
-/// matches itself.
+/// Deliberately closed, and deliberately only words that mean "another copy of
+/// this channel": a *live* or *plus* or *feed* suffix marks a different feed,
+/// often one showing something other than the game, so it is left for hand
+/// search rather than mapped as the team's channel.
+///
+/// Also deliberately not `_qualityTokens` in `channel_name_matching.dart`:
+/// channel linking shares that set, and widening it there would merge channels
+/// elsewhere. Proposal matching only drops these from the end of a name, at most
+/// two of them, and the unstripped name is tried first, so a name that genuinely
+/// ends in one of these words still matches itself.
 const Set<String> teamChannelDecorations = <String>{
   'VIP',
   'BACKUP',
   'BKP',
   'ALT',
   'ALTERNATE',
-  'FEED',
-  'MAIN',
-  'PLUS',
-  'LIVE',
-  // "24/7" tokenises to two pure numbers; the numeric rule below drops them.
-  '24',
-  '7',
 };
 
 /// Proposes one channel per team whose name *is* that team — the "Team mapping"
@@ -131,6 +128,10 @@ bool _ranksBefore((int, int, int) a, (int, int, int) b) {
   return null;
 }
 
+/// A closed word set plus pure numbers — the provider's usual "2", "24/7"
+/// markers. Nothing else counts: `Live`, `Plus` and `Feed` name a different
+/// feed and stop the match, which is what keeps `San Francisco 49ers Live`
+/// out of the team's mapping.
 bool _isDecoration(String token) =>
     teamChannelDecorations.contains(token) || RegExp(r'^\d+$').hasMatch(token);
 

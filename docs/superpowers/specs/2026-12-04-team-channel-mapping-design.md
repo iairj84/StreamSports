@@ -211,8 +211,13 @@ left exactly as they are.
    after at most two trailing **provider decorations** are dropped — never
    substring, never fuzzy. The decoration set is closed and lives beside the
    proposal code, not in `_qualityTokens` (channel linking shares that one):
-   `VIP`, `BACKUP`, `BKP`, `ALT`, `ALTERNATE`, `FEED`, `MAIN`, `24/7`, `PLUS`,
-   `LIVE`, and a pure trailing number (`1`–`9`).
+   `VIP`, `BACKUP`, `BKP`, `ALT`, `ALTERNATE`, and a pure trailing number (which
+   is how `… 2` and `… 24/7` come off).
+
+   Only words that mean *another copy of this channel* are in that set. `Live`,
+   `Plus` and `Feed` mark a different feed — often one showing something other
+   than the game — so `San Francisco 49ers Live` is not the team's channel and
+   is left for hand search rather than mapped.
 
    Trailing only, and bounded, so a talk show cannot pass: `San Francisco 49ers
    VIP`, `San Francisco 49ers Backup 1` and `SPT | San Francisco 49ers HD` all
