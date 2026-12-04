@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.150 — 4 December 2026
+
+- A mapped team channel now shows on the Sports card straight away, before the guide has been read. Mapped cards no longer sit on "Waiting for guide" after a restart.
+- The saved mappings list names its teams instead of showing raw team ids, and folds each league behind a single row, so a fully mapped league no longer fills the screen.
+- A saved channel that has since left the playlist no longer keeps an empty card on the board.
+
 ## 0.2.149 — 4 December 2026
 
 - A mapped team channel now shows on the Sports card straight away, before the guide has been read. Mapped cards no longer sit on "Waiting for guide" after a restart.
