@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.147 — 4 December 2026
+
+- TVs that had saved the old built-in sync address move to the new one automatically instead of waiting on a server that no longer exists.
+
 ## 0.2.146 — 4 December 2026
 
 - Pairing with the recovery code now works: its QR opens a page that shows the code with a Copy button, and the Join box on the other TV accepts the recovery code as well as the 16-digit code.
