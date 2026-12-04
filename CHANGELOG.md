@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.145 — 4 December 2026
+
+- Sync screen fields now open the keyboard on OK like every other TV field: the server address and join-code fields were missing the TV text-field gate, which could trap D-pad navigation on remotes.
+
 ## 0.2.144 — 4 December 2026
 
 - Sync between TVs: favorites, sports picks, channel names and settings now follow the whole household with no account — Settings → Devices & app → Sync between TVs; one TV shows a single-use code, the others join it, and a recovery code is the way back if every TV is replaced.
