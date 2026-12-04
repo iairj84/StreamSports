@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.146 — 4 December 2026
+
+- Pairing with the recovery code now works: its QR opens a page that shows the code with a Copy button, and the Join box on the other TV accepts the recovery code as well as the 16-digit code.
+- Pasting onto either phone page is forgiving: a whole link, digits with spaces, or text from a camera scan all work.
+- Fixed Copy doing nothing on Android phones.
+- The built-in sync address no longer carries a personal name.
+
 ## 0.2.145 — 4 December 2026
 
 - Sync screen fields now open the keyboard on OK like every other TV field: the server address and join-code fields were missing the TV text-field gate, which could trap D-pad navigation on remotes.
