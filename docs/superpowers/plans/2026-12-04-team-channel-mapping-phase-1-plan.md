@@ -15,6 +15,13 @@ Each task is one commit and leaves the tree green on its own.
   (`channelIdFor` → `MatchReason.pick` at confidence 1000), which is already how
   a hand pick behaves. Phase 1 therefore still scores every fixture; it only
   makes the decision come out right.
+- Phase 1 does not shorten a reload on its own. Measured cost is answered-state
+  lifetime, not per-fixture scoring (spec, "Where the cost actually is"): the
+  session's checked set dies with the process and expires after 60 minutes, and a
+  guide revision forces a day scan. Phase 1's contribution is that a mapping is a
+  permanent answer. Consuming it is Phase 2's answered-skip over the batch plan
+  and the discovery gate; Task 5 records the reload baseline those thresholds are
+  judged against.
 - Storage is `SportsChannelPicks.teams`, keyed `leagueId:teamId`. No new
   preference key, no sync-shape change: `keySportsChannelPicks` is already
   `SyncKeyKind.jsonEntries` (`lib/services/sync_merge.dart`).
@@ -175,14 +182,20 @@ Files: `lib/screens/sports_screen.dart`, `README.md`, `docs/NOTES.md`.
   confirm cards open the team channel, clear one row and confirm the card falls
   back to ordinary matching. Record the result in the delivery message; a
   mapping that never got looked at on a real channel list is unverified.
+- Reload baseline for Phase 2, same session: one cold open and three reloads
+  (~5 minutes, ~61 minutes, and after an EPG refresh), with
+  `adb logcat -s flutter | grep IPTV_SPORTS`. Record `restore hit=`, `pass=`,
+  `batch=done events=… ms=`, `guide=… ms=`, `guide_prepared ms=`. These are the
+  numbers Phase 2 is built against — or dropped for.
 
 Done when: `python3 tools/preflight.py` (no test files) is green, the manual pass
 is recorded, and CI's four shards on the release commit are green.
 
 ## Out of scope, on purpose
 
-- Any short-circuit in `matchDay`, the `MatchReason.teamFeed` marker, or a card
-  label: Phase 2.
+- The answered-skip in any layer — `SportsMatchBatchPlan`, the discovery gate in
+  `_matchVisibleGames`, or `matchDay` — plus the `MatchReason.teamFeed` marker and
+  its card label: all Phase 2.
 - The playback feed swap: Phase 3.
 - Per-viewer mappings, guide-derived proposals, or auto-applying without the
   exercise (spec's non-goals).

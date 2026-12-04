@@ -26,7 +26,8 @@ Nothing is written until the viewer applies it.
 - Sports options gains **Team mapping**: pick a league, get proposals for its
   teams, review, apply. Applied rows are ordinary team picks.
 - A game whose team is mapped resolves to that channel without the matcher
-  scoring name groups or guide slices for it.
+  scoring name groups or guide slices for it — and, once Phase 2 lands, without
+  being re-batched or re-discovered on a reload.
 - The game card says why it chose that channel ("Team channel"), so a mapping is
   never invisible.
 - Once both sides of a fixture are mapped, playback can swap between the two
@@ -232,6 +233,55 @@ left exactly as they are.
    a mapping is a sports suggestion like any other. (If an existing mapping
    later points into an excluded playlist it still wins; see Phase 2.)
 
+## Where the cost actually is
+
+Measured on the desktop host with a throwaway harness (name-only matching, no
+guide rows, so this is the floor of a pass):
+
+| Channels | `prepare` (index) | 120 fixtures, first pass | second pass |
+|---|---|---|---|
+| 6,012 | 203 ms | 59 ms | 1 ms |
+| 20,012 | 394 ms | 68 ms | 1 ms |
+
+Per-fixture scoring is about 0.5 ms and hardly moves with the channel count, so
+"matching is slow because it scores every game" is not what the viewer feels.
+What they feel is the **reload**, and the cause is answered-state lifetime:
+
+- `SportsBrowseCache` keeps a completed board for 60 minutes, and only trusts
+  its guide-discovered events when `cached.guideVersion == _guideVersion`.
+- The "already checked" set the batch plan is built from is
+  `_matchSession.checked` (`_checkedGames`), restored with that snapshot — so it
+  dies with the process and expires with the window.
+- `_matchVisibleGames` then rebuilds every visible fixture into batches
+  (`SportsMatchBatchPlan(alreadyComplete: _checkedGames)`), and after any guide
+  revision `discoveryPending` forces a whole-day `discoverGuideEvents` scan on top
+  of that.
+
+A mapping is the only answer that survives all three: cache expiry, a guide
+revision bump, and an app restart. That is where its reload value comes from,
+and it only lands if the pass consults mappings — which is why Phase 2 is scoped
+as an answered-skip, not a `matchDay`-only short-circuit.
+
+**Reload measurement (before Phase 2 is built).** On the TV, with
+`flutter run --profile` or `adb logcat -s flutter | grep IPTV_SPORTS`, record one
+cold open and three reloads: after ~5 minutes, after ~61 minutes, and after an
+EPG refresh.
+
+| Log line | Read it for |
+|---|---|
+| `restore hit=` | whether the board was reused at all |
+| `pass=start` / `pass=refresh` | whether a pass ran on arrival |
+| `batch=done events=… ms=…` | per-fixture work actually spent |
+| `guide=search … ms=`, `worker=… ms=` | discovery and worker cost |
+| `guide_prepared ms=`, `programme_index … ms=` | index cost, which no mapping shortens |
+
+| Reload evidence | Verdict |
+|---|---|
+| `restore hit=false` plus several `batch=done` | the win is answered-state lifetime: the batch-plan skip is the fix |
+| `restore hit=true` but discovery dominates | the discovery gate is the fix; batches alone would not have helped |
+| `batch=done` totals under ~300 ms per reload | nothing here is worth building for speed; keep Phase 2 for the marker only |
+| `batch=done` totals ~1 s or more on a 100+ fixture day | answered-skip is justified, and it must cover the batch plan and the discovery gate |
+
 ## Phase 1 — the mapping screen (ships alone)
 
 Everything above, no matcher change. Cards behave exactly as today, except that
@@ -249,36 +299,52 @@ a sync merge round-trip; Cancel writes nothing; Clear on a row, Clear league and
 Clear all write the expected removals (Clear all leaves `events` and `rejected`
 intact); a removal merged against an untouched peer stays removed.
 
-## Phase 2 — the fast path and the card marker (ships alone)
+## Phase 2 — the answered-skip and the card marker (ships alone)
 
-Two changes in `matchDay` (`sports_channel_matcher.dart`, the per-fixture loop
-where `picks.channelIdFor(g)` is currently added at confidence 1000 and scoring
-continues):
+An event is **answered** when it has a mapped team feed that still resolves to a
+live channel, or its evidence identity is already completed in the session, or it
+has a game/series pick. Answered events are skipped at three layers, in order
+from cheapest to most expensive:
 
-1. **Rejections first.** A channel rejected for this game
-   (`rejectedKeysFor`) never short-circuits; that game falls through to ordinary
-   matching. This is what makes the card's "not this channel" stick.
-2. **Mapped games short-circuit.** When either side's feed resolves to a channel
-   still present in the prepared index, emit the rows and skip the name-group and
-   guide scoring for that fixture entirely — the "no work" part of the feature.
-   Both sides mapped emits both rows, home first, so Phase 3 has them without
-   fetching anything.
+1. **The batch plan** (`lib/services/sports_match_batch_plan.dart`). `pending()`
+   already skips `alreadyComplete`; mapped and picked keys join that set, so a
+   reload stops rebuilding them into batches. This is the layer that fixes the
+   reload, because it is reached before any scoring happens.
+2. **The discovery gate** (`sports_screen.dart`'s `_matchVisibleGames`): when
+   every visible fixture is answered, `discoveryPending` must not force a
+   whole-day `discoverGuideEvents` scan. A guide revision bump then costs a
+   restore plus the answered set, not a day scan.
+3. **`matchDay` itself** (`sports_channel_matcher.dart`, the per-fixture loop
+   where `picks.channelIdFor(g)` is added at confidence 1000 and scoring
+   continues): emit the rows and skip name-group and guide scoring. Rejections
+   are checked first (`rejectedKeysFor`), so the card's "not this channel" still
+   beats the mapping, and a mapping whose channel has gone falls through to
+   ordinary matching.
 
-Presentation: a new `MatchReason.teamFeed` — `isConfident` and
-`isStickyEvidence` true, `shortLabel` "Team channel", `evidenceRank` immediately
-below `pick` and above `name`. The card and the picker show it, so a mapped game
-never looks like an unexplained choice. `automaticSportsMatches` keeps
+Presentation: a new `MatchReason.teamFeed` — `isConfident` and `isStickyEvidence`
+true, `shortLabel` "Team channel", `evidenceRank` immediately below `pick` and
+above `name`. The card and the picker show it, so a mapped game never looks like
+an unexplained choice. Both mapped sides emit both rows, home first, which is
+where Phase 3's swap gets its two feeds. `automaticSportsMatches` keeps
 `MatchReason.pick` rows from excluded playlists today; that check extends to
 `teamFeed` so a mapping is never filtered by a playlist-wide rule.
 
-Touches: `sports_channel_matcher.dart`, `utils/sports_automatic_scope.dart`,
+Answered-via-mapping is durable; answered-via-session keeps today's 60-minute
+window. That difference is the point: the reload after a cache expiry, a guide
+bump or an app restart is the one the viewer notices.
+
+Touches: `sports_match_batch_plan.dart`, `sports_screen.dart` (answered set and
+discovery gate), `sports_channel_matcher.dart`, `utils/sports_automatic_scope.dart`,
 `l10n`, the picker's row label, tests.
 
-Tests: a mapped fixture returns its feed rows and does not consult name groups
-(assert with a channel list that would otherwise match a different channel, and
-with a guide stub that fails if queried); a rejection beats the mapping for that
-game and matching resumes; a mapping pointing at a deleted channel falls back to
-ordinary matching; both sides mapped emits two rows in home-first order.
+Tests: with a mapping and no browse snapshot, the pass batches nothing and runs
+no discovery; unmapped fixtures still batch; an answered board after a guide
+revision bump does not trigger `discoverGuideEvents`; a mapped fixture returns
+its feed rows without consulting name groups (a channel list that would otherwise
+match a different channel, and a guide stub that fails if queried); a rejection
+beats the mapping for that game and matching resumes; a mapping pointing at a
+deleted channel falls back to ordinary matching; both sides mapped emits two rows
+in home-first order.
 
 ## Phase 3 — the feed swap (ships alone)
 
@@ -307,12 +373,12 @@ to the game's other confident matches.
 
 | Phase | Needs the others? | Value if it ships alone |
 |-------|-------------------|-------------------------|
-| 1 | No | Mapped teams win their games; no extra matching saving |
-| 2 | No (works with hand picks too) | Cards resolve without scanning; mapping is visible |
+| 1 | No | Mapped teams win their games; no reload saving on its own |
+| 2 | No (works with hand picks too) | Answered fixtures are not re-batched or re-discovered on a reload; mapping is visible on the card |
 | 3 | No (uses whatever feeds exist) | Swap between mapped feeds mid-game |
 
-Phase 2 is worth doing even if nobody ever runs the exercise: a hand pick
-short-circuits the same way.
+Phase 2 is worth doing even if nobody ever runs the exercise: a hand pick answers
+a fixture the same way, and a completed session check already does.
 
 ## Left to the builder
 
@@ -339,6 +405,12 @@ short-circuits the same way.
   only keeps proposals from being *made* in excluded playlists.
 - Phase 3's swap is not persisted — persistence would fight `channelIdFor`'s
   ordering.
+- Phase 2 is an answered-skip over the batch plan, the discovery gate and
+  `matchDay`, in that order, because the reload cost is answered-state lifetime
+  rather than per-fixture scoring.
+- Reload speed is measured before Phase 2 is built, against the thresholds in
+  "Where the cost actually is"; if `batch=done` stays under ~300 ms per reload,
+  Phase 2 shrinks to the card marker.
 - Clear all covers team, series and RedZone rows together (one idea: a channel
   that is always this), and leaves game picks and rejections alone.
 - The mapping screen, not Settings, owns clearing: Settings would need the same
