@@ -52,15 +52,17 @@ void main() {
     });
   });
 
-  test('an unfollow no longer forgets the identity', () async {
+  test('an unfollow forgets that team and nothing else', () async {
     final store = await storage();
+    await store.mergeSportsTeamNames({
+      'nba|17': 'Brooklyn Nets',
+      'nfl|ne': 'New England Patriots',
+    });
     final follows = SportsFollows.load(store);
     await follows.follow('nba', '17', name: 'Brooklyn Nets');
     await follows.unfollow('nba', '17');
 
-    // Names are a shared cache: the mapping screen may still hold rows for this
-    // team, and dropping the name would put its id back on screen.
-    expect(store.getSportsTeamNames()['nba|17'], 'Brooklyn Nets');
+    expect(store.getSportsTeamNames(), {'nfl|ne': 'New England Patriots'});
     expect(store.getSportsFollowedTeams(), isEmpty);
   });
 }

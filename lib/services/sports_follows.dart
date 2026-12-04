@@ -171,7 +171,7 @@ class SportsFollows {
         _names.remove(t.key);
         _logos.remove(t.key);
         try {
-          await _saveIdentity();
+          await _storage.removeSportsTeamIdentity(t.key);
         } catch (_) {}
       });
 

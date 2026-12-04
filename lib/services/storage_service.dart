@@ -689,6 +689,14 @@ class StorageService {
     await setSportsTeamLogos({...getSportsTeamLogos(), ...logos});
   }
 
+  /// Forgets one team's name and logo. The screens merge into these maps, so an
+  /// unfollow needs this one deliberate delete rather than a smaller map to
+  /// write.
+  Future<void> removeSportsTeamIdentity(String key) async {
+    await setSportsTeamNames(getSportsTeamNames()..remove(key));
+    await setSportsTeamLogos(getSportsTeamLogos()..remove(key));
+  }
+
   /// Last Multiview layout: true = 4 screens (2x2), false = 2 stacked.
   bool getMultiviewQuad() =>
       _prefs.getBool(AppConstants.keyMultiviewQuad) ?? false;
