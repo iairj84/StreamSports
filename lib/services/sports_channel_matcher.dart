@@ -1326,6 +1326,16 @@ class SportsChannelMatcher {
         ],
   };
 
+  /// [_teamPhrases] for callers outside matching — the team-mapping proposal
+  /// engine in `team_channel_proposals.dart` compares a channel's name against
+  /// these rather than re-deriving what a club may be called.
+  static List<String> teamPhrases(SportsTeam t,
+          {bool college = false,
+          bool soccer = false,
+          bool shortCodes = false}) =>
+      _teamPhrases(t,
+          college: college, soccer: soccer, shortCodes: shortCodes);
+
   /// Name phrases a channel or program title may use for [t] — nickname
   /// and full name. City names alone are skipped (two New York teams).
   /// [shortCodes] admits two-letter abbreviations. An event label that pairs

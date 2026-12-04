@@ -41,10 +41,17 @@ String _stripLeadingTag(String name) {
 /// any pure quality tokens removed. `+` is kept as part of a word (not
 /// treated as punctuation to strip) specifically so `ESPN+` stays
 /// distinct from `ESPN` rather than both collapsing to the same token.
-Set<String> normalizedChannelTokens(String name) {
+Set<String> normalizedChannelTokens(String name) =>
+    orderedChannelTokens(name).toSet();
+
+/// [normalizedChannelTokens] in the order the name carries them, first copy of
+/// a repeated word only. Set comparison never needs this; a caller deciding
+/// whether a channel merely *ends* in a provider decoration does.
+List<String> orderedChannelTokens(String name) {
   final withoutTag = _stripLeadingTag(name);
   final upper = withoutTag.toUpperCase();
-  final tokens = <String>{};
+  final tokens = <String>[];
+  final seen = <String>{};
   var start = -1;
   // Preserve the existing ASCII \w/+ token rules after Unicode uppercasing,
   // without allocating a cleaned copy and a split list for every channel.
@@ -56,7 +63,7 @@ Set<String> normalizedChannelTokens(String name) {
       if (start < 0) start = i;
     } else if (start >= 0) {
       final token = upper.substring(start, i);
-      if (!_qualityTokens.contains(token)) tokens.add(token);
+      if (!_qualityTokens.contains(token) && seen.add(token)) tokens.add(token);
       start = -1;
     }
   }

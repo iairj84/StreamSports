@@ -1,0 +1,159 @@
+import '../models/channel.dart';
+import '../models/sports.dart';
+import '../utils/channel_name_matching.dart';
+import 'sports_channel_matcher.dart';
+
+/// One team channel the mapping exercise proposes: the team, the channel whose
+/// name *is* the team, and the phrase they matched on.
+class TeamChannelProposal {
+  const TeamChannelProposal(
+      {required this.team, required this.channel, required this.phrase});
+
+  final SportsTeam team;
+  final Channel channel;
+
+  /// The team phrase the channel's name equalled, e.g. `San Francisco 49ers`.
+  final String phrase;
+}
+
+/// Words a provider appends after the team name on a spare or extra copy of
+/// the same channel — `San Francisco 49ers VIP`, `… Backup 1`.
+///
+/// Deliberately closed and deliberately *not* `_qualityTokens` in
+/// `channel_name_matching.dart`: channel linking shares that set, and widening
+/// it there would merge channels elsewhere. Proposal matching only drops these
+/// from the end of a name, at most two of them, and the unstripped name is
+/// tried first, so a name that genuinely ends in one of these words still
+/// matches itself.
+const Set<String> teamChannelDecorations = <String>{
+  'VIP',
+  'BACKUP',
+  'BKP',
+  'ALT',
+  'ALTERNATE',
+  'FEED',
+  'MAIN',
+  'PLUS',
+  'LIVE',
+  // "24/7" tokenises to two pure numbers; the numeric rule below drops them.
+  '24',
+  '7',
+};
+
+/// Proposes one channel per team whose name *is* that team — the "Team mapping"
+/// exercise's whole rule. Pure and synchronous: no guide, no network, no
+/// widgets, so the screen can run it on a whole league in one frame.
+///
+/// Strict by design (see the design doc's "What a proposal is"): token-set
+/// equality against a team phrase, after at most two trailing provider
+/// decorations. `49ers Talk`, `Niners Rewind` and `49ers vs Seahawks` keep a
+/// word that is not decoration, so they are never proposals.
+List<TeamChannelProposal> proposeTeamChannels({
+  required SportsLeague league,
+  required List<SportsTeam> teams,
+  required List<Channel> channels,
+  Set<String> excludedPlaylistIds = const <String>{},
+  String? preferredPlaylistId,
+  Map<String, String> playlistNames = const <String, String>{},
+}) {
+  final candidates = <({Channel channel, int order})>[
+    for (var i = 0; i < channels.length; i++)
+      if (!excludedPlaylistIds.contains(channels[i].playlistId))
+        (channel: channels[i], order: i),
+  ];
+  if (candidates.isEmpty || teams.isEmpty) return const [];
+
+  final chosen =
+      <String, ({TeamChannelProposal proposal, (int, int, int) rank})>{};
+  for (final team in teams) {
+    final phrases = <({Set<String> tokens, String phrase})>[];
+    for (final phrase in SportsChannelMatcher.teamPhrases(team)) {
+      final tokens = orderedChannelTokens(phrase).toSet();
+      if (tokens.isEmpty) continue;
+      phrases.add((tokens: tokens, phrase: phrase.trim()));
+    }
+    if (phrases.isEmpty) continue;
+    for (final candidate in candidates) {
+      final match = _phraseFor(candidate.channel, phrases);
+      if (match == null) continue;
+      // A one-word phrase ("49ers", "Rangers", "Panthers") needs the league or
+      // the team named beside it, or two leagues' teams would claim the same
+      // channel. Fail closed: no evidence, no proposal.
+      if (match.tokens.length == 1 &&
+          !_namesLeagueOrTeam(candidate.channel, league, team, playlistNames)) {
+        continue;
+      }
+      final rank = (
+        preferredPlaylistId != null &&
+                candidate.channel.playlistId == preferredPlaylistId
+            ? 0
+            : 1,
+        _namesStandardDefinition(candidate.channel.name) ? 1 : 0,
+        candidate.order,
+      );
+      final existing = chosen[team.id];
+      if (existing != null && !_ranksBefore(rank, existing.rank)) continue;
+      chosen[team.id] = (
+        proposal: TeamChannelProposal(
+            team: team, channel: candidate.channel, phrase: match.phrase),
+        rank: rank,
+      );
+    }
+  }
+  return [
+    for (final team in teams)
+      if (chosen[team.id] case final picked?) picked.proposal,
+  ];
+}
+
+bool _ranksBefore((int, int, int) a, (int, int, int) b) {
+  if (a.$1 != b.$1) return a.$1 < b.$1;
+  if (a.$2 != b.$2) return a.$2 < b.$2;
+  return a.$3 < b.$3;
+}
+
+/// The first phrase [channel]'s name equals, trying the name as written and
+/// then with one and two trailing decorations dropped.
+({Set<String> tokens, String phrase})? _phraseFor(
+    Channel channel, List<({Set<String> tokens, String phrase})> phrases) {
+  var current = orderedChannelTokens(channel.name);
+  for (var drop = 0; drop <= 2; drop++) {
+    final tokens = current.toSet();
+    for (final phrase in phrases) {
+      if (tokens.length == phrase.tokens.length &&
+          tokens.containsAll(phrase.tokens)) {
+        return phrase;
+      }
+    }
+    if (current.isEmpty || !_isDecoration(current.last)) return null;
+    current = current.sublist(0, current.length - 1);
+  }
+  return null;
+}
+
+bool _isDecoration(String token) =>
+    teamChannelDecorations.contains(token) || RegExp(r'^\d+$').hasMatch(token);
+
+/// True when the channel's category, or the playlist it came from, names the
+/// league or the team — the evidence a one-word phrase needs.
+bool _namesLeagueOrTeam(Channel channel, SportsLeague league, SportsTeam team,
+    Map<String, String> playlistNames) {
+  final hay = '${channel.group} ${playlistNames[channel.playlistId] ?? ''} '
+      .toUpperCase();
+  for (final key in <String>[
+    league.shortName,
+    league.name,
+    team.shortName,
+    team.abbreviation,
+  ]) {
+    final needle = key.trim().toUpperCase();
+    if (needle.length >= 2 && hay.contains(needle)) return true;
+  }
+  return false;
+}
+
+/// SD in the name as written; the quality token is stripped from the token set,
+/// so this has to read the raw name.
+bool _namesStandardDefinition(String name) =>
+    RegExp(r'(^|[^A-Za-z0-9])SD([^A-Za-z0-9]|$)', caseSensitive: false)
+        .hasMatch(name);
