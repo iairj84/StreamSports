@@ -61,6 +61,79 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
   /// written. Kept beside [_rows] so a row is a plain value.
   final _skipped = <String>{};
 
+  /// Leagues whose saved rows are showing in the "Saved mappings" section. A
+  /// league can hold thirty mappings, so the list opens with one line per
+  /// league instead of a wall of rows.
+  final _expanded = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    // Mappings applied before the roster was remembered list raw team ids in
+    // the saved section; one roster per mapped league fills their names in.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _backfillNames());
+  }
+
+  /// Keeps a roster's names and logos beside the picks, so a saved mapping can
+  /// name its team later. `SportsFollows` only remembers teams the viewer
+  /// follows, which is why an applied league used to read "17" and not
+  /// "Brooklyn Nets".
+  Future<void> _rememberNames(
+      SportsLeague league, Iterable<SportsTeam> teams) async {
+    final names = _storage.getSportsTeamNames();
+    final logos = _storage.getSportsTeamLogos();
+    var changed = false;
+    for (final team in teams) {
+      final key = FollowedTeam(league.id, team.id).key;
+      if (names[key] != team.name) {
+        names[key] = team.name;
+        changed = true;
+      }
+      if (team.logoUrl != null && logos[key] != team.logoUrl) {
+        logos[key] = team.logoUrl!;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    await _storage.setSportsTeamNames(names);
+    await _storage.setSportsTeamLogos(logos);
+  }
+
+  Future<void> _backfillNames() async {
+    final names = _storage.getSportsTeamNames();
+    final mapped = <String>{
+      for (final key in _picks.allFeeds().keys)
+        if (key != SportsChannelPicks.redZoneKey &&
+            !key.endsWith(':*') &&
+            key.contains(':'))
+          key.substring(0, key.indexOf(':')),
+    };
+    for (final id in mapped) {
+      SportsLeague? league;
+      for (final known in _leagues) {
+        if (known.id == id) league = known;
+      }
+      league ??= sportsLeagueById(id);
+      if (league == null || league.kind != SportsKind.team) continue;
+      final missing = _picks
+          .feedsOf(id)
+          .keys
+          .any((teamId) => !names.containsKey('$id|$teamId'));
+      if (!missing) continue;
+      try {
+        final standings = await _standings.teamDirectory(league);
+        await _rememberNames(league, [
+          for (final table in standings.tables)
+            for (final row in table.rows) row.team,
+        ]);
+        if (!mounted) return;
+        setState(() {});
+      } catch (_) {
+        // Names are cosmetic: the id stays readable and the row still clears.
+      }
+    }
+  }
+
   List<SportsLeague> _leagueList() {
     final injected = widget.leagues;
     if (injected != null) return injected;
@@ -91,6 +164,7 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
         for (final table in standings.tables)
           for (final row in table.rows) row.team,
       ];
+      await _rememberNames(league, teams);
       final channels = _channels;
       final proposed = <String, Channel>{
         for (final proposal in proposeTeamChannels(
@@ -324,23 +398,35 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
         ]),
       ),
       for (final entry in byLeague.entries) ...[
-        group(tr('{name} team channels', {'name': _leagueName(entry.key)}),
-            entry.value.toSet(),
-            trailing: TextButton(
-                onPressed: () => _clear(entry.value.toSet()),
-                child: Text(tr('Clear league')))),
-        for (final key in entry.value)
-          ListTile(
-            dense: true,
-            leading: SportsLogo(
-                url: logos[key.replaceFirst(':', '|')],
-                size: 24,
-                fallback: key.substring(key.indexOf(':') + 1).toUpperCase()),
-            title: Text(names[key.replaceFirst(':', '|')] ??
-                key.substring(key.indexOf(':') + 1)),
-            subtitle: channelLine(key),
-            trailing: clearRow({key}),
-          ),
+        ListTile(
+          dense: true,
+          leading: Icon(_expanded.contains(entry.key)
+              ? Icons.expand_less
+              : Icons.expand_more),
+          title: Text(
+              tr('{name} team channels', {'name': _leagueName(entry.key)}),
+              style: theme.textTheme.labelLarge,
+              overflow: TextOverflow.ellipsis),
+          trailing: TextButton(
+              onPressed: () => _clear(entry.value.toSet()),
+              child: Text(tr('Clear league'))),
+          onTap: () => setState(() => _expanded.contains(entry.key)
+              ? _expanded.remove(entry.key)
+              : _expanded.add(entry.key)),
+        ),
+        if (_expanded.contains(entry.key))
+          for (final key in entry.value)
+            ListTile(
+              dense: true,
+              leading: SportsLogo(
+                  url: logos[key.replaceFirst(':', '|')],
+                  size: 24,
+                  fallback: key.substring(key.indexOf(':') + 1).toUpperCase()),
+              title: Text(names[key.replaceFirst(':', '|')] ??
+                  key.substring(key.indexOf(':') + 1)),
+              subtitle: channelLine(key),
+              trailing: clearRow({key}),
+            ),
       ],
       if (series.isNotEmpty) ...[
         group(tr('Series channels'), series.toSet()),

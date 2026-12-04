@@ -622,6 +622,78 @@ void main() {
     });
   }
 
+  testWidgets('a mapped team channel shows without waiting for the guide',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    setLayoutPreferences({'sports_online_extras': false});
+    final storage = StorageService();
+    await storage.init();
+    await storage.setSportsAddedLeagues(['nhl']);
+    await storage.setSportsLeagues(['nhl']);
+    await storage.setSportsChannelFilter('possible');
+    // A team mapping, as the Team mapping screen or "Always" writes it.
+    await storage.setSportsChannelPicks('{"teams":{"nhl:h0":"weather"}}');
+    final prefs = AppPreferences(storage);
+    await prefs.init();
+    prefs.isTelevision = true;
+    final playlist = LayoutPlaylist(storage, CatalogDatabase());
+    playlist.fixtureChannels
+      ..clear()
+      ..add(Channel(
+          id: 'weather',
+          rawId: 'weather',
+          playlistId: 'demo',
+          name: 'Weather',
+          group: 'News',
+          epgIdOverride: 'weather',
+          url: 'https://example.invalid/never-play'));
+    final playback = LayoutPlayback(storage, playlist);
+    final epg = LayoutWarmGuide(storage);
+    final scores = LayoutHeldScores();
+    await tester.pumpWidget(MultiProvider(
+        providers: [
+          Provider.value(value: storage),
+          ChangeNotifierProvider.value(value: prefs),
+          ChangeNotifierProvider<PlaylistManager>.value(value: playlist),
+          ChangeNotifierProvider<PlaybackService>.value(value: playback),
+          ChangeNotifierProvider<EpgService>.value(value: epg),
+        ],
+        child: MaterialApp(
+            theme: buildAppTheme(prefs.palette),
+            navigatorObservers: [appRouteObserver],
+            home: SportsScreen(scores: scores))));
+    Future<void> flush() async {
+      for (var i = 0; i < 15; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+    }
+
+    await flush();
+    await scores.firstBatch();
+    await flush();
+    expect(find.text('Watch · Weather'), findsOneWidget,
+        reason: 'the saved channel is known without reading the guide');
+    expect(find.text('Waiting for guide'), findsNothing);
+    if (epg.requests.isNotEmpty) {
+      epg.requests.single.complete([]);
+      await flush();
+      expect(find.byKey(const ValueKey('card-nhl:poll-0')), findsOneWidget,
+          reason: 'an empty guide result must not drop a mapped card');
+    }
+    scores.done.complete(scores.batch);
+    await flush();
+    await tester.pumpWidget(const SizedBox());
+    SportsChannelMatcher.disposeShared();
+    playback.dispose();
+    playlist.dispose();
+    epg.dispose();
+    prefs.dispose();
+  });
+
   testWidgets(
       'possible events appear before matching, then unmatched cards leave safely on TV',
       (tester) async {

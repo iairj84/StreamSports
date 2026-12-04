@@ -108,15 +108,21 @@ void main() {
       {Map<String, Object?> extra = const {}}) async {
     await storage
         .setSportsChannelPicks(jsonEncode({'teams': teams, ...extra}));
+    // Seattle is deliberately unnamed: the saved section has to learn rosters.
     await storage.setSportsTeamNames({
       'nfl|sf': 'San Francisco 49ers',
-      'nfl|sea': 'Seattle Seahawks',
       'nba|bos': 'Boston Celtics',
     });
   }
 
   Finder clearOn(String row) => find.descendant(
       of: find.widgetWithText(ListTile, row), matching: find.text('Clear'));
+
+  /// A league's saved rows are collapsed behind its header by default.
+  Future<void> expand(WidgetTester tester, String league) async {
+    await tester.tap(find.text('$league team channels'));
+    await tester.pumpAndSettle();
+  }
 
   Map<String, dynamic> saved() =>
       jsonDecode(storage.getSportsChannelPicks() ?? '{}') as Map<String, dynamic>;
@@ -139,6 +145,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(savedTeams(), {'nfl:sf': 'p::niners', 'nfl:sea': 'p::seahawks'});
+    // Names are kept beside the picks, so the saved list can name its teams.
+    expect(storage.getSportsTeamNames()['nfl|sf'], 'San Francisco 49ers');
     // The screen popped: the host page is back.
     expect(find.text('open'), findsOneWidget);
   });
@@ -177,12 +185,24 @@ void main() {
     expect(saved()['teams'], isNull);
   });
 
+  testWidgets('a saved mapping with no stored name borrows the roster\'s',
+      (tester) async {
+    await seed(tester, {'nfl:sea': 'p::alt'});
+    await open(tester, league: false);
+    await expand(tester, 'NFL');
+
+    expect(find.text('Seattle Seahawks'), findsOneWidget,
+        reason: 'the row reads a name, not "SEA"');
+    expect(storage.getSportsTeamNames()['nfl|sea'], 'Seattle Seahawks');
+  });
+
   testWidgets('a saved league lists its teams and clears one row',
       (tester) async {
     await seed(tester, {'nfl:sf': 'p::alt', 'nfl:sea': 'p::alt'});
     await open(tester, league: false);
 
     expect(find.text('Saved mappings'), findsOneWidget);
+    await expand(tester, 'NFL');
     expect(find.text('San Francisco 49ers'), findsOneWidget);
     await tester.tap(clearOn('San Francisco 49ers'));
     await tester.pumpAndSettle();
@@ -203,6 +223,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(savedTeams(), {'nba:bos': 'p::alt'});
+    await expand(tester, 'NBA');
     expect(find.text('Boston Celtics'), findsOneWidget);
   });
 
@@ -262,6 +283,7 @@ void main() {
       (tester) async {
     await seed(tester, {'nfl:sf': 'p::gone'});
     await open(tester, league: false);
+    await expand(tester, 'NFL');
 
     expect(find.text('Channel missing'), findsOneWidget);
     await tester.tap(clearOn('San Francisco 49ers'));

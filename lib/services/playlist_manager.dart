@@ -1203,6 +1203,10 @@ class PlaylistManager extends ChangeNotifier {
     return index;
   }
 
+  /// The live channel behind [id] across the playlists, if one still carries
+  /// it. A saved Sports pick needs this before any matching pass has run.
+  Channel? liveChannelById(String id) => _liveChannelsById[id];
+
   /// The member id that represents each station in the guide.
   ///
   /// Memoised on the station list's identity, the guide's coverage revision

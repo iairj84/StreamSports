@@ -212,6 +212,7 @@ class _SportsScreenState extends State<SportsScreen>
   bool get _showPendingChannels =>
       (_loading || _matching) && _channelError == null;
   bool _acceptsChannel(SportsGame g) =>
+      _picks.channelIdFor(g) != null ||
       _channelFilter.accepts(_matches[_gameKey(g)] ?? const [],
           pending: _showPendingChannels && _pending(g));
   SportsTimeFilter _timeFilter = SportsTimeFilter.liveAndSoon;
@@ -4091,12 +4092,21 @@ class _SportsScreenState extends State<SportsScreen>
         return ChannelMatch(channel, MatchReason.pick, 100, detail: 'RedZone');
       }
     }
+    final savedId = _picks.channelIdFor(game);
+    final playing = preview != null && _gameKey(preview) == _gameKey(game)
+        ? _previewChannel
+        : null;
+    // A saved pick is the viewer's own choice for this team or series, and the
+    // channel is known without reading any guide: show it at once. Waiting for
+    // the match pass here left a mapped team's card on "Waiting for guide" on
+    // every cold reload, which is the wait the mapping was meant to remove.
+    if (savedId != null && playing?.id != savedId) {
+      final saved = context.read<PlaylistManager>().liveChannelById(savedId);
+      if (saved != null) return ChannelMatch(saved, MatchReason.pick, 1000);
+    }
     return displayedSportsChannel(
         matches ?? _matches[_gameKey(game)] ?? const [], _channelFilter,
-        playing: preview != null && _gameKey(preview) == _gameKey(game)
-            ? _previewChannel
-            : null,
-        savedId: _picks.channelIdFor(game));
+        playing: playing, savedId: savedId);
   }
 
   Widget _buildGameCard(

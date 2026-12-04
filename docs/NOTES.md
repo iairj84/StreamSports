@@ -44,6 +44,21 @@ team named beside it, because two leagues have a Panthers — fail closed rather
 than guess. The set is deliberately not `_qualityTokens`: channel linking shares
 that one, and widening it there would merge channels across the app.
 
+**Why a mapping is shown before the guide answers.** A saved pick names its
+channel, so nothing about the card depends on the guide: the hub now builds that
+match straight from the pick and keeps the card in the filtered board instead of
+leaving it on "Waiting for guide" until the channel pass reached it. That wait
+was the whole cost the mapping was supposed to remove — a cold reload sat on it
+even though the answer was in preferences. The pass still runs and still wins for
+unmapped games; a pick whose channel has left the playlists falls back to the
+old waiting behaviour rather than showing a channel that cannot play.
+
+The saved list also keeps the roster's team names and logos beside the picks.
+`SportsFollows` only remembers identities for teams the viewer follows, so a
+league applied from the mapping screen used to list raw ids ("17") in the saved
+section; the screen now records the roster when it opens a league, and fills in
+names once for mappings applied before that.
+
 **Why the screen reports no result.** Apply pops, clearing does not, so a bool
 result could not carry a clear back to the hub. Sports reloads the picks and
 rematches whenever the mapping screen closes; the batch plan skips games it has
