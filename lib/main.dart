@@ -570,8 +570,11 @@ class _NoxIptvAppState extends State<NoxIptvApp>
           backgroundColor: const Color(0xFF171D25),
           body: Center(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Icon(Icons.live_tv_outlined,
-                size: 64, color: Color(0xFF90CAF9)),
+            // The app's own mark, not a Material glyph: the splash is the
+            // first thing a TV shows, and a generic TV icon there read as a
+            // different app than the one in the launcher.
+            Image.asset('assets/icon/logo_transparent.png',
+                height: 88, fit: BoxFit.contain),
             const SizedBox(height: 20),
             const Text(AppConstants.appName,
                 style: TextStyle(
