@@ -31,6 +31,9 @@ Nothing is written until the viewer applies it.
   never invisible.
 - Once both sides of a fixture are mapped, playback can swap between the two
   feeds, with the feed remembered for the session.
+- Every "always" choice can be seen and cleared from one place — one row, one
+  league, or the whole list. Today the only way to forget one is the Reset on a
+  live game whose team it was.
 - Reusing `SportsChannelPicks.teams` outright: same storage, same precedence,
   same household sync, no new key and no new merge kind.
 
@@ -151,6 +154,48 @@ NBA        14 of 30 teams mapped          Review
   exercise after a provider change is a review, not a reset.
 - Leaving without applying writes nothing.
 
+### Clearing what is already mapped
+
+Today the only way to forget an "always" choice is the game menu's Reset on a
+fixture whose team it was: `clearFor(game)` (called once, from
+`_openGame`'s reset path) needs that team on screen right now. Nothing lists the
+saved picks, so a mapping made for last season is invisible and practically
+unclearable. This screen fixes both, since it is already the one place that
+reads the `teams` map wholesale.
+
+**What it lists.** Every entry in `teams`, grouped: **Team channels**
+(`league:team`), **Series channels** (`league:*` — F1, golf, tennis) and **NFL
+RedZone** (`redzone`). They are one kind of choice ("this channel, always"), so
+one list, not three places. A row shows the team badge, the channel with its
+playlist, and — when the channel has gone from the playlist — "Channel missing",
+with Clear still offered so a dead row cannot sit there unseen.
+
+**Clearing.** Clear on any row, Clear league on a league header, and **Clear
+all** at the top of the list behind a confirm that names what will go ("32 team
+channels, 3 series channels and RedZone"). Each action is one `_save()`, so the
+household sees the same list the next time it syncs.
+
+```
+Team channels (32)                         Clear all
+NFL                                       Clear league
+ San Francisco 49ers   →  San Francisco 49ers HD      Clear
+ Seattle Seahawks      →  Seattle Seahawks            Clear
+NBA
+ Portland Trail Blazers →  Portland Trail Blazers     Clear
+Series channels (3)                        Clear all
+NFL RedZone           →  NFL RedZone 8              Clear
+```
+
+**Sync.** Removals travel. `_mergeEntries` drops a key that one side removed and
+the other left untouched (`inBase && same(theirs, base)`), so a Clear in the
+living room lands on the bedroom TV; if the other TV changed that row in the
+meantime, its change wins and the Sync screen reports the conflict, the same
+rule as every other picks entry.
+
+**Scope.** Clear all touches `teams` only. Game picks (`events`, seven-day life)
+and `rejected` (this TV's twelve-hour declines) are not "always" choices and are
+left exactly as they are.
+
 ### What a proposal is
 
 1. Names are compared as token sets using helpers the app already has.
@@ -189,7 +234,9 @@ Touches: `sports_channel_matcher.dart` (two writers + one reader),
 Tests: proposal exactness (a `49ers` channel proposes; `49ers Talk` and
 `Niners Rewind` do not); duplicate collapse order; ambiguity fails closed;
 apply writes `league:team` keys, bumps `decisionsRevision`, survives a reload and
-a sync merge round-trip; Cancel writes nothing.
+a sync merge round-trip; Cancel writes nothing; Clear on a row, Clear league and
+Clear all write the expected removals (Clear all leaves `events` and `rejected`
+intact); a removal merged against an untouched peer stays removed.
 
 ## Phase 2 — the fast path and the card marker (ships alone)
 
@@ -281,4 +328,8 @@ short-circuits the same way.
   only keeps proposals from being *made* in excluded playlists.
 - Phase 3's swap is not persisted — persistence would fight `channelIdFor`'s
   ordering.
+- Clear all covers team, series and RedZone rows together (one idea: a channel
+  that is always this), and leaves game picks and rejections alone.
+- The mapping screen, not Settings, owns clearing: Settings would need the same
+  roster and channel lookups the screen already does.
 - No CHANGELOG entry for this doc; entries come from the release cut.
