@@ -211,8 +211,15 @@ class _SportsScreenState extends State<SportsScreen>
 
   bool get _showPendingChannels =>
       (_loading || _matching) && _channelError == null;
+  /// The channel a saved pick names, or null when there is no pick or the
+  /// playlists no longer carry that channel.
+  Channel? _mappedChannel(SportsGame g) {
+    final id = _picks.channelIdFor(g);
+    return id == null ? null : context.read<PlaylistManager>().liveChannelById(id);
+  }
+
   bool _acceptsChannel(SportsGame g) =>
-      _picks.channelIdFor(g) != null ||
+      _mappedChannel(g) != null ||
       _channelFilter.accepts(_matches[_gameKey(g)] ?? const [],
           pending: _showPendingChannels && _pending(g));
   SportsTimeFilter _timeFilter = SportsTimeFilter.liveAndSoon;
@@ -4100,9 +4107,9 @@ class _SportsScreenState extends State<SportsScreen>
     // channel is known without reading any guide: show it at once. Waiting for
     // the match pass here left a mapped team's card on "Waiting for guide" on
     // every cold reload, which is the wait the mapping was meant to remove.
-    if (savedId != null && playing?.id != savedId) {
-      final saved = context.read<PlaylistManager>().liveChannelById(savedId);
-      if (saved != null) return ChannelMatch(saved, MatchReason.pick, 1000);
+    final saved = _mappedChannel(game);
+    if (saved != null && playing?.id != saved.id) {
+      return ChannelMatch(saved, MatchReason.pick, 1000);
     }
     return displayedSportsChannel(
         matches ?? _matches[_gameKey(game)] ?? const [], _channelFilter,
