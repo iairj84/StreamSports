@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.153 — 4 December 2026
+
+- Reloading Sports no longer re-checks games that already have a channel: a saved team, series or game channel counts as answered straight away, so a restart goes to the cards instead of starting the channel search again.
+- A board where every game already has a channel also skips the whole-day guide scan that used to run on every visit.
+
 ## 0.2.152 — 4 December 2026
 
 - Team names in the saved mappings list stay names: Sports saving its own team names no longer replaces the ones the mapping screen stored, which had put raw team ids back on screen.
