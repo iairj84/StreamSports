@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.152 — 4 December 2026
+
+- Team names in the saved mappings list stay names: Sports saving its own team names no longer replaces the ones the mapping screen stored, which had put raw team ids back on screen.
+- Unfollowing a team still forgets its saved logo, and leaves every other team's name and logo in place.
+
 ## 0.2.151 — 4 December 2026
 
 - Team names in the saved mappings list stay names: Sports saving its own team names no longer replaces the ones the mapping screen stored, which had put raw team ids back on screen.
