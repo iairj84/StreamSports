@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.149 — 4 December 2026
+
+- A mapped team channel now shows on the Sports card straight away, before the guide has been read. Mapped cards no longer sit on "Waiting for guide" after a restart.
+- The saved mappings list names its teams instead of showing raw team ids, and folds each league behind a single row, so a fully mapped league no longer fills the screen.
+
 ## 0.2.148 — 4 December 2026
 
 - Team mapping: Sports options now opens a screen that proposes the channel named after each team for a whole league, so a dedicated feed like a 49ers channel is used for every game with that team. Review the rows, change or skip any of them, then apply the league at once.
