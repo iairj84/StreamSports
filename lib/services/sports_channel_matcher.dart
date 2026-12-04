@@ -302,6 +302,64 @@ class SportsChannelPicks implements SportsMatchPicks, SportsMatchRejections {
     return _save();
   }
 
+  // ------------------------------------------------------------------
+  // Team channels without a fixture.
+  //
+  // The "Team mapping" exercise (docs/superpowers/specs/
+  // 2026-12-04-team-channel-mapping-design.md) writes what "Always for the
+  // 49ers" writes, but it has no game to read a league and team from, and it
+  // applies a whole league at once. Same map, same keys, same one save per
+  // action, so `channelIdFor` and the sync merge need no change.
+
+  /// Team id → channel id for [leagueId], ignoring the series entry
+  /// (`leagueId:*`) and every other league. The mapping screen's "already
+  /// mapped" state.
+  Map<String, String> feedsOf(String leagueId) {
+    final prefix = '$leagueId:';
+    final out = <String, String>{};
+    for (final entry in teams.entries) {
+      if (!entry.key.startsWith(prefix)) continue;
+      final teamId = entry.key.substring(prefix.length);
+      if (teamId == '*' || teamId.isEmpty) continue;
+      out[teamId] = entry.value;
+    }
+    return out;
+  }
+
+  /// Every saved "always" choice, exactly as keyed: team channels
+  /// (`league:team`), series channels (`league:*`) and the NFL RedZone pick.
+  /// The mapping screen lists them all without knowing the three key shapes.
+  Map<String, String> allFeeds() => Map<String, String>.of(teams);
+
+  /// Applies a whole league's mapping in one write. [byTeamKey] uses the same
+  /// `leagueId:teamId` keys [teamKey] produces; an empty channel id removes
+  /// the row instead of storing a mapping to nothing.
+  ///
+  /// Game picks for those teams are left alone: a mapping has no fixture, and
+  /// an explicit game pick already outranks a team feed in [channelIdFor].
+  Future<void> setTeamFeeds(Map<String, String> byTeamKey) {
+    _reloadBeforeEdit();
+    for (final entry in byTeamKey.entries) {
+      if (entry.value.isEmpty) {
+        teams.remove(entry.key);
+      } else {
+        teams[entry.key] = entry.value;
+      }
+    }
+    return _save();
+  }
+
+  /// Removes exactly [teamKeys] — a whole list, one league or one row — and
+  /// nothing else. Game picks (`events`) and this TV's rejections keep their
+  /// contents, and the RedZone pick survives unless its own key is named.
+  Future<void> clearTeamFeeds(Set<String> teamKeys) {
+    _reloadBeforeEdit();
+    for (final key in teamKeys) {
+      teams.remove(key);
+    }
+    return _save();
+  }
+
   /// The NFL RedZone pill's chosen channel (hold the pill). Stored with the
   /// team picks under a key no league/team id can produce; null = automatic.
   static const _redZoneKey = 'redzone';
