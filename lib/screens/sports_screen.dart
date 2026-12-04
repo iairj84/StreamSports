@@ -190,7 +190,15 @@ class _SportsScreenState extends State<SportsScreen>
   bool _showOdds = true;
   SportsChannelFilter _channelFilter = SportsChannelFilter.possible;
   bool get _withChannel => _channelFilter != SportsChannelFilter.all;
-  Set<String> get _checkedGames => _matchSession.checked;
+  /// Events with an answer: the session's completed checks plus saved picks
+  /// that still resolve. A mapped board is finished work, not "not all
+  /// checked", and the batch plan reads the same set.
+  Set<String> get _checkedGames => {
+        ..._matchSession.checked,
+        for (final game in _games)
+          if (_answeredByPick(context.read<PlaylistManager>(), game))
+            _gameKey(game),
+      };
   String? _channelError, _scoreError;
   final _scoreActivity = ValueNotifier<SportsWorkProgress?>(null);
   final _channelActivity = ValueNotifier<SportsWorkProgress?>(null);
@@ -211,11 +219,31 @@ class _SportsScreenState extends State<SportsScreen>
 
   bool get _showPendingChannels =>
       (_loading || _matching) && _channelError == null;
-  /// The channel a saved pick names, or null when there is no pick or the
+  /// The live channel a saved pick names, or null when there is no pick or the
   /// playlists no longer carry that channel.
-  Channel? _mappedChannel(SportsGame g) {
-    final id = _picks.channelIdFor(g);
-    return id == null ? null : context.read<PlaylistManager>().liveChannelById(id);
+  Channel? _pickChannel(PlaylistManager playlist, SportsGame game) {
+    final id = _picks.channelIdFor(game);
+    return id == null ? null : playlist.liveChannelById(id);
+  }
+
+  Channel? _mappedChannel(SportsGame g) =>
+      _pickChannel(context.read<PlaylistManager>(), g);
+
+  /// An event whose answer is already known without scoring: a saved pick that
+  /// still resolves to a live channel. Unlike `_matchSession.checked` this
+  /// survives a restart, a guide revision and the 60-minute browse window,
+  /// which is exactly the reload the viewer notices.
+  bool _answeredByPick(PlaylistManager playlist, SportsGame game) =>
+      _pickChannel(playlist, game) != null;
+
+  /// True when every fixture on the board already has an answer. Discovery
+  /// exists to bind programmes for cards that have none, so it is skipped
+  /// entirely rather than costing a whole-day scan (Phase 2, discovery gate).
+  bool _boardAnswered() {
+    final visible = _visibleGames;
+    if (visible.isEmpty) return false;
+    final answered = _checkedGames;
+    return visible.every((g) => answered.contains(_gameKey(g)));
   }
 
   bool _acceptsChannel(SportsGame g) =>
@@ -1346,6 +1374,9 @@ class _SportsScreenState extends State<SportsScreen>
         .where((g) =>
             SportsChannelMatcher.isReadyToWatch(g, _now) &&
             (_matches[_gameKey(g)]?.isEmpty ?? true) &&
+            // A saved pick already answers this card; broadcaster hints can
+            // neither improve it nor outrank it.
+            !_answeredByPick(playlist, g) &&
             !g.isGuideEvent)
         .toList();
     if (earlyGames.isNotEmpty) {
@@ -1433,8 +1464,15 @@ class _SportsScreenState extends State<SportsScreen>
             onStatus: status, onProgress: publishGuideProgress));
 
     // Match only events whose evidence is due a check. Every event the viewer
-    // can already press keeps its completed channels on screen untouched.
+    // can already press keeps its completed channels on screen untouched, and
+    // an event with a saved pick is answered without any evidence at all - that
+    // is the durable half of the answered set, and skipping it here is what
+    // makes a reload stop re-matching a mapped board (Phase 2, batch plan).
     final plan = SportsMatchBatchPlan(alreadyComplete: _checkedGames);
+    if (audit != null) {
+      debugPrint('IPTV_SPORTS answered=${_checkedGames.length} '
+          'events=${_games.length}');
+    }
     Map<String, String>? contextFor;
     while (_currentMatchScope(scope)) {
       // A newer guide/catalogue must start a new pass. No partially stale batch
@@ -1455,7 +1493,12 @@ class _SportsScreenState extends State<SportsScreen>
         continue;
       }
       final batch = plan.next(currentGames, identities, _now);
+      // A guide revision used to force a whole-day discovery scan even on a
+      // board where every card already names its channel. Discovery binds
+      // programmes for unanswered cards, so with none left it changes nothing
+      // on screen and the scan is the only cost (Phase 2, discovery gate).
       if (discoveryPending &&
+          !_boardAnswered() &&
           !batch.any((g) => SportsChannelMatcher.isReadyToWatch(g, _now))) {
         if (!await discover()) return null;
         continue;
@@ -3780,7 +3823,9 @@ class _SportsScreenState extends State<SportsScreen>
             // Completed answers, not the work left: during a silent refresh
             // `_checkedGames` shrinks for a moment and would otherwise report
             // "not all checked" without anything actually missing.
-            checkedCount: _matchSession.completedCount,
+            // Mapped cards are answered without a session check, so the
+            // progress line has to read the same answered set the plan does.
+            checkedCount: _checkedGames.length,
             error: _channelError ?? _scoreError,
             refreshButton: _buildScoreRefresh()),
       );

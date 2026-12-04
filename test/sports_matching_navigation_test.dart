@@ -678,14 +678,15 @@ void main() {
     expect(find.text('Watch · Weather'), findsOneWidget,
         reason: 'the saved channel is known without reading the guide');
     expect(find.text('Waiting for guide'), findsNothing);
-    if (epg.requests.isNotEmpty) {
-      epg.requests.single.complete([]);
-      await flush();
-      expect(find.byKey(const ValueKey('card-nhl:poll-0')), findsOneWidget,
-          reason: 'an empty guide result must not drop a mapped card');
-    }
+    // Phase 2: the answered set is durable and both gates see it. Nothing is
+    // batched, so no day scan is started for a board that already answers.
+    expect(epg.requests, isEmpty,
+        reason: 'an answered board needs no discovery scan');
     scores.done.complete(scores.batch);
     await flush();
+    expect(find.byKey(const ValueKey('card-nhl:poll-0')), findsOneWidget);
+    expect(find.textContaining('Channels: checked'), findsOneWidget,
+        reason: 'a mapped card counts as answered work, not pending');
     await tester.pumpWidget(const SizedBox());
     SportsChannelMatcher.disposeShared();
     playback.dispose();
