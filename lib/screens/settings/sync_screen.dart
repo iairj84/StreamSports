@@ -15,6 +15,7 @@ import '../../utils/tv_theme.dart';
 import '../../widgets/settings_scaffold.dart';
 import '../../widgets/settings_section.dart';
 import '../../widgets/tv_menu_tile.dart';
+import '../../widgets/tv_text_field_gate.dart';
 
 /// Household sync between this home's TVs: no account, no sign-in.
 ///
@@ -54,6 +55,8 @@ class _SyncScreenState extends State<SyncScreen> {
   static const _pickupGrace = Duration(minutes: 6);
   late TextEditingController _joinCode;
   late TextEditingController _server;
+  final _joinCodeFocus = FocusNode(debugLabel: 'sync-join-code');
+  final _serverFocus = FocusNode(debugLabel: 'sync-server');
 
   StorageService get _storage => context.read<StorageService>();
   CloudSyncService get _sync => context.read<CloudSyncService>();
@@ -71,6 +74,8 @@ class _SyncScreenState extends State<SyncScreen> {
     _stopPickupTimer();
     _joinCode.dispose();
     _server.dispose();
+    _joinCodeFocus.dispose();
+    _serverFocus.dispose();
     super.dispose();
   }
 
@@ -513,19 +518,24 @@ class _SyncScreenState extends State<SyncScreen> {
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 8),
-              TextField(
-                controller: _server,
-                keyboardType: TextInputType.url,
-                autocorrect: false,
-                decoration: InputDecoration(
-                  hintText: tr('https://streamsports-sync.<you>.workers.dev'),
-                  suffixIcon: IconButton(
-                    icon: const Icon(Icons.check),
-                    tooltip: tr('Save'),
-                    onPressed: _busy ? null : _saveServer,
+              TvTextFieldGate(
+                focusNode: _serverFocus,
+                builder: (context, readOnly) => TextField(
+                  controller: _server,
+                  focusNode: _serverFocus,
+                  readOnly: readOnly,
+                  keyboardType: TextInputType.url,
+                  autocorrect: false,
+                  decoration: InputDecoration(
+                    hintText: tr('https://streamsports-sync.<you>.workers.dev'),
+                    suffixIcon: IconButton(
+                      icon: const Icon(Icons.check),
+                      tooltip: tr('Save'),
+                      onPressed: _busy ? null : _saveServer,
+                    ),
                   ),
+                  onSubmitted: (_) => _saveServer(),
                 ),
-                onSubmitted: (_) => _saveServer(),
               ),
             ]),
           ),
@@ -546,12 +556,17 @@ class _SyncScreenState extends State<SyncScreen> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(tr('Join with a code from another TV'), style: Theme.of(context).textTheme.titleSmall),
               const SizedBox(height: 8),
-              TextField(
-                controller: _joinCode,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9\s-]'))],
-                decoration: InputDecoration(hintText: tr('1234 5678 9012 3456')),
-                onSubmitted: (_) => _join(),
+              TvTextFieldGate(
+                focusNode: _joinCodeFocus,
+                builder: (context, readOnly) => TextField(
+                  controller: _joinCode,
+                  focusNode: _joinCodeFocus,
+                  readOnly: readOnly,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9\s-]'))],
+                  decoration: InputDecoration(hintText: tr('1234 5678 9012 3456')),
+                  onSubmitted: (_) => _join(),
+                ),
               ),
               const SizedBox(height: 12),
               Row(children: [
@@ -747,15 +762,20 @@ class _SyncScreenState extends State<SyncScreen> {
       SettingsSection(title: tr('Sync address'), children: [
         Padding(
           padding: const EdgeInsets.all(16),
-          child: TextField(
-            controller: _server,
-            keyboardType: TextInputType.url,
-            autocorrect: false,
-            decoration: InputDecoration(
-              labelText: tr('Sync address'),
-              suffixIcon: IconButton(icon: const Icon(Icons.check), tooltip: tr('Save'), onPressed: _busy ? null : _saveServer),
+          child: TvTextFieldGate(
+            focusNode: _serverFocus,
+            builder: (context, readOnly) => TextField(
+              controller: _server,
+              focusNode: _serverFocus,
+              readOnly: readOnly,
+              keyboardType: TextInputType.url,
+              autocorrect: false,
+              decoration: InputDecoration(
+                labelText: tr('Sync address'),
+                suffixIcon: IconButton(icon: const Icon(Icons.check), tooltip: tr('Save'), onPressed: _busy ? null : _saveServer),
+              ),
+              onSubmitted: (_) => _saveServer(),
             ),
-            onSubmitted: (_) => _saveServer(),
           ),
         ),
       ]),
