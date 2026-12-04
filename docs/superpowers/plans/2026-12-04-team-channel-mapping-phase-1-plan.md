@@ -180,10 +180,33 @@ Files: `lib/screens/sports_screen.dart`, `README.md`, `docs/NOTES.md`.
   exercise lives.
 - `docs/NOTES.md`: why the mapping reuses the pick map, why proposals are strict
   with a closed decoration set, and why clearing lists every entry in `teams`.
-- Manual pass on a TV with the provider that has team channels: run NFL, apply,
-  confirm cards open the team channel, clear one row and confirm the card falls
-  back to ordinary matching. Record the result in the delivery message; a
-  mapping that never got looked at on a real channel list is unverified.
+- Manual pass on a TV with the provider that has team channels. Checklist, D-pad
+  only, on a real playlist:
+
+  - [ ] Sports options lists **Team mapping**; it opens and lists the chosen
+    team-sport leagues with an "N of N mapped" count.
+  - [ ] NFL opens and lists the roster; a team with a dedicated channel shows
+    it with the playlist name, one without says "Nothing found".
+  - [ ] A channel called "… Live", "… Plus" or "… Feed" is not proposed for
+    that team.
+  - [ ] **Change** opens the channel search, typing filters it, OK opens the
+    keyboard, and the chosen channel stays in the row.
+  - [ ] **Apply all** closes the screen; an upcoming NFL card opens that team's
+    channel (the player's info names it), and reopening Sports keeps it.
+  - [ ] **Skip** then Apply leaves that team unmapped: re-running the league
+    proposes it again.
+  - [ ] Back on the chooser, the saved list shows the league's rows under its
+    name; **Clear** on one row drops it, and the card falls back to ordinary
+    matching after returning to Sports.
+  - [ ] **Clear league** removes only that league; another league's rows stay.
+  - [ ] **Clear all** names the counts first; accepting removes team channels,
+    series channels and RedZone, and a game pick set with "Always for this
+    game" survives.
+  - [ ] A mapping whose channel was removed from the playlist reads "Channel
+    missing" and still clears.
+
+  Record the result (pass, or the row that misbehaved) in the delivery message.
+  A mapping that never got looked at on a real channel list is unverified.
 - Reload baseline for Phase 2, same session: one cold open and three reloads
   (~5 minutes, ~61 minutes, and after an EPG refresh), with
   `adb logcat -s flutter | grep IPTV_SPORTS`. Record `restore hit=`, `pass=`,

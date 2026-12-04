@@ -1,5 +1,61 @@
 # Design notes
 
+## Team mapping is a pick map with a proposal engine in front of it
+
+**Why there is no new store.** A mapping *is* a team pick: `teamKey(game, team)`
+and the mapping screen both write `leagueId:teamId` into
+`SportsChannelPicks.teams`, and `channelIdFor` already prefers a team entry over
+whatever matching found. Reusing it means the per-game **Always for the 49ers**
+action and the exercise write the same thing, sync's `teams` merge needed no
+change, and `clearFor` keeps working on mapped games. A separate store would need
+its own merge, its own clear path and its own precedence in the matcher, and the
+two could disagree about the same team — the bug this feature exists to remove.
+
+The cost is that one map now holds three key shapes: `leagueId:teamId`,
+`leagueId:*` for event sports, and `redzone`. That is why clearing lists every
+entry in `teams` rather than just team-shaped ones: a stale mapping the viewer
+cannot see is one that keeps winning silently. `allFeeds()` and the public
+`redZoneKey` exist so the screen does not re-implement those shapes, and game
+picks (`events`) and this TV's rejections stay out of the list because they are
+not mappings and have their own ways back.
+
+**Why a whole league applies in one write.** Thirty-two rows one at a time is
+thirty-two saves and thirty-two `decisionsRevision` bumps, and each save runs
+`_reloadBeforeEdit` first. One `setTeamFeeds` call keeps the batch atomic for
+sync and makes the screen's Apply the only place a mapping is written, so
+skipping a row is honest: nothing was stored for it.
+
+**Why proposals are strict, with a closed decoration set.** A wrong mapping is
+worse than no mapping, because a mapping always wins: it would take over every
+game with that team until the viewer found the screen and cleared it. So the
+rule is token-set equality against the team phrases `SportsChannelMatcher`
+already uses, never substring or fuzzy, and the words allowed to trail the team
+name are only ones that mean *another copy of this channel*: `VIP`, `BACKUP`,
+`BKP`, `ALT`, `ALTERNATE` and a pure number (`… 2`, `… 24/7`). `Live`, `Plus` and
+`Feed` were in the first draft and came out: they mark a different feed, often
+one showing something other than the game, and `San Francisco 49ers Live` read as
+the team's channel in a real provider list. `49ers Talk`, `Niners Rewind` and
+`49ers vs Seahawks` keep a word that is not decoration, so they never match.
+
+At most two trailing decorations are dropped, and the name as written is tried
+first, so a channel genuinely called "… VIP" still matches itself. A one-token
+phrase ("49ers", "Panthers", "Rangers") needs the category, the playlist or the
+team named beside it, because two leagues have a Panthers — fail closed rather
+than guess. The set is deliberately not `_qualityTokens`: channel linking shares
+that one, and widening it there would merge channels across the app.
+
+**Why the screen reports no result.** Apply pops, clearing does not, so a bool
+result could not carry a clear back to the hub. Sports reloads the picks and
+rematches whenever the mapping screen closes; the batch plan skips games it has
+already answered, so a visit that changed nothing costs one cheap pass instead of
+a stale card that opens the old channel.
+
+**Cost measured, not assumed.** The first engine tokenised every channel name for
+every team — 20-30 teams against up to 20k channels, on each league open. Each
+channel's forms (as written, minus one decoration, minus two) are now computed
+once when the candidate list is built, so the work is one pass over the
+playlists per league rather than one per team.
+
 ## The cut no longer reruns the tests
 
 A cut's gate used to rerun nine suites and 94 cases locally before the build
