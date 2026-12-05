@@ -339,15 +339,10 @@ class _NoxIptvAppState extends State<NoxIptvApp>
         // Settings > General: an opt-in launch refresh of every playlist. The
         // guide keeps its own schedule (startAutoRefresh above) instead of
         // following this download; a slow provider never holds up the app.
-        if (_storage.getUpdatePlaylistsAtStartup()) {
-          unawaited(_updatePlaylistsAtStartup());
-        } else {
-          // That switch's own copy promises playlists "update on their usual
-          // schedule instead": this is that schedule — each playlist's own
-          // "Update content every" interval, run in the background so a slow
-          // or large playlist never holds up the launch.
-          unawaited(_playlistManager.refreshStalePlaylists());
-        }
+        // Each playlist's own "Update at startup" switch, plus its own "Update
+        // content every" interval, run in the background so a slow or large
+        // playlist never holds up the launch.
+        unawaited(_playlistManager.refreshStalePlaylists());
         // New channels that appear between scheduled downloads — see
         // _startPlaylistProbe.
         _startPlaylistProbe();
@@ -555,20 +550,6 @@ class _NoxIptvAppState extends State<NoxIptvApp>
     }
   }
 
-  /// Settings > General's "Update playlists at startup": re-fetch each enabled
-  /// playlist from its provider. The guide is not refreshed here: a full XMLTV
-  /// download and parse costs far more than the channel list, and
-  /// [EpgService.startAutoRefresh] already follows its own schedule with the
-  /// playlist's current channel ids. Failures leave cached data untouched.
-  Future<void> _updatePlaylistsAtStartup() async {
-    try {
-      for (final profile in _playlistManager.profiles.where((p) => p.enabled)) {
-        await _playlistManager.loadPlaylist(profile.id);
-      }
-    } catch (e) {
-      debugPrint('Startup playlist update failed: ${e.runtimeType}');
-    }
-  }
   @override
   Widget build(BuildContext context) {
     if (_bootstrapError != null) {

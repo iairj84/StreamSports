@@ -329,6 +329,13 @@ class StorageService {
   Future<void> setUpdatePlaylistsAtStartup(bool value) =>
       _prefs.setBool(AppConstants.keyUpdatePlaylistsAtStartup, value);
 
+  /// Whether the old device-wide startup switch has already been copied onto
+  /// each playlist's own [PlaylistProfile.refreshAtStartup].
+  bool getStartupRefreshMigrated() =>
+      _prefs.getBool(AppConstants.keyStartupRefreshMigrated) ?? false;
+  Future<void> setStartupRefreshMigrated() =>
+      _prefs.setBool(AppConstants.keyStartupRefreshMigrated, true);
+
   /// Settings > Playback & preferences: buffering preset id for the main
   /// player. An unknown or absent value falls back to the shipped tuning.
   String getPlaybackBuffer() {

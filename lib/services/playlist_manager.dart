@@ -411,6 +411,7 @@ class PlaylistManager extends ChangeNotifier {
     notifyListeners();
     try {
       await _migrateLegacySinglePlaylist();
+      await migrateStartupRefreshToPlaylists();
       await _reconcileFavoritesFromDbOnce();
 
       _catalogDb.isVodFavorite = (id) => _favoriteIds.contains(id);
@@ -493,6 +494,28 @@ class PlaylistManager extends ChangeNotifier {
   /// groups, sync frequency) becomes one `PlaylistProfile` under a fixed,
   /// traceable id (`'migrated_default'`) rather than a random one — so
   /// support/logs can recognize it. Guarded so this only ever runs once.
+  /// Hands the old device-wide "Update playlists at startup" to each playlist's
+  /// own [PlaylistProfile.refreshAtStartup].
+  ///
+  /// On for every playlist of a viewer who had that switch on, off for every
+  /// playlist of a viewer who did not — nobody's launch behavior changes under
+  /// them, and from here the choice is per playlist. Runs once: a playlist
+  /// added later keeps the per-playlist default, so the old answer cannot leak
+  /// onto a playlist the viewer never made that choice about.
+  @visibleForTesting
+  Future<void> migrateStartupRefreshToPlaylists() async {
+    if (_storage.getStartupRefreshMigrated()) return;
+    final inherited = _storage.getUpdatePlaylistsAtStartup();
+    final profiles = _storage.getPlaylists();
+    if (profiles.isNotEmpty) {
+      await _storage.setPlaylists([
+        for (final profile in profiles)
+          profile.copyWith(refreshAtStartup: inherited),
+      ]);
+    }
+    await _storage.setStartupRefreshMigrated();
+  }
+
   Future<void> _migrateLegacySinglePlaylist() async {
     if (_storage.getMigratedToMultiPlaylist()) return;
     if (_storage.getPlaylists().isNotEmpty) {
@@ -2429,10 +2452,18 @@ class PlaylistManager extends ChangeNotifier {
     // The saved profiles, not the live sessions: this runs from bootstrap and
     // must not depend on a playlist having been restored yet.
     for (final profile in _storage.getPlaylists()) {
-      if (!profile.enabled || !isContentStale(profile)) continue;
+      if (!profile.enabled) continue;
+      // "Update at startup" is the old device-wide switch, now owned by the one
+      // playlist that wants a launch download; everyone else follows their own
+      // interval.
+      final atLaunch = profile.refreshAtStartup;
+      if (!atLaunch && !isContentStale(profile)) continue;
       try {
         final session = _sessionFor(profile.id);
-        if (session != null && session.hasCatalog) {
+        // A launch refresh is the channel list only, which is what that switch
+        // always did. The interval refresh is the one that may run the whole
+        // catalogue walk.
+        if (!atLaunch && session != null && session.hasCatalog) {
           await session.runFullCatalogSync();
         } else {
           await loadPlaylist(profile.id);

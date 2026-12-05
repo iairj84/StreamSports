@@ -570,6 +570,15 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
                           SectionLabel(tr('Channel updates')),
                           const SizedBox(height: 8),
                           SettingsPanel(children: [
+                            TvSwitchListTile(
+                                title: Text(tr('Update at startup')),
+                                subtitle: Text(tr(
+                                    'Re-fetches this playlist every time the app starts, on top of its own interval.')),
+                                value: profile.refreshAtStartup,
+                                onChanged: playlist.isLoading
+                                    ? null
+                                    : (v) => playlist.updatePlaylist(
+                                        profile.copyWith(refreshAtStartup: v))),
                             DropdownButtonFormField<int>(
                                 // A saved value from another build may not be
                                 // one of this build's choices, and the dropdown

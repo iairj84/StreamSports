@@ -70,7 +70,6 @@ PairingResult _settingsPayload([Map<String, String> extra = const {}]) =>
         'buffer': 'balanced',
         'livebuffer': '4000',
         'startup': 'preview',
-        'updateplaylists': 'true',
         'pip': 'true',
         'resumepill': 'false',
         'moviestab': 'false',
@@ -96,7 +95,6 @@ void main() {
     expect(storage.getLiveBufferMs(), 4000);
     expect(storage.getResumeLastChannelAtStartup(), isFalse);
     expect(storage.getResumeLastChannelInGuide(), isTrue);
-    expect(storage.getUpdatePlaylistsAtStartup(), isTrue);
     expect(storage.getPictureInPictureOnHome(), isTrue);
     expect(storage.getShowResumePill(), isFalse);
     expect(storage.getHideMovies(), isTrue);

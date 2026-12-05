@@ -218,7 +218,6 @@ Propose a channel for the teams that play next. A mapped team channel is used fo
 Pull the latest, push this TV’s changes
 Put back together
 Re-checks visible categories in this playlist for new content.
-Re-fetches your channels from every provider on launch. Off: playlists update on their usual schedule instead. The guide keeps its own update schedule.
 Ready to play
 Receiving the settings…
 Recovery code
@@ -387,7 +386,6 @@ Up one level, and out of the player back to the guide.
 Up to ${BackupService.keep} backups are kept; older ones are removed
 Update available
 Update now
-Update playlists at startup
 Update schedule and supplementary guide sources
 Updated from the current player
 Updated {p}

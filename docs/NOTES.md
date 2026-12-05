@@ -2479,8 +2479,9 @@ every launch, and picking the interval is that decision made once. Sequential,
 not concurrent: several playlists fetching at once turns a quiet launch into a
 burst a provider can rate-limit, and the last one finishes no sooner. A failure
 leaves the timestamp alone so the next launch retries. The global "Update
-playlists at startup" switch still wins when on, since re-fetching everything
-is a strictly larger action than the schedule.
+playlists at startup" switch won over the schedule while it existed, since
+re-fetching everything is a strictly larger action; it became a per-playlist
+switch later - see below.
 
 Intervals are hours now, not days, and a fresh playlist defaults to
 twelve. A day is too coarse for a provider that rolls its categories over
@@ -2513,4 +2514,18 @@ playlist the schedule is about to download anyway. The new signature is stored
 before the download starts, so a provider that fails is not retried every
 twenty minutes, and the first probe on an install from before this existed
 records what is already there instead of downloading it twice.
+
+
+"Update at startup" is per playlist now, and the device-wide switch is gone.
+It was one answer for every provider, and the viewer with one small Xtream
+playlist next to a 20,000-channel dump wants it for exactly one of them. A
+launch refresh is still the channel list only - what that switch always did -
+while the interval refresh is the one that may walk a whole catalogue; a
+playlist that has both re-fetches its channels at every start and still runs
+its own interval when that comes due. The legacy key survives for one
+migration, which hands its value to the playlists that existed at upgrade and
+then sets a marker so a playlist added later starts off: that answer was given
+about those playlists, not about one the viewer had not added yet. The phone
+pairing page loses the row along with the switch, since it has no per-playlist
+form to offer.
 

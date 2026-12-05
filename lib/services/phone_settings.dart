@@ -21,7 +21,6 @@ const List<String> phoneSettingKeys = [
   'buffer',
   'livebuffer',
   'startup',
-  'updateplaylists',
   'pip',
   'resumepill',
   'moviestab',
@@ -59,7 +58,6 @@ Map<String, String> phoneSettingsSnapshot({
           : storage.getResumeLastChannelInGuide()
               ? 'preview'
               : 'off',
-      'updateplaylists': _flag(storage.getUpdatePlaylistsAtStartup()),
       'pip': _flag(storage.getPictureInPictureOnHome()),
       'resumepill': _flag(storage.getShowResumePill()),
       'moviestab': _flag(!prefs.hideMovies),
@@ -131,11 +129,6 @@ Future<void> applyPhoneSettings(
   if (startup == 'full' || startup == 'preview' || startup == 'off') {
     await storage.setResumeLastChannelAtStartup(startup == 'full');
     await storage.setResumeLastChannelInGuide(startup == 'preview');
-  }
-
-  final updatePlaylists = flag('updateplaylists');
-  if (updatePlaylists != null) {
-    await storage.setUpdatePlaylistsAtStartup(updatePlaylists);
   }
 
   final pip = flag('pip');

@@ -737,6 +737,9 @@ const Map<String, String> kFr = {
   '1 day': "1 jour",
   '{d} days': "{d} jours",
   '{h} hours': "{h} heures",
+  'Update at startup': "Actualiser au démarrage",
+  'Re-fetches this playlist every time the app starts, on top of its own interval.':
+      "Retélécharge cette liste à chaque ouverture de l'app, en plus de son propre intervalle.",
   'in use': "utilisé",
   'Remove {server}': "Retirer {server}",
   'Which playlist\'s groups show first — set independently for each tab below.':

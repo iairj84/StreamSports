@@ -39,6 +39,7 @@ class PlaylistProfile {
     this.xtreamUsername,
     this.xtreamPassword,
     this.enabled = true,
+    this.refreshAtStartup = false,
     this.includeLive = true,
     this.includeMovies = true,
     this.includeSeries = true,
@@ -108,6 +109,18 @@ class PlaylistProfile {
       }.toList();
 
   bool enabled;
+
+  /// Re-fetch this playlist's channels on every launch, whether or not its own
+  /// interval has passed.
+  ///
+  /// This used to be one device-wide switch, which forced a launch download on
+  /// every provider including the ones the viewer never wanted it for. Existing
+  /// playlists inherit whatever that switch said when this became per-playlist;
+  /// a playlist added since starts off, so opting one in is a deliberate act.
+  ///
+  /// A launch refresh is the channel list only — the old switch's own behavior.
+  /// The interval refresh is the one that may walk a whole catalogue.
+  bool refreshAtStartup;
 
   /// auto preserves the organisation of installs predating this setting.
   final String categoryLayout; // auto, provider, organised
@@ -256,6 +269,7 @@ class PlaylistProfile {
     String? xtreamUsername,
     String? xtreamPassword,
     bool? enabled,
+    bool? refreshAtStartup,
     bool? includeLive,
     bool? includeMovies,
     bool? includeSeries,
@@ -302,6 +316,7 @@ class PlaylistProfile {
         xtreamUsername: xtreamUsername ?? this.xtreamUsername,
         xtreamPassword: xtreamPassword ?? this.xtreamPassword,
         enabled: enabled ?? this.enabled,
+        refreshAtStartup: refreshAtStartup ?? this.refreshAtStartup,
         includeLive: includeLive ?? this.includeLive,
         includeMovies: includeMovies ?? this.includeMovies,
         includeSeries: includeSeries ?? this.includeSeries,
@@ -345,6 +360,7 @@ class PlaylistProfile {
         'xtreamUsername': xtreamUsername,
         'xtreamPassword': xtreamPassword,
         'enabled': enabled,
+        'refreshAtStartup': refreshAtStartup,
         'includeLive': includeLive,
         'includeMovies': includeMovies,
         'includeSeries': includeSeries,
@@ -390,6 +406,7 @@ class PlaylistProfile {
         xtreamUsername: json['xtreamUsername'] as String?,
         xtreamPassword: json['xtreamPassword'] as String?,
         enabled: json['enabled'] as bool? ?? true,
+        refreshAtStartup: json['refreshAtStartup'] as bool? ?? false,
         includeLive: json['includeLive'] as bool? ?? true,
         includeMovies: json['includeMovies'] as bool? ?? true,
         includeSeries: json['includeSeries'] as bool? ?? true,

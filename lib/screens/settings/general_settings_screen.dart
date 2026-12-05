@@ -36,8 +36,6 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
   late bool _resumeInGuide =
       !_resumeAtStartup && _storage.getResumeLastChannelInGuide();
   late bool _showResumePill = _storage.getShowResumePill();
-  late bool _updatePlaylistsAtStartup =
-      _storage.getUpdatePlaylistsAtStartup();
   late bool _pipOnHome = _storage.getPictureInPictureOnHome();
   late String _buffer = _storage.getPlaybackBuffer();
   late int _liveBufferMs = _storage.getLiveBufferMs();
@@ -299,16 +297,6 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
                       title: tr('Playback at startup'),
                       subtitle: tr(_startupLabel),
                       onTap: _pickStartup),
-                  TvSwitchListTile(
-                    title: Text(tr('Update playlists at startup')),
-                    subtitle: Text(tr(
-                        'Re-fetches your channels from every provider on launch. Off: playlists update on their usual schedule instead. The guide keeps its own update schedule.')),
-                    value: _updatePlaylistsAtStartup,
-                    onChanged: (v) {
-                      setState(() => _updatePlaylistsAtStartup = v);
-                      _storage.setUpdatePlaylistsAtStartup(v);
-                    },
-                  ),
                   if (PictureInPictureService.isAndroid)
                     TvSwitchListTile(
                       title:

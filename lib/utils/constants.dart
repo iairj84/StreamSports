@@ -57,11 +57,18 @@ class AppConstants {
   static const String keyEpgUrl = 'nox_epg_url';
   static const String keyRefreshInterval = 'nox_refresh_interval_minutes';
 
-  /// Settings > General: re-fetch every enabled playlist from its provider
-  /// once per launch, then refresh the guide. Device-wide and off by
-  /// default — a launch update costs provider connections.
+  /// LEGACY device-wide switch: re-fetch every enabled playlist on each
+  /// launch. Now `PlaylistProfile.refreshAtStartup`, per playlist; this key is
+  /// read once, by the migration that hands its value to the existing
+  /// playlists, and by the phone pairing page of an older build.
   static const String keyUpdatePlaylistsAtStartup =
       'vesper_update_playlists_at_startup';
+
+  /// Set once [keyUpdatePlaylistsAtStartup] has been handed to the playlists,
+  /// so a playlist added afterwards keeps the per-playlist default instead of
+  /// inheriting the old device-wide answer.
+  static const String keyStartupRefreshMigrated =
+      'nox_startup_refresh_per_playlist';
 
   /// Settings > Playback & preferences: buffering preset for the main player.
   /// Device-wide; 'auto' keeps the values this build is tuned with.

@@ -432,7 +432,6 @@
     buffer: setting("buffer"),
     livebuffer: setting("livebuffer"),
     startup: setting("startup"),
-    updateplaylists: setting("updateplaylists"),
     pip: setting("pip"),
     resumepill: setting("resumepill"),
     moviestab: setting("moviestab"),
@@ -681,7 +680,6 @@
             </select>
           </div>
         </div>
-        <label class="switch"><span>Update playlists at startup</span><input type="checkbox" id="set-update-playlists"></label>
         <label class="switch"><span>Picture-in-picture when you press Home</span><input type="checkbox" id="set-pip"></label>
         <label class="switch"><span>Show the &quot;Hold &gt; to resume&quot; reminder</span><input type="checkbox" id="set-resume-pill"></label>
       </div>
@@ -910,7 +908,6 @@
     seedSelect("set-live", current.livebuffer);
     seedSelect("set-startup", current.startup);
     seedOn("set-clock", current.clock24);
-    seedOn("set-update-playlists", current.updateplaylists);
     seedOn("set-pip", current.pip);
     seedOn("set-resume-pill", current.resumepill);
     seedOn("set-movies", current.moviestab);
@@ -1084,7 +1081,6 @@
         buffer: $("set-buffer").value,
         livebuffer: $("set-live").value,
         startup: $("set-startup").value,
-        updateplaylists: on("set-update-playlists"),
         pip: on("set-pip"),
         resumepill: on("set-resume-pill"),
         moviestab: on("set-movies"),

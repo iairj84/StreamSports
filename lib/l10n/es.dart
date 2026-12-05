@@ -734,6 +734,9 @@ const Map<String, String> kEs = {
   '1 day': "1 día",
   '{d} days': "{d} días",
   '{h} hours': "{h} horas",
+  'Update at startup': "Actualizar al iniciar",
+  'Re-fetches this playlist every time the app starts, on top of its own interval.':
+      "Vuelve a descargar esta lista cada vez que se abre la app, además de su propio intervalo.",
   'in use': "en uso",
   'Remove {server}': "Quitar {server}",
   'Which playlist\'s groups show first — set independently for each tab below.':

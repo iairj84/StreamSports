@@ -135,4 +135,66 @@ void main() {
 
     playlist.dispose();
   });
+
+  test('a playlist switched to update at startup refreshes while fresh',
+      () async {
+    final store = await storage([
+      _m3u('launch', frequencyHours: 24).copyWith(refreshAtStartup: true),
+      _m3u('quiet', sort: 1),
+    ]);
+    for (final profile in store.getPlaylists()) {
+      await store.setLastFullSyncAt(profile.id, DateTime.now());
+    }
+    final playlist = _SchedulePlaylist(store, CatalogDatabase());
+
+    await playlist.refreshStalePlaylists();
+
+    expect(playlist.refreshed, ['launch'],
+        reason: 'The launch switch beats the interval for that one playlist, '
+            'and leaves every other playlist on its own schedule');
+
+    playlist.dispose();
+  });
+
+  test('existing playlists inherit the old device-wide startup switch',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      AppConstants.keyMigratedToMultiPlaylist: true,
+      AppConstants.keyFavoritesDbReconciled: true,
+      AppConstants.keyUpdatePlaylistsAtStartup: true,
+    });
+    final store = await storage([
+      _m3u('one'),
+      _m3u('two', sort: 1),
+      _m3u('paused', enabled: false, sort: 2),
+    ]);
+    final playlist = _SchedulePlaylist(store, CatalogDatabase());
+
+    await playlist.migrateStartupRefreshToPlaylists();
+
+    expect(store.getPlaylists().map((p) => p.refreshAtStartup),
+        [true, true, true],
+        reason: 'Including the disabled playlist: its switch is remembered for '
+            'when it is switched back on, not silently forgotten');
+
+    // Only the playlists that existed at the upgrade inherit the answer.
+    await store.setPlaylists([...store.getPlaylists(), _m3u('later', sort: 3)]);
+    await playlist.migrateStartupRefreshToPlaylists();
+    expect(store.getPlaylists().last.refreshAtStartup, isFalse,
+        reason: 'A playlist added later starts off, so a decision made about '
+            'one playlist at upgrade time cannot leak onto another');
+
+    playlist.dispose();
+  });
+
+  test('a viewer who had the switch off keeps every playlist off', () async {
+    final store = await storage([_m3u('one'), _m3u('two', sort: 1)]);
+    final playlist = _SchedulePlaylist(store, CatalogDatabase());
+
+    await playlist.migrateStartupRefreshToPlaylists();
+
+    expect(store.getPlaylists().every((p) => !p.refreshAtStartup), isTrue);
+
+    playlist.dispose();
+  });
 }

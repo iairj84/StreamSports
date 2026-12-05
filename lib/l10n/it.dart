@@ -735,6 +735,9 @@ const Map<String, String> kIt = {
   '1 day': "1 giorno",
   '{d} days': "{d} giorni",
   '{h} hours': "{h} ore",
+  'Update at startup': "Aggiorna all'avvio",
+  'Re-fetches this playlist every time the app starts, on top of its own interval.':
+      "Riscarica questa lista a ogni avvio dell'app, oltre al suo intervallo.",
   'in use': "in uso",
   'Remove {server}': "Rimuovi {server}",
   'Which playlist\'s groups show first — set independently for each tab below.':
