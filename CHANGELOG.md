@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.159 — 4 December 2026
+
+- The Team mapping exercise now proposes only the teams that actually play: the ones with a fixture in the next three days, plus any team you already mapped, plus any team whose game started last night and is still running. "Show all N teams" brings back the full roster, and Apply all still writes only the rows on screen.
+- The exercise reads the four fixture cards it needs at once instead of one after another, so a slow scores provider no longer stalls the screen for four round trips before a single row appears.
+- Holding OK on a channel that came from a team mapping now offers "Stop using this team channel": it forgets that team's saved channel, drops it for this game too, and leaves Undo in place so a mis-tap puts the mapping back for every future game.
+- Leaving a league while it is still loading can no longer map that league's teams under the next league you open.
+
 ## 0.2.158 — 4 December 2026
 
 - While watching a game whose two teams each have a mapped channel, the Scores panel now shows a "Feeds" row with both team feeds and OK on that game switches between them, so a wrong pick can be fixed without leaving playback.
