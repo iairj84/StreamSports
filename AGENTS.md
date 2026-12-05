@@ -75,6 +75,41 @@ python3 tools/cut_release.py --notes-file release-notes.txt  # bump, changelog, 
   `git checkout -- pubspec.yaml CHANGELOG.md` before retrying so the
   version does not bump twice.
 
+## Emulator checks
+
+Keep the `vinoteca-test` AVD booted and ready, and use it as the default way
+to see a change working:
+
+```sh
+"$ANDROID_HOME/emulator/emulator" -avd vinoteca-test -no-window -no-audio \
+  -no-boot-anim -no-snapshot-save -gpu swiftshader_indirect &
+adb -s emulator-5554 wait-for-device
+adb -s emulator-5554 shell getprop sys.boot_completed   # expect 1
+```
+
+- Host tests and CI stay the correctness gate; the emulator answers "does it
+  actually do this on a device" for sports passes, startup timing, playback
+  and layout. Prefer it over guessing when a change touches runtime
+  behaviour, and say in the delivery message what was seen and what was not.
+- After boot check `adb shell ip route`. This image sometimes comes up with
+  wifi connected but no default route, and then every request in the app
+  fails with "The server could not be reached". Turn wifi off and on with
+  `cmd wifi set-wifi-enabled disabled` then `enabled`; confirm with
+  `ping -c 2 8.8.8.8`.
+- `adb root` works on this (google_apis) image, so app data can be seeded:
+  pull `shared_prefs/FlutterSharedPreferences.xml`, patch it, push it back
+  and restore the app's uid/gid. On Windows, prefix `/data/...` arguments
+  with `MSYS2_ARG_CONV_EXCL='*'` or Git Bash rewrites them as local paths.
+- Profile builds carry the timing logs: `flutter build apk --profile
+  --dart-define=IPTV_PROFILE_SPORTS=true`, then
+  `adb logcat -s flutter:V | grep IPTV_SPORTS`. Compare like for like - the
+  same tap timing and catalogue either side - and report numbers, not
+  impressions.
+- A throwaway M3U + XMLTV served from the host makes pass timings
+  reproducible without a provider login; reach it with `adb reverse
+  tcp:8099 tcp:8099` rather than the emulator's NAT address. Never put
+  provider credentials in the repository, a commit or a log line.
+
 ## Release definitions (binding)
 
 These are the meanings used in this repository; do not reinterpret them as a
