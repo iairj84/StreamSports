@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.156 — 4 December 2026
+
+- When both teams in a game have their own mapped channel, the "Which feed?" answer is now remembered for the session instead of saved as that game's pick, so a later change to the team's channel and the planned in-play feed swap still apply to it.
+- Holding OK on such a game now lists both mapped feeds, so the feed can be switched there without leaving the board.
+
 ## 0.2.155 — 4 December 2026
 
 - When both teams in a game have their own mapped channel, opening it now asks "Which feed?" instead of silently playing the home team's. The answer is remembered for that game, so later opens go straight in, and a channel that carries both sides or only one mapped side still opens without a question.
