@@ -15,6 +15,48 @@ enum StreamPhase {
   failed
 }
 
+/// How many times the picture stopped while the stream was meant to be
+/// playing, and for how long in total. Pure and clock-free: the caller hands
+/// in the samples, so a channel change, a paused player and a real stall are
+/// told apart by the caller rather than guessed here.
+class StallCounter {
+  int count = 0;
+
+  /// Completed stall time only. A stall still running is added by
+  /// [totalMsAt].
+  int totalMs = 0;
+  int? _startedAt;
+
+  /// [stalled] is the player's own "waiting for data" state. Repeated samples
+  /// inside one stall do not count twice; leaving it closes the stall.
+  void observe({required bool stalled, required int atMs}) {
+    if (stalled) {
+      if (_startedAt == null) {
+        count++;
+        _startedAt = atMs;
+      }
+    } else if (_startedAt case final startedAt?) {
+      totalMs += atMs - startedAt;
+      _startedAt = null;
+    }
+  }
+
+  /// Completed time plus the stall in progress at [atMs].
+  int totalMsAt(int atMs) =>
+      totalMs + (_startedAt == null ? 0 : atMs - _startedAt!);
+
+  void reset() {
+    count = 0;
+    totalMs = 0;
+    _startedAt = null;
+  }
+}
+
+/// Whether a published phase is a stall: the picture stopped while the stream
+/// was meant to be playing. Connecting is a first start and recovery has its
+/// own evidence in the health fields, so neither is counted here.
+bool isStallPhase(StreamPhase phase) => phase == StreamPhase.buffering;
+
 @immutable
 class StreamHealth {
   const StreamHealth(this.phase,
@@ -24,11 +66,17 @@ class StreamHealth {
       this.maxAttempts = 3,
       this.retrySeconds = 0,
       this.refilling = false,
+      this.stalls = 0,
+      this.stallSeconds = 0,
       this.error,
       this.detail});
   final StreamPhase phase;
   final bool refilling;
   final int seconds, bufferSeconds, attempt, maxAttempts, retrySeconds;
+
+  /// Session counters — across channel changes, not per stream: "it keeps
+  /// buffering" is a complaint about the evening, not about one channel.
+  final int stalls, stallSeconds;
   final String? error, detail;
   @override
   bool operator ==(Object other) =>
@@ -40,11 +88,13 @@ class StreamHealth {
       other.maxAttempts == maxAttempts &&
       other.retrySeconds == retrySeconds &&
       other.refilling == refilling &&
+      other.stalls == stalls &&
+      other.stallSeconds == stallSeconds &&
       other.error == error &&
       other.detail == detail;
   @override
   int get hashCode => Object.hash(phase, seconds, bufferSeconds, attempt,
-      maxAttempts, retrySeconds, refilling, error, detail);
+      maxAttempts, retrySeconds, refilling, stalls, stallSeconds, error, detail);
 }
 
 class PlaybackHealthBridge {
@@ -104,6 +154,13 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
   String? _error, _reconnecting;
   double lastVolume = 1;
   String? get lastFailure => _native?['lastFailure'] as String?;
+
+  /// Session stall evidence, fed from every published phase so it covers the
+  /// whole run rather than the seconds the info panel happens to be open.
+  final StallCounter _stalls = StallCounter();
+  int get stallCount => _stalls.count;
+  int get stallMillis => _stalls.totalMsAt(_clock.elapsedMilliseconds);
+  void resetStalls() => _stalls.reset();
 
   void attach(VideoPlayerHdrController? controller, {required bool live}) {
     _controller?.removeListener(_changed);
@@ -202,11 +259,16 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
       phase = StreamPhase.paused;
     }
     if (phase != value.phase) _phaseAt = _clock.elapsedMilliseconds;
+    // A stall is the picture stopping while the stream was meant to play, so
+    // only the buffering phase counts — connecting is a first start, and a
+    // recovery has its own evidence in the health fields.
+    final now = _clock.elapsedMilliseconds;
+    _stalls.observe(stalled: isStallPhase(phase), atMs: now);
     final waiting = phase == StreamPhase.connecting ||
         phase == StreamPhase.buffering ||
         phase == StreamPhase.recovering;
     final candidate = StreamHealth(phase,
-        seconds: waiting ? (_clock.elapsedMilliseconds - _phaseAt) ~/ 1000 : 0,
+        seconds: waiting ? (now - _phaseAt) ~/ 1000 : 0,
         bufferSeconds:
             waiting ? ((native?['bufferedMs'] as num? ?? 0) / 1000).floor() : 0,
         attempt: phase == StreamPhase.recovering
@@ -216,6 +278,8 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
         retrySeconds:
             waiting ? ((native?['retryInMs'] as num? ?? 0) / 1000).ceil() : 0,
         refilling: waiting && native?['refilling'] == true,
+        stalls: _stalls.count,
+        stallSeconds: _stalls.totalMsAt(now) ~/ 1000,
         error: error,
         detail: _reconnecting ?? (native?['lastFailure'] as String?));
     if (candidate != value) value = candidate;

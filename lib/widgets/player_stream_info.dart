@@ -28,6 +28,21 @@ Future<void> showPlayerStreamInfo(BuildContext context,
             ? const SwallowHeldActivate(child: PlayerStreamInfo())
             : const PlayerStreamInfo());
 
+/// The two stall readouts shown with the playback fields. A stream that has
+/// not stalled says so: a bare 0 next to "stalls" reads as a broken counter.
+List<(String, String)> stallFields(StreamHealth health) => [
+      (
+        'Stalls (session)',
+        health.stalls == 0 ? tr('None') : '${health.stalls}'
+      ),
+      (
+        'Stalled total',
+        health.stallSeconds == 0
+            ? tr('None')
+            : playerTime(health.stallSeconds * 1000)
+      ),
+    ];
+
 /// Only samples the existing player while this panel is open. No HTTP probes,
 /// stream opens or catalog scans. Track metadata reads are coalesced/throttled.
 class PlayerStreamInfo extends StatefulWidget {
@@ -391,6 +406,7 @@ class _PlayerStreamInfoState extends State<PlayerStreamInfo> {
                       ? tr('Muted')
                       : '${(value.volume * 100).round()}%'
             ),
+            ...stallFields(health),
           ]),
           _group('Video', [
             (
