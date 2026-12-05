@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.165 — 5 December 2026
+
+- "Update content every" now offers 6 hours and 12 hours next to the day options, and a playlist you add starts on 12 hours instead of 3 days. A day can be too long for a provider that reshuffles its categories during the day, and every launch can be too frequent for one that rarely changes; the shorter choices are the middle ground.
+- Playlists you already have keep the cadence they had: a saved day interval is read back as the same number of hours, so nothing shifts underneath you.
+
 ## 0.2.164 — 5 December 2026
 
 - M3U playlists now have the same "Update content every" setting as Xtream and Stalker playlists, and it does something: once the chosen number of days has passed, the playlist re-fetches itself in the background at launch. No question, no blocking screen, and a failed update keeps what you already have and tries again next time.
