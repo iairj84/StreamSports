@@ -2101,6 +2101,9 @@ class SportsChannelMatcher {
       {int limit = 8,
       bool includeGuide = true,
       bool includePossible = false,
+      // Runs ahead of work already queued in a matcher that owns a work
+      // queue. The synchronous matcher has no queue, so it ignores this.
+      bool interactive = false,
       void Function(Map<String, List<ChannelMatch>> matches)? onProgress,
       void Function(SportsWorkProgress)? onStatus,
       void Function(List<SportsGame>)? onGuideEvents,

@@ -1454,8 +1454,13 @@ class _SportsScreenState extends State<SportsScreen>
         }
       }
 
+      // Jump the startup warm-up: this pass is what names the games being
+      // played right now, and the warm-up's snapshot is not needed for it.
       final early = await _matcher.matchDay(earlyGames, _picks,
-          includeGuide: false, includePossible: true, onProgress: publishHints);
+          interactive: true,
+          includeGuide: false,
+          includePossible: true,
+          onProgress: publishHints);
       if (!_currentMatchScope(scope)) return null;
       publishHints(early);
     }

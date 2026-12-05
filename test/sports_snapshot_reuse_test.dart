@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nox_iptv/models/channel.dart';
@@ -57,6 +59,23 @@ class _SlicedGuide extends _Guide {
       if (found.isNotEmpty) rows[id] = found;
     }
     return rows;
+  }
+}
+
+/// A store-backed guide whose first read is held open, so one full pass can
+/// occupy the worker while later requests queue behind it.
+class _GatedGuide extends _SlicedGuide {
+  _GatedGuide(super.storage, this.gate);
+
+  final Completer<void> gate;
+  final started = Completer<void>();
+
+  @override
+  Future<Map<String, List<EpgProgram>>> sportsGuideSlice(
+      Iterable<String> channelIds) async {
+    if (!started.isCompleted) started.complete();
+    await gate.future;
+    return super.sportsGuideSlice(channelIds);
   }
 }
 
@@ -183,6 +202,62 @@ void main() {
     expect(sliced.slices, warmed,
         reason: 'The hub\'s first pass must match on the warmed snapshot');
     expect(first.values.single.first.channel.id, 'p::1');
+  });
+
+  test('a name-only pass does not build the now/next snapshot', () async {
+    final sliced = _SlicedGuide(storage)..lastUpdated = now;
+    addTearDown(sliced.dispose);
+    final runner = SportsChannelMatcher.background(sliced, clock: () => now);
+    addTearDown(runner.dispose);
+    final named = Channel(
+        id: 'p::named',
+        rawId: 'named',
+        playlistId: 'p',
+        name: 'Boston Bruins vs Toronto Maple Leafs',
+        group: 'Sports',
+        url: 'https://example.invalid/named',
+        epgIdOverride: 'named');
+    await runner.prepare([named]);
+    // The hub's live pass: names and broadcasters only, published while the
+    // viewer waits, so the full-catalogue snapshot is not worth its cost here.
+    final hinted = await runner.matchDay([game], picks,
+        includeGuide: false, includePossible: true);
+    expect(sliced.slices, 0,
+        reason: 'A pass with no guide may not read the store for a snapshot '
+            'it cannot use');
+    expect(hinted.values.single.map((m) => m.channel.id), contains('p::named'),
+        reason: 'Skipping the snapshot must not cost the name match');
+    await runner.matchDay([game], picks, includePossible: true);
+    expect(sliced.slices, 1,
+        reason: 'The full pass that follows still reads the guide once');
+  });
+
+  test('the hub\'s live pass jumps the warm-up queued behind it', () async {
+    final gate = Completer<void>();
+    final sliced = _GatedGuide(storage, gate)..lastUpdated = now;
+    addTearDown(sliced.dispose);
+    final runner = SportsChannelMatcher.background(sliced, clock: () => now);
+    addTearDown(runner.dispose);
+    final p = programme('1', 'NHL: Boston Bruins vs Toronto Maple Leafs');
+    sliced.current['1'] = p;
+    sliced.schedule.add(p);
+    await runner.prepare(channels);
+    final order = <String>[];
+    // A full pass holds the worker, the way startup's guided work does.
+    final busy = runner.matchDay([game], picks, includePossible: true);
+    await sliced.started.future;
+    final warm = runner.primeGuide(
+        onStatus: (update) => order.add('warm:${update.stage.name}'));
+    final live = runner.matchDay([game], picks,
+        interactive: true,
+        includeGuide: false,
+        includePossible: true,
+        onStatus: (update) => order.add('live:${update.stage.name}'));
+    gate.complete();
+    await Future.wait([busy, warm, live]);
+    expect(order, contains('live:matching'));
+    expect(order.indexOf('live:matching'),
+        lessThan(order.indexOf('warm:guideSnapshot')));
   });
 
   test('discovery is an explicit switch, not a side effect of a sink',

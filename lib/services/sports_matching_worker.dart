@@ -63,7 +63,6 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
   Object? _sliceTimeoutKey;
   /// Set by [_readGuideSlice] when a pass matched without reading the store.
   bool _sliceDeferred = false;
-  bool _snapshotDiskCacheAllowed = false;
   DateTime? _snapshotUntil;
   List<String> _guideIds = const [];
   int _snapshotGeneration = 0;
@@ -231,7 +230,6 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
     _send = null;
     _workerPrepared = false;
     _snapshotKey = null;
-    _snapshotDiskCacheAllowed = false;
     _trimAfterJob = false;
     final failure = error ?? StateError('Sports worker released');
     if (_ready != null && !_ready!.isCompleted) _ready!.completeError(failure);
@@ -382,8 +380,7 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
       });
 
   Future<void> _syncGuide(
-      [void Function(SportsWorkProgress)? onStatus,
-      bool waitForInitial = true]) async {
+      [void Function(SportsWorkProgress)? onStatus]) async {
     final progress = SportsProgressReporter(onStatus);
     progress.report(SportsWorkStage.guideSnapshot, total: _guideIds.length);
     final now = _clock();
@@ -394,19 +391,14 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
       _source.isLoading,
       _source.error == null,
     );
-    final allowDiskCache = waitForInitial &&
-        !_source.isLoading &&
+    final allowDiskCache = !_source.isLoading &&
         _source.error == null &&
         _source.lastUpdated != null;
     if (key == _snapshotKey &&
         _snapshotUntil != null &&
         now.isBefore(_snapshotUntil!)) {
-      // An early hint can have read this same snapshot before the full check
-      // joined startup. Promote persistence without copying/hashing it again.
-      if (allowDiskCache && !_snapshotDiskCacheAllowed) {
-        await _request('allowGuideDiskCache', null);
-        _snapshotDiskCacheAllowed = true;
-      }
+      // The worker already holds this evidence, so nothing is rebuilt or
+      // copied. Only a pass that builds the snapshot can persist it.
       return;
     }
     // Read this matcher's own window rather than joining the all-channel
@@ -479,7 +471,6 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
     await _request(
         _guideOnly ? 'endGuideDiscoverySnapshot' : 'endGuideSnapshot',
         completeSnapshot);
-    _snapshotDiskCacheAllowed = completeSnapshot;
     if (deferred) {
       _snapshotKey = null;
       _snapshotUntil = null;
@@ -737,6 +728,7 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
           {int limit = 8,
           bool includeGuide = true,
           bool includePossible = false,
+          bool interactive = false,
           void Function(Map<String, List<ChannelMatch>>)? onProgress,
           void Function(SportsWorkProgress)? onStatus,
           void Function(List<SportsGame>)? onGuideEvents,
@@ -744,7 +736,11 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
       _run(() async {
         dayPasses++;
         await _ensureIndex(onStatus);
-        await _syncGuide(onStatus, includeGuide);
+        // A name-only pass reads no guide rows, so the now/next snapshot this
+        // would build and transfer is pure cost in front of the live rows the
+        // hub is waiting for. The full pass that follows builds it, and every
+        // pass after that reuses it.
+        if (includeGuide) await _syncGuide(onStatus);
         var discoverInMatcher =
             includeGuide && (onGuideEvents != null || onGuideProgress != null);
         if (discoverInMatcher) {
@@ -795,7 +791,7 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
           _guideStatuses.removeWhere((key, _) => !statuses.containsKey(key));
         }
         return _restoreMatches(matches);
-      });
+      }, interactive: interactive);
 
   @override
   List<Channel> search(String query, {int limit = 200}) {
@@ -1098,8 +1094,6 @@ void _sportsWorkerMain(SendPort host) {
             guide.fingerprint = fingerprint.value;
             previousCurrent = const {};
             previousNext = const {};
-          case 'allowGuideDiskCache':
-            guide.diskCacheAllowed = guide.fingerprint != null;
           case 'guideEvents':
             final (at, report) = value as (DateTime, bool);
             now = at;

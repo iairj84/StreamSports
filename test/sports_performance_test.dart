@@ -244,7 +244,7 @@ void main() {
     expect(await file.exists(), isFalse);
   });
 
-  test('early hints promote an unchanged snapshot to persistent full matching',
+  test('early hints leave the guide unread and the full pass persists',
       () async {
     final now = DateTime.utc(2026, 10, 21, 12, 30);
     final dir = await Directory.systemTemp.createTemp('sports-cache-policy-');
@@ -265,12 +265,14 @@ void main() {
     final first = worker();
     addTearDown(first.dispose);
     await first.prepare(channels);
+    final prepared = counted.reads;
     await first
         .matchDay([game()], picks, includeGuide: false, includePossible: true);
-    final reads = counted.reads;
+    expect(counted.reads, prepared,
+        reason: 'An early hint builds no now/next snapshot to copy from');
     final result = await first.matchDay([game()], picks, includePossible: true);
-    expect(counted.reads, reads,
-        reason: 'Policy promotion must not copy the guide again');
+    expect(counted.reads, greaterThan(prepared),
+        reason: 'The guided pass is the one that reads the guide');
     expect(result.values.single, isNotEmpty);
     for (var i = 0; i < 30 && !await file.exists(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 30));
