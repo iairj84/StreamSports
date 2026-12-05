@@ -2494,3 +2494,23 @@ multi-playlist install reads it. The dropdown clamps a value it cannot
 show instead of asserting, and the legacy stored value it might meet is
 now simply not one of its choices.
 
+
+Playlists are also checked cheaply between downloads now. The interval alone
+leaves a real gap: a playlist synced at 06:00 on a twelve-hour schedule does
+not see the provider's game-day channels, which appear inside an existing
+category at 09:00, until the afternoon. The probe asks the cheapest question a
+transport allows, and only a changed answer turns into the same silent
+download. For an M3U file that question is a HEAD: Content-Length and
+Last-Modified move when a channel is added, which is exactly the case worth
+catching, and the request carries no body. A panel that sends no validators
+returns nothing, and then the configured interval is back to being the only
+trigger rather than the probe polling blindly. Catalogue playlists are
+deliberately left on the interval: `get_live_categories` does not move when a
+stream is added inside an existing category, and the only call that sees it is
+`get_live_streams`, which is the download itself. The probe runs every twenty
+minutes while the app is resumed, once at launch and on resume, and skips a
+playlist the schedule is about to download anyway. The new signature is stored
+before the download starts, so a provider that fails is not retried every
+twenty minutes, and the first probe on an install from before this existed
+records what is already there instead of downloading it twice.
+

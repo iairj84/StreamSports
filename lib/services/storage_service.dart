@@ -1022,6 +1022,32 @@ class StorageService {
       _prefs.setString('${AppConstants.keyLastFullSyncAt}_$playlistId',
           time.toIso8601String());
 
+  // --- Change probe (per playlist) ----------------------------------------
+  // The shortest scheduled window in the app. These only record *when* the
+  // provider was last asked whether it changed, so frequent checkpoints cost a
+  // prefs read rather than a request.
+
+  DateTime? getLastContentCheck(String playlistId) {
+    final raw =
+        _prefs.getString('${AppConstants.keyLastContentCheck}_$playlistId');
+    return raw == null ? null : DateTime.tryParse(raw);
+  }
+
+  Future<void> setLastContentCheck(String playlistId, DateTime time) =>
+      _prefs.setString('${AppConstants.keyLastContentCheck}_$playlistId',
+          time.toIso8601String());
+
+  /// What the provider served when the playlist was last downloaded, as
+  /// `PlaylistSession.contentFingerprint` reports it. Absent means unknown —
+  /// an install from before the probe existed, or a playlist just added — and
+  /// the probe records one instead of treating that as a change.
+  String? getContentSignature(String playlistId) =>
+      _prefs.getString('${AppConstants.keyContentSignature}_$playlistId');
+
+  Future<void> setContentSignature(String playlistId, String signature) =>
+      _prefs.setString(
+          '${AppConstants.keyContentSignature}_$playlistId', signature);
+
   // --- Resume playback (per viewer) ---------------------------------------
 
   String? getLastChannelId() =>

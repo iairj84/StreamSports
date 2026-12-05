@@ -204,6 +204,18 @@ class AppConstants {
   /// migration. See PlaylistManager.needsFullSync/runFullCatalogSync.
   static const String keyLastFullSyncAt = 'nox_last_full_sync_at';
 
+  /// How often a playlist may be *checked* for a provider-side change. The
+  /// check costs one HEAD (M3U) or one category request (catalogue), not a
+  /// download, so it can be far more frequent than "Update content every" —
+  /// which is the point: a category the provider adds this evening shows up
+  /// within a few minutes instead of after the whole interval.
+  static const Duration playlistProbeInterval = Duration(minutes: 20);
+
+  /// When the last change probe ran, per playlist (suffixed with its id), and
+  /// the fingerprint the provider served at the last download.
+  static const String keyLastContentCheck = 'nox_last_content_check';
+  static const String keyContentSignature = 'nox_content_signature';
+
   /// LEGACY global scalar — "how often" for the above. Per-playlist now,
   /// as `PlaylistProfile.syncFrequencyHours`; this bare key is only read
   /// once, during migration. `defaultSyncFrequencyHours`/

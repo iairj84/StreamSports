@@ -542,6 +542,26 @@ class PlaylistSession {
         .toList();
   }
 
+  /// A short value that changes when the provider's content changes, for
+  /// `PlaylistManager.probeForContentChanges`'s cheap check.
+  ///
+  /// An M3U playlist is one file, so its HTTP validators answer the question
+  /// outright: a channel the provider adds to an existing category changes the
+  /// file's length, which is exactly the "SF vs NYG appeared at 09:00" case.
+  ///
+  /// A catalogue playlist deliberately returns null. An Xtream/Stalker panel
+  /// offers no cheap per-channel signal: `get_live_categories` does not move
+  /// when a stream is added inside an existing category, and the only call that
+  /// does see it is `get_live_streams`, which is the download itself. Rather
+  /// than poll that on a short timer, those playlists keep their configured
+  /// interval.
+  Future<String?> contentFingerprint() async {
+    if (hasCatalog) return null;
+    final url = profile.m3uUrl;
+    if (url == null || url.isEmpty) return null;
+    return M3uParser.headFingerprint(url, headers: profile.requestHeaders);
+  }
+
   /// Imported M3U entries are live unless their IDs/routes explicitly mark
   /// on-demand content, which is filtered during import/restore.
   String _classifyGroup(String title) {

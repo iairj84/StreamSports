@@ -175,7 +175,36 @@ class _NoxIptvAppState extends State<NoxIptvApp>
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden) {
       unawaited(_cloudSyncInstance?.flush());
+    } else if (state == AppLifecycleState.resumed) {
+      // Coming back after the app sat in the background is the cheapest moment
+      // to notice a provider added a channel while it was away.
+      _probePlaylistChanges();
     }
+  }
+
+  Timer? _playlistProbeTimer;
+
+  /// Asks each playlist whether the provider changed anything, every
+  /// [AppConstants.playlistProbeInterval], and once right after launch.
+  ///
+  /// "Update content every" answers "how often is a download worth it"; a
+  /// provider that adds its game-day channels at 09:00 leaves a playlist synced
+  /// at 06:00 without them until the afternoon. The probe is the cheap question
+  /// that fills that gap — a HEAD for an M3U file, which is why it can run far
+  /// more often than the download it may trigger. Silent, like the schedule.
+  void _startPlaylistProbe() {
+    _playlistProbeTimer?.cancel();
+    _playlistProbeTimer = Timer.periodic(
+        AppConstants.playlistProbeInterval, (_) => _probePlaylistChanges());
+    _probePlaylistChanges();
+  }
+
+  void _probePlaylistChanges() {
+    if (_playlistManagerInstance == null) return;
+    // A backgrounded app would only wake the radio to learn nothing changed.
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    unawaited(_playlistManager.probeForContentChanges());
   }
 
   Future<void> _bootstrap() async {
@@ -319,6 +348,9 @@ class _NoxIptvAppState extends State<NoxIptvApp>
           // or large playlist never holds up the launch.
           unawaited(_playlistManager.refreshStalePlaylists());
         }
+        // New channels that appear between scheduled downloads — see
+        // _startPlaylistProbe.
+        _startPlaylistProbe();
         // Library metadata is fetched only when a title is opened.
       }());
       // Never blocks the splash: a slow or offline check just means no prompt.
@@ -338,6 +370,8 @@ class _NoxIptvAppState extends State<NoxIptvApp>
   /// timers, database work and decoder do not survive into the next one.
   /// Everything is best-effort: a teardown failure must never block Retry.
   void _disposeServices() {
+    _playlistProbeTimer?.cancel();
+    _playlistProbeTimer = null;
     final epg = _epgServiceInstance;
     final playback = _playbackServiceInstance;
     final manager = _playlistManagerInstance;

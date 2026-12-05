@@ -22,6 +22,7 @@ import '../utils/thai_epg.dart';
 import 'catalog_database.dart';
 import 'epg_service.dart';
 import 'epg_database.dart' show EpgRow;
+import 'm3u_parser.dart';
 import 'playlist_session.dart';
 import 'stalker_portal_service.dart';
 import 'storage_service.dart';
@@ -2439,6 +2440,89 @@ class PlaylistManager extends ChangeNotifier {
       } catch (e) {
         debugPrint('Scheduled playlist update failed: ${e.runtimeType}');
       }
+    }
+  }
+
+  // --- Cheap change probe -------------------------------------------------
+
+  bool _probing = false;
+
+  /// What the provider currently serves, for [probeForContentChanges]. Split
+  /// out so tests can answer without a network, the way [loadPlaylist] is.
+  @visibleForTesting
+  Future<String?> probeFingerprint(PlaylistProfile profile) async {
+    final session = _sessionFor(profile.id);
+    if (session != null) return session.contentFingerprint();
+    // No session yet: an M3U playlist needs nothing but its URL, so a launch
+    // can still check it before the sessions are restored.
+    final url = profile.m3uUrl;
+    if (profile.mode == 'm3u' && url != null && url.isNotEmpty) {
+      return M3uParser.headFingerprint(url, headers: profile.requestHeaders);
+    }
+    return null;
+  }
+
+  /// Notices a provider-side change between scheduled downloads, without
+  /// downloading anything to find out.
+  ///
+  /// The interval alone leaves a gap this closes: a playlist synced at 06:00 on
+  /// a 12-hour schedule does not see a category the provider adds at 09:30
+  /// until the evening. The probe asks the cheapest question each transport
+  /// allows — a HEAD for an M3U file, the live category list for a catalogue —
+  /// and only a changed answer turns into the same silent refresh the schedule
+  /// runs. A panel that answers no validators (or refuses HEAD) returns null,
+  /// and then the interval is back to being the only trigger.
+  Future<void> probeForContentChanges() async {
+    if (_probing) return;
+    _probing = true;
+    try {
+      final now = DateTime.now();
+      for (final profile in _storage.getPlaylists()) {
+        if (!profile.enabled) continue;
+        final current = _sessionFor(profile.id);
+        // A download already under way will record its own timestamp.
+        if (current != null && current.isLoading) continue;
+        // Already due for an update: the schedule's job, and a probe would only
+        // pull that download forward by minutes.
+        if (isContentStale(profile)) continue;
+        final checkedAt = _storage.getLastContentCheck(profile.id);
+        if (checkedAt != null &&
+            now.difference(checkedAt) < AppConstants.playlistProbeInterval) {
+          continue;
+        }
+        // Recorded before asking, so a provider that is slow to answer cannot
+        // be asked again on every resume.
+        await _storage.setLastContentCheck(profile.id, now);
+        final fingerprint = await probeFingerprint(profile);
+        if (fingerprint == null) continue;
+        final known = _storage.getContentSignature(profile.id);
+        if (known == fingerprint) continue;
+        // Stored before downloading: a failed update must not be retried every
+        // twenty minutes, and the next scheduled sync picks it up anyway.
+        await _storage.setContentSignature(profile.id, fingerprint);
+        // The first probe of an install from before this existed records what
+        // is already there instead of downloading it a second time.
+        if (known == null) continue;
+        try {
+          final session = _sessionFor(profile.id);
+          if (session != null && session.hasCatalog) {
+            await session.runFullCatalogSync();
+          } else {
+            await loadPlaylist(profile.id);
+          }
+          // The download changed the answer; compare against what the app now
+          // holds on the next probe rather than re-triggering this one.
+          final after = await probeFingerprint(profile);
+          if (after != null) {
+            await _storage.setContentSignature(profile.id, after);
+          }
+        } catch (e) {
+          debugPrint('Playlist update after a change probe failed: '
+              '${e.runtimeType}');
+        }
+      }
+    } finally {
+      _probing = false;
     }
   }
 

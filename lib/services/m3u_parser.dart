@@ -59,6 +59,34 @@ class M3uParser {
     }
   }
 
+  /// Cheap fingerprint of what the provider currently serves, from a HEAD:
+  /// `Content-Length` and `Last-Modified`, whichever the panel sends.
+  ///
+  /// Null when the panel sends neither (some generate the file per request
+  /// with no validators) or refuses HEAD, which is the caller's signal to fall
+  /// back to the scheduled interval rather than download to find out.
+  static Future<String?> headFingerprint(String url,
+      {Map<String, String> headers = const {}}) async {
+    final client = playlistHttpClient(headers['User-Agent']);
+    try {
+      final request = http.Request('HEAD', Uri.parse(url));
+      request.headers.addAll(headers);
+      final response =
+          await client.send(request).timeout(const Duration(seconds: 20));
+      if (response.statusCode < 200 || response.statusCode >= 300) return null;
+      final length = response.headers['content-length'];
+      final modified = response.headers['last-modified'];
+      if (length == null && modified == null) return null;
+      // A HEAD has no body, so there is nothing to drain.
+      return 'm3u ${length ?? '-'} ${modified ?? '-'}';
+    } catch (e) {
+      debugPrint('Playlist HEAD probe failed: ${e.runtimeType}');
+      return null;
+    } finally {
+      client.close();
+    }
+  }
+
   /// Parses an already-in-memory M3U string. Kept for convenience (tests,
   /// small local files) — [fetchAndParse] is what avoids buffering large
   /// remote playlists whole.
