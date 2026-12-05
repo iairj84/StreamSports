@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.167 — 5 December 2026
+
+- "Update at startup" is a switch on each playlist now, instead of one device-wide setting that re-fetched every provider. Turn it on for the playlist that carries your game-day channels and leave the big ones on their own interval.
+- If you had the old switch on, every playlist you already have starts with it on; if it was off, they all stay off. A playlist you add from now on starts off, so switching one on is always deliberate.
+- A launch refresh still fetches the channel list only, as before. The interval refresh is the one that also updates a playlist's movie and series catalogue.
+- The old toggle is gone from Settings > General, and from the page you open on your phone to change settings.
+
 ## 0.2.166 — 5 December 2026
 
 - Playlists are now checked for provider-side changes every 20 minutes instead of only on their "Update content every" schedule, so a channel your provider adds during the day - the game-day feeds that are not there at 6am and are by 9am - shows up minutes later rather than at the next scheduled update. The check is a HEAD request for an M3U playlist: no body, a few hundred bytes, and only an actual change triggers the update.
