@@ -1,5 +1,46 @@
 # Design notes
 
+## What this fork does that upstream does not
+
+Written after reading upstream VesperTV's 1.0.74 -> 1.0.75 release notes
+(25 Nov-3 Dec 2026) against this tree. Not a scoreboard: this fork left that
+history hundreds of builds ago, so the point is to know which ground it is
+standing on before borrowing anything back.
+
+Features that are this fork's own, not inherited:
+
+- **Team-channel mapping.** Proposals per league, the "Two feeds - Choose"
+  state, the in-play feed swap, and stopping a mapping from the picker with
+  Undo. Upstream matches scores to channels; its notes never describe a team
+  telling the app which channel is its own, nor swapping one fixture's two
+  feeds.
+- **Stations.** Copies of one channel across playlists merge into a single
+  starrable row that carries its feed count and fails over between copies;
+  deliberate "ESPN -> ESPN *" links sit on top of that. Upstream describes a
+  connection check and per-screen sources, not merged rows.
+- **Per-playlist Sports scope** (match and browse / sports only / off) and
+  merged category folders that fold provider names into the folder that owns
+  them.
+- **Household sync with no account**, LAN device transfer, and the phone setup
+  page, with no hosted pairing endpoint as a default.
+- **No AI connector, no community-chat dependency, no default third-party
+  service.** The app has no channels and no account of its own, and says so.
+
+Discipline rather than features, which is cheaper to copy than a feature:
+
+- A 0.2.x cut reads the version back out of the built APK before it tags,
+  audits the APK, publishes the GPL source package, and checks the pushed
+  commit's four CI shards. `tools/preflight.py` is the gate; `docs/NOTES.md`
+  is where the dead ends live (fuzzy proposals, the "Niners Rewind" near-miss,
+  a second undo mechanism) so the next session does not re-derive them.
+- 282 test files against 304 library files, with the timing-sensitive ones
+  explicitly not asserting host timings.
+
+Not claimed: playback robustness, codec coverage, guide throughput or
+multiview smoothness. Their builds are ahead on those questions until both are
+measured on the same box, which is what the device pass in `docs/ROADMAP.md`
+is for.
+
 ## A wrong mapping is fixed where it is noticed, not in the mapping screen
 
 The hold-OK menu on a row that came from a team mapping now offers "Stop using

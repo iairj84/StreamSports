@@ -40,9 +40,8 @@ wrong guess currently has no in-play remedy — exit, hold the card, open the
 full menu. One "Feeds 49ers ▸ Eagles" row re-tuning playback is the design's
 escape hatch and the reason both mapped sides emit rows at all.
 
-Status: built in the working tree — the scores panel shows a Feeds row for the
-game being watched, and OK on that game's card switches feeds; not yet
-released.
+Status: released in 0.2.158 — the scores panel shows a Feeds row for the game
+being watched, and OK on that game's card switches feeds.
 
 ### 4. The hold-OK menu should list both mapped feeds
 
@@ -60,8 +59,9 @@ the answer. "Two feeds · Choose", or the team name next to "Team channel",
 means the card stops implying a decision the viewer has not made. Cheap, and a
 direct consequence of 0.2.155.
 
-Status: built in the working tree — card footer and hero box say "Two feeds ·
-Choose" until the question is answered; not yet released.
+Status: released in 0.2.157 — the card footer and the hero box say "Two
+feeds · Choose" until the question is answered, and then keep naming the feed
+that is playing.
 
 ### 6. Propose only teams that actually play — new
 
@@ -69,9 +69,9 @@ The exercise's whole point is removing ~120 rows of manual labour; proposing the
 teams in the visible/next window (plus an "all followed teams" switch) turns a
 league scan into a dozen reviewed rows, with the same strict-equality rule.
 
-Status: built in the working tree — the exercise lists the teams with a
-fixture in the next three days plus any saved mapping, and offers a "Show all
-N teams" toggle; not yet released.
+Status: released in 0.2.159 — the exercise lists the teams with a fixture in
+the next three days plus any saved mapping, offers a "Show all N teams"
+toggle, and reads its four fixture days at once.
 
 ### 7. A "wrong channel" exit in the moment — new
 
@@ -79,12 +79,13 @@ Today a bad mapping is only fixable in the mapping screen (or by an unrelated
 reset). One action in the picker — "Use the other feed" / "Stop using this
 team channel" — covers the case the marker exists to make visible.
 
-Status: built in the working tree — a row that came from a team mapping now
-carries "Stop using this team channel" in its hold-OK menu, which clears that
-team's saved channel, rejects the channel for this fixture so matching cannot
-hand it straight back, and leaves the picker's Undo in place so a mis-tap can
-put the mapping back for every future game; not yet released. "Use the other
-feed" was #3's swap, already shipped.
+Status: released in 0.2.159 — a row that came from a team mapping carries
+"Stop using this team channel" in its hold-OK menu, which clears that team's
+saved channel, rejects the channel for this fixture so matching cannot hand it
+straight back, and leaves the picker's Undo in place so a mis-tap can put the
+mapping back for every future game. "Use the other feed" was #3's swap,
+shipped in 0.2.158. A rejection and a stop share one Undo slot, so Undo always
+reverses the newest change.
 
 ### 8. Show mappings that no longer resolve — new
 

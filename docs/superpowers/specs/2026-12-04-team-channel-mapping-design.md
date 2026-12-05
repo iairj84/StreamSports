@@ -1,6 +1,14 @@
 # Team-channel mapping and the feed swap — design
 
-Date: 2026-12-04. Status: awaiting approval (nothing built).
+Date: 2026-12-04. Status: built and released — Phase 1 (the mapping screen)
+shipped in 0.2.148, Phase 2 (the answered-skip and the card marker) in 0.2.154,
+the both-feeds dialog in 0.2.155, and its later refinements through 0.2.159:
+session-only dialog choices (0.2.156), "Two feeds · Choose" on the card
+(0.2.157), the feed swap (0.2.158), and proposing only the teams that play
+plus the picker's "Stop using this team channel" with Undo (0.2.159). Read the
+rules below as shipped behaviour; docs/ROADMAP.md carries the per-item
+versions. Where the built code differs from this text, the note says so and
+the code is what shipped.
 
 Decided with Matt: a mapped team channel **always wins** over anything matching
 finds, and the in-playback feed swap is the escape hatch. The mapping is set
