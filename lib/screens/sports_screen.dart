@@ -229,6 +229,22 @@ class _SportsScreenState extends State<SportsScreen>
   Channel? _mappedChannel(SportsGame g) =>
       _pickChannel(context.read<PlaylistManager>(), g);
 
+  /// Which mapped feed this fixture plays, remembered for the session only.
+  ///
+  /// Deliberately not a game pick: a pick outranks team feeds everywhere
+  /// (`channelIdFor`), so saving one here would freeze the fixture against a
+  /// later re-mapping and against the in-play feed swap.
+  final _feedChoices = <String, String>{};
+
+  Channel? _chosenFeed(SportsGame game) {
+    final id = _feedChoices[_gameKey(game)];
+    return id == null ? null : context.read<PlaylistManager>().liveChannelById(id);
+  }
+
+  bool _isMappedFeed(SportsGame game, Channel channel) =>
+      channel.id == _picks.teamFeedFor(game, game.home) ||
+      channel.id == _picks.teamFeedFor(game, game.away);
+
   /// Both sides of a fixture mapped to different live channels. Opening such a
   /// game plays nothing until the viewer says which feed they want, so the home
   /// team's channel is never chosen for them. A pick for this fixture answers
@@ -2468,6 +2484,8 @@ class _SportsScreenState extends State<SportsScreen>
       [List<ChannelMatch>? matches]) async {
     // Playback stays usable even while fresh channel evidence is pending.
     if (_isPreviewing(game)) return _play(_previewChannel!, game: game);
+    final chosenFeed = _chosenFeed(game);
+    if (chosenFeed != null) return _setPreview(game, chosenFeed);
     final feeds = _mappedFeeds(game);
     if (feeds != null) return _askFeed(game, feeds);
     final best = preferredPlaybackChannel(
@@ -2476,18 +2494,15 @@ class _SportsScreenState extends State<SportsScreen>
     await _setPreview(game, best.channel);
   }
 
-  /// Asks which of the two mapped feeds to watch, then remembers the answer as
-  /// this fixture's pick so later opens go straight to it.
+  /// Asks which of the two mapped feeds to watch, then remembers the answer for
+  /// the session so later opens go straight to it.
   Future<void> _askFeed(
       SportsGame game, ({Channel home, Channel away}) feeds) async {
     final chosen = await showSportsDialog<Channel>(
         context: context,
         builder: (_) => _FeedChoiceDialog(game: game, feeds: feeds));
     if (chosen == null || !mounted) return;
-    await _picks.pickForGame(game, chosen.id);
-    unawaited(_rematch());
-    if (!mounted) return;
-    setState(() {});
+    setState(() => _feedChoices[_gameKey(game)] = chosen.id);
     await _setPreview(game, chosen);
   }
 
@@ -2612,7 +2627,7 @@ class _SportsScreenState extends State<SportsScreen>
     final matches = gameMatches ??
         (game.league.id == kNflRedZoneLeague.id
             ? _redZoneMatches()
-            : _matches[_gameKey(game)] ?? const <ChannelMatch>[]);
+            : _rowsFor(game) ?? const <ChannelMatch>[]);
     final online = gameMatches == null ? _pickerMatches(game) : null;
     Widget menu(BuildContext context) {
       final playingChannel =
@@ -2637,7 +2652,10 @@ class _SportsScreenState extends State<SportsScreen>
         game: game,
         matches: matches,
         onlineMatches: online,
-        matching: gameMatches == null && _pending(game),
+        // Rows the card already knows (mapped feeds, a pick) are shown at once:
+        // an answered fixture is never scored, so waiting for a pass that will
+        // not run left its menu empty.
+        matching: gameMatches == null && matches.isEmpty && _pending(game),
         hideScores: _hideScoresFor(game),
         hasPick: _picks.channelIdFor(game) != null,
         allowDetails: !game.isGuideEvent,
@@ -2685,6 +2703,7 @@ class _SportsScreenState extends State<SportsScreen>
       return;
     }
     if (result.reset) {
+      _feedChoices.remove(_gameKey(game));
       if (game.league.id == kNflRedZoneLeague.id) {
         await _picks.setRedZone(null);
       } else {
@@ -2714,7 +2733,12 @@ class _SportsScreenState extends State<SportsScreen>
       return;
     }
     if (!result.manual) {
-      if (channel.id != _picks.channelIdFor(game)) {
+      if (_isMappedFeed(game, channel)) {
+        // Choosing one of the mapped feeds is a feed choice, not a pick: a pick
+        // outranks team feeds and would freeze the in-play swap for this game.
+        if (mounted) setState(() => _feedChoices[_gameKey(game)] = channel.id);
+      } else if (channel.id != _picks.channelIdFor(game)) {
+        _feedChoices.remove(_gameKey(game));
         await _picks.pickForGame(game, channel.id);
         unawaited(_rematch());
       }
@@ -2731,6 +2755,7 @@ class _SportsScreenState extends State<SportsScreen>
       builder: (_) => _PickScopeDialog(game: game, channel: channel),
     );
     if (scope == null || !mounted) return;
+    _feedChoices.remove(_gameKey(game));
     switch (scope) {
       case _PickScope.game:
         await _picks.pickForGame(game, channel.id);
@@ -4166,12 +4191,22 @@ class _SportsScreenState extends State<SportsScreen>
     return KeyEventResult.handled;
   }
 
-  /// The rows a card, the preview and a tap act on. A game answered by a saved
-  /// pick or a Team mapping is never re-scored, so with no scored rows these
-  /// fall back to the channel the card shows instead of going blank.
+  /// The rows a card, the preview, a tap and the hold menu act on. A game
+  /// answered by a saved pick or a Team mapping is never re-scored, so with no
+  /// scored rows these fall back to what the card knows: both mapped feeds when
+  /// the game has two, so the hold menu can switch between them.
   List<ChannelMatch>? _rowsFor(SportsGame game) {
     final scored = _matches[_gameKey(game)];
     if (scored != null && scored.isNotEmpty) return scored;
+    final feeds = _mappedFeeds(game);
+    if (feeds != null) {
+      final home = ChannelMatch(feeds.home, MatchReason.teamFeed, 1000,
+          detail: game.home.name);
+      final away = ChannelMatch(feeds.away, MatchReason.teamFeed, 999,
+          detail: game.away.name);
+      final chosen = _chosenFeed(game)?.id;
+      return chosen == away.channel.id ? [away, home] : [home, away];
+    }
     final shown = _displayedMatch(game, _previewGame);
     return shown == null ? scored : [shown];
   }
@@ -4197,6 +4232,12 @@ class _SportsScreenState extends State<SportsScreen>
     final playing = preview != null && _gameKey(preview) == _gameKey(game)
         ? _previewChannel
         : null;
+    // A feed chosen from the both-feeds question is what this fixture plays
+    // now, unless an explicit pick for the game replaced it.
+    final chosen = _picks.gamePickFor(game) == null ? _chosenFeed(game) : null;
+    if (chosen != null && playing?.id != chosen.id) {
+      return ChannelMatch(chosen, MatchReason.teamFeed, 1000);
+    }
     // A saved pick is the viewer's own choice for this team or series, and the
     // channel is known without reading any guide: show it at once. Waiting for
     // the match pass here left a mapped team's card on "Waiting for guide" on

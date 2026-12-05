@@ -2294,9 +2294,12 @@ getter. A host the viewer typed on purpose is untouched.
 
 With both teams of a fixture mapped to their own feed, the sports board used
 to play the home side's channel on a tap - a choice the viewer never made and
-could not see. Opening the game now asks once ("Which feed?"), and the answer
-is saved as that fixture's pick, so later opens and reloads go straight in and
-the card reads "Your pick" instead of "Team channel". A channel carrying both
-sides, or only one side mapped, still opens without a question: there is
-nothing to choose. The play key runs the same ask, because a remote's media
-key otherwise bypasses the tap path.
+could not see. Opening the game now asks once ("Which feed?") and the answer is
+kept for the session, not written as a game pick: a pick outranks team feeds
+everywhere `channelIdFor` is read, so saving one there would freeze the fixture
+against a later re-mapping and against the in-play feed swap the design has
+planned. Holding OK on the card lists both mapped feeds from the same rows, so
+the choice can be changed there - it falls back to the card's own rows while the
+fixture stays unscored, which is why the picker no longer waits for a pass that
+will not run. One mapped side, a channel carrying both sides, or an explicit
+pick still opens without a question.

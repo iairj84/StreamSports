@@ -68,13 +68,15 @@ void main() {
     );
   });
 
+  late StorageService storage;
+
   Future<LayoutPlayback> pump(WidgetTester tester,
       Map<String, String> teams) async {
     tester.view.physicalSize = const Size(960, 540);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     setLayoutPreferences({'sports_online_extras': false});
-    final storage = StorageService();
+    storage = StorageService();
     await storage.init();
     await storage.setSportsLeagues(['nhl']);
     await storage.setSportsChannelFilter('all');
@@ -123,8 +125,8 @@ void main() {
   testWidgets('both mapped teams ask which feed, then remember the answer',
       (tester) async {
     final playback = await pump(tester, {
-      'nhl:h0': 'demo::Fox Sports',
-      'nhl:a': 'demo::Fox Sports HD',
+      'nhl:h0': 'demo::Seven',
+      'nhl:a': 'demo::Nine',
     });
 
     await tapCard(tester);
@@ -137,35 +139,63 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('feed-choice-away')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
-    expect(playback.currentChannel?.name, 'Fox Sports HD');
+    expect(playback.currentChannel?.name, 'Nine');
 
-    // The answer is the fixture's pick now, so the next open goes straight in.
+    // The answer is remembered for the session, and it is not a pick: a pick
+    // would outrank team feeds and freeze the in-play swap for this game.
+    expect(SportsChannelPicks.load(storage).gamePickFor(_game), isNull);
     await playback.stop();
     await tester.pump();
     await tapCard(tester);
     expect(find.text('Which feed?'), findsNothing);
-    expect(playback.currentChannel?.name, 'Fox Sports HD');
+    expect(playback.currentChannel?.name, 'Nine');
+    await finish(tester);
+  });
+
+  testWidgets('the hold menu lists both mapped feeds and switches between them',
+      (tester) async {
+    final playback = await pump(tester, {
+      'nhl:h0': 'demo::Seven',
+      'nhl:a': 'demo::Nine',
+    });
+
+    // The card opens its menu on a hold longer than a plain long press.
+    final gesture = await tester
+        .startGesture(tester.getCenter(find.byKey(const ValueKey('card-nhl:feed'))));
+    await tester.pump(const Duration(milliseconds: 700));
+    await gesture.up();
+    await settleSports(tester);
+    expect(find.byKey(const ValueKey('game-channel:demo::Seven')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('game-channel:demo::Nine')),
+        findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('game-channel:demo::Nine')));
+    await tester.pumpAndSettle();
+    expect(playback.currentChannel?.name, 'Nine');
+    expect(SportsChannelPicks.load(storage).gamePickFor(_game), isNull,
+        reason: 'choosing a mapped feed must not become a pick');
     await finish(tester);
   });
 
   testWidgets('one mapped side plays without asking', (tester) async {
-    final playback = await pump(tester, {'nhl:h0': 'demo::Fox Sports'});
+    final playback = await pump(tester, {'nhl:h0': 'demo::Seven'});
 
     await tapCard(tester);
     expect(find.text('Which feed?'), findsNothing);
-    expect(playback.currentChannel?.name, 'Fox Sports');
+    expect(playback.currentChannel?.name, 'Seven');
     await finish(tester);
   });
 
   testWidgets('a channel carrying both sides is not a choice', (tester) async {
     final playback = await pump(tester, {
-      'nhl:h0': 'demo::Fox Sports',
-      'nhl:a': 'demo::Fox Sports',
+      'nhl:h0': 'demo::Seven',
+      'nhl:a': 'demo::Seven',
     });
 
     await tapCard(tester);
     expect(find.text('Which feed?'), findsNothing);
-    expect(playback.currentChannel?.name, 'Fox Sports');
+    expect(playback.currentChannel?.name, 'Seven');
     await finish(tester);
   });
 }
