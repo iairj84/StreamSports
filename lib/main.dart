@@ -185,18 +185,21 @@ class _NoxIptvAppState extends State<NoxIptvApp>
   Timer? _playlistProbeTimer;
 
   /// Asks each playlist whether the provider changed anything, every
-  /// [AppConstants.playlistProbeInterval], and once right after launch.
+  /// [AppConstants.playlistProbeInterval] while the app is up.
   ///
   /// "Update content every" answers "how often is a download worth it"; a
   /// provider that adds its game-day channels at 09:00 leaves a playlist synced
   /// at 06:00 without them until the afternoon. The probe is the cheap question
   /// that fills that gap — a HEAD for an M3U file, which is why it can run far
   /// more often than the download it may trigger. Silent, like the schedule.
+  ///
+  /// The first probe is not fired here: the caller chains it after the launch
+  /// schedule, since asking mid-download would compare against the fingerprint
+  /// of the content being replaced and fetch the same playlist twice.
   void _startPlaylistProbe() {
     _playlistProbeTimer?.cancel();
     _playlistProbeTimer = Timer.periodic(
         AppConstants.playlistProbeInterval, (_) => _probePlaylistChanges());
-    _probePlaylistChanges();
   }
 
   void _probePlaylistChanges() {
@@ -342,10 +345,11 @@ class _NoxIptvAppState extends State<NoxIptvApp>
         // Each playlist's own "Update at startup" switch, plus its own "Update
         // content every" interval, run in the background so a slow or large
         // playlist never holds up the launch.
-        unawaited(_playlistManager.refreshStalePlaylists());
+        final scheduled = _playlistManager.refreshStalePlaylists();
         // New channels that appear between scheduled downloads — see
         // _startPlaylistProbe.
         _startPlaylistProbe();
+        unawaited(scheduled.whenComplete(_probePlaylistChanges));
         // Library metadata is fetched only when a title is opened.
       }());
       // Never blocks the splash: a slow or offline check just means no prompt.

@@ -2468,6 +2468,13 @@ class PlaylistManager extends ChangeNotifier {
         } else {
           await loadPlaylist(profile.id);
         }
+        // The probe compares against this: without it a launch would leave the
+        // fingerprint holding the pre-download value and fetch a second time
+        // moments later, having just downloaded the same content.
+        final after = await probeFingerprint(profile);
+        if (after != null) {
+          await _storage.setContentSignature(profile.id, after);
+        }
       } catch (e) {
         debugPrint('Scheduled playlist update failed: ${e.runtimeType}');
       }

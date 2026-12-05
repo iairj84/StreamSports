@@ -2529,3 +2529,12 @@ about those playlists, not about one the viewer had not added yet. The phone
 pairing page loses the row along with the switch, since it has no per-playlist
 form to offer.
 
+
+The probe runs after a launch refresh, and each refresh records the
+fingerprint of what it fetched. Both are the same bug seen from two sides: the
+first version fired the probe alongside the schedule, so a playlist that had
+just downloaded was compared against its pre-download fingerprint and fetched a
+second time seconds later. Measured on the emulator against a local M3U with two
+playlists: two downloads at launch before, one after, with a HEAD-only check for
+the playlist that was not due.
+
