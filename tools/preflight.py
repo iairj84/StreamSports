@@ -94,7 +94,10 @@ def run(check, cwd=ROOT):
     """Run one check, keeping its output for a failure report."""
     name, command = check
     started = time.monotonic()
-    result = subprocess.run(shell(command), cwd=cwd, capture_output=True, text=True)
+    # Flutter prints UTF-8 (box drawing, '·'), which the Windows locale codec
+    # cannot always decode: it aborted a run mid-test with a UnicodeDecodeError.
+    result = subprocess.run(shell(command), cwd=cwd, capture_output=True,
+                             text=True, encoding='utf-8', errors='replace')
     return {'name': name, 'command': command, 'ok': result.returncode == 0,
             'seconds': time.monotonic() - started,
             'output': (result.stdout or '') + (result.stderr or '')}
