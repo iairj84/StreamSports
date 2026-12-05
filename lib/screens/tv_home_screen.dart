@@ -1223,6 +1223,28 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
                           : group,
                       category: 'tv')));
     }
+    // Returning from a stream re-derives the browsed category from the playing
+    // channel (see [_effectiveLiveGroup]). When the column no longer carries
+    // that channel's own category — a merged column relabels rows, so its first
+    // row can be a category the channel is not filed under — the derived row
+    // resolves to no channels at all, and the key above then stops changing, so
+    // the guide stays blank until the viewer re-picks the category by hand.
+    // Land on the playing channel's own scope instead of an empty category.
+    if (_guideChannels.isEmpty && _selectedGroup == null) {
+      final playing = context.read<PlaybackService>().currentChannel;
+      final scoped = playing == null
+          ? const <Channel>[]
+          : playlist.visibleChannels(
+              playlistId: playing.playlistId,
+              groupTitle: playing.group,
+              category: 'tv');
+      if (scoped.isNotEmpty) {
+        _selectedGroup = playing!.group;
+        _selectedLiveCollection = null;
+        _guideChannels = List<Channel>.unmodifiable(scoped);
+        _guideChannelsKey = (playlist.liveRevision, playing.group, null, null);
+      }
+    }
     return _guideChannels;
   }
 
