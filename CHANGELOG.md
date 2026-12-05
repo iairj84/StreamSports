@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.166 — 5 December 2026
+
+- Playlists are now checked for provider-side changes every 20 minutes instead of only on their "Update content every" schedule, so a channel your provider adds during the day - the game-day feeds that are not there at 6am and are by 9am - shows up minutes later rather than at the next scheduled update. The check is a HEAD request for an M3U playlist: no body, a few hundred bytes, and only an actual change triggers the update.
+- Panels that do not report a file size or last-modified date are left alone, and their playlists update on their schedule as before rather than being polled blindly.
+- Xtream and Stalker playlists keep their interval: those panels only show a new channel inside the full channel list, which is the download itself, so there is nothing cheaper to ask.
+
 ## 0.2.165 — 5 December 2026
 
 - "Update content every" now offers 6 hours and 12 hours next to the day options, and a playlist you add starts on 12 hours instead of 3 days. A day can be too long for a provider that reshuffles its categories during the day, and every launch can be too frequent for one that rarely changes; the shorter choices are the middle ground.
