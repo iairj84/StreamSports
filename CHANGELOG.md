@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.164 — 5 December 2026
+
+- M3U playlists now have the same "Update content every" setting as Xtream and Stalker playlists, and it does something: once the chosen number of days has passed, the playlist re-fetches itself in the background at launch. No question, no blocking screen, and a failed update keeps what you already have and tries again next time.
+- The setting was never actually being read, for any playlist type - which is why the "Update content now?" prompt never appeared on your Xtream playlists. A stale playlist simply stayed stale until you refreshed it by hand. Every playlist now follows its own interval.
+
 ## 0.2.163 — 5 December 2026
 
 - Leaving a fullscreen stream no longer hands you back an empty guide. When the category you were watching from no longer matches a row in the guide's own column - a merged column relabels its rows - the return used to land on that blank row and stay there with "No channels found." until you went back and picked the category again. It now lands on the channel that is playing.
