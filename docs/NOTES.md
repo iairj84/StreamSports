@@ -1,5 +1,24 @@
 # Design notes
 
+## A guide that failed is retried on its own, not with its neighbours
+
+An hourly refresh used to be all-or-nothing per source: a guide that returned
+503 waited for the next interval, which can be twelve hours, while every other
+guide on the device was current. The service now remembers which URLs failed,
+and 45 minutes later re-fetches only those — a working guide is never
+downloaded twice to rescue a broken one, and the retry only covers guides still
+configured on this device (the entry is dropped when a playlist leaves, or the
+timer would wake forever for a guide that is gone). Supplementary and portal
+guides keep their own schedules; the retry does not reach into them.
+
+The guide also had no way to say "I am updating": a refresh keeps the old rows
+on screen and swaps them in when it finishes, so a slow download and a stopped
+guide looked identical. A small pill in the ruler corner now names the refresh
+and shows the "Filling guide gaps · 2/3" phase when that is the current one;
+it draws nothing when idle, so the phone layout does not gain an empty box.
+Rows with no data at all say "Loading guide…" while that first download runs —
+"Loading EPG…" named the format, not what the viewer is waiting for.
+
 ## What this fork does that upstream does not
 
 Written after reading upstream VesperTV's 1.0.74 -> 1.0.75 release notes

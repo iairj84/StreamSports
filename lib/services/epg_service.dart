@@ -214,6 +214,23 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
 
   Timer? _refreshTimer;
 
+  /// Brings a guide that failed back before the next full interval. The
+  /// interval can be twelve hours, and one provider hiccup must not cost the
+  /// viewer half a day of listings while every other guide is current.
+  Timer? _retryTimer;
+
+  /// Guides whose last download failed, with when it failed. A success clears
+  /// the entry; the timer reschedules itself only while something is failed.
+  final Map<String, DateTime> _failedSources = {};
+  Map<String, DateTime> get failedSources => Map.unmodifiable(_failedSources);
+
+  /// How long a failed guide waits before its own next attempt.
+  static const failedSourceRetryDelay = Duration(minutes: 45);
+
+  /// The status a refresh opens with; [guideRefreshLabel] names the generic
+  /// line rather than repeating this one on the guide itself.
+  static const _refreshStatusStart = 'Updating playlist guides…';
+
   /// Evaluated fresh on every auto-refresh tick (not a frozen snapshot
   /// taken once at `startAutoRefresh` time) — playlists can be
   /// added/removed/enabled/disabled while the timer is running, and the
@@ -387,6 +404,66 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
   void stopAutoRefresh() {
     _refreshTimer?.cancel();
     _refreshTimer = null;
+    _retryTimer?.cancel();
+    _retryTimer = null;
+  }
+
+  /// What the guide's own status pill says while a refresh runs, or null when
+  /// nothing is running. The "Filling guide gaps · 2/3" phase is more useful
+  /// than a generic line, so it wins whenever it is the current status.
+  String? get guideRefreshLabel {
+    if (!isLoading) return null;
+    final status = refreshStatus;
+    if (status == null || status == _refreshStatusStart) {
+      return 'Updating TV guide…';
+    }
+    return status;
+  }
+
+  /// Only playlist guides are recorded. A supplement or a portal guide that
+  /// fails keeps its own schedule, so putting it in this queue would leave the
+  /// retry timer with a URL [retryFailedSources] can never fetch — and, worse,
+  /// a retry that matched nothing used to clear the queue and leave the timer
+  /// to revisit a healthy guide.
+  void _recordSourceOutcome(String url, {required bool ok}) {
+    if (ok) {
+      _failedSources.remove(url);
+    } else {
+      _failedSources[url] = DateTime.now();
+    }
+  }
+
+  /// Retries only the playlist guides that failed while their neighbours
+  /// updated, so a working guide is never downloaded twice to rescue a broken
+  /// one. Supplementary and portal guides keep their own schedules.
+  Future<void> retryFailedSources() async {
+    if (_disposed) return;
+    final configured = _sourcesProvider?.call() ?? const <EpgSource>[];
+    final retry = [
+      for (final source in configured)
+        if (_failedSources.containsKey(source.url)) source,
+    ];
+    if (retry.isEmpty) {
+      // Nothing that failed is configured any more: drop the stale entries so
+      // the timer does not keep waking for guides this device no longer has.
+      _failedSources.clear();
+      return;
+    }
+    if (isLoading) {
+      // A refresh of its own is already running; try again after it.
+      _scheduleFailedRetry();
+      return;
+    }
+    await _serialRefresh(retry, supplements: false);
+  }
+
+  void _scheduleFailedRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    if (_disposed || _failedSources.isEmpty || _sourcesProvider == null) return;
+    _retryTimer = Timer(failedSourceRetryDelay, () {
+      retryFailedSources();
+    });
   }
 
   /// Last completed attempt for each playlist guide URL: how many programmes
@@ -409,7 +486,7 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
   String? refreshStatus;
 
   Future<void> _serialRefresh(List<EpgSource> sources,
-      {String? portalId}) async {
+      {String? portalId, bool supplements = true}) async {
     while (_activeRefresh != null) {
       await _activeRefresh;
     }
@@ -419,7 +496,7 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
     final completion = Completer<void>();
     _activeRefresh = completion.future;
     try {
-      await _runRefresh(sources, portalId: portalId);
+      await _runRefresh(sources, portalId: portalId, supplements: supplements);
     } finally {
       _activeRefresh = null;
       completion.complete();
@@ -459,9 +536,10 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
 
   Future<void> refreshPortal(String id) => _serialRefresh([], portalId: id);
 
-  Future<void> _runRefresh(List<EpgSource> sources, {String? portalId}) async {
+  Future<void> _runRefresh(List<EpgSource> sources,
+      {String? portalId, bool supplements = true}) async {
     isLoading = true;
-    refreshStatus = 'Updating playlist guides…';
+    refreshStatus = _refreshStatusStart;
     var evidenceChanged = false;
     _notifyStatus();
     var anySucceeded = false;
@@ -474,6 +552,7 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
             knownChannelNames: source.knownChannelNames,
             headers: source.headers);
         if (count != null) anySucceeded = true;
+        _recordSourceOutcome(source.url, ok: count != null);
         if (error != null) failures.add(error!);
       }
       for (final source
@@ -504,7 +583,10 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
       // Only evidence changes restart matching — a refresh whose data is
       // identical still reports status/errors, but must not churn the hub.
       evidenceChanged = await _reloadCaches();
-      final extras = portalId == null
+      // A retry re-downloads the guides that failed and nothing else: the
+      // supplements are their own schedule, and fetching them again to rescue
+      // one primary guide would cost the provider a second copy of every one.
+      final extras = portalId == null && supplements
           ? await supplementarySources?.call() ?? const <EpgSource>[]
           : const <EpgSource>[];
       for (var i = 0; i < extras.length; i++) {
@@ -542,6 +624,7 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
     } finally {
       refreshStatus = null;
       isLoading = false;
+      if (portalId == null) _scheduleFailedRetry();
       // New titles arrive un-encoded and stay on the exact path until the
       // dictionary absorbs them; schedule that pass once the post-refresh
       // reload and UI rebuild have settled.
@@ -576,6 +659,9 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
     await _db.clearAll();
     await _storage.clearGuideEnrichmentRefreshes();
     _sourceStatuses.clear();
+    _failedSources.clear();
+    _retryTimer?.cancel();
+    _retryTimer = null;
     lastUpdated = null;
     _soon = {};
     _withData = {};
@@ -879,6 +965,7 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
     _disposed = true;
     _pendingLoads.clear();
     _refreshTimer?.cancel();
+    _retryTimer?.cancel();
     _soonTimer?.cancel();
     _searchWarmupTimer?.cancel();
     guideRowsLoaded.dispose();

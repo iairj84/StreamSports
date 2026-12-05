@@ -55,6 +55,7 @@ import '../widgets/hold_to_activate.dart';
 import '../widgets/player_dialog.dart';
 import '../widgets/tv_menu_tile.dart';
 import '../widgets/live_resume_hint.dart';
+import '../widgets/guide_status_pill.dart';
 import '../widgets/mode_button.dart';
 import '../widgets/player_controls.dart';
 import '../widgets/settings_scaffold.dart';
@@ -5683,8 +5684,7 @@ class _TimelineGuideState extends State<_TimelineGuide>
                         ),
                       ),
                     ),
-                    if (context.read<AppPreferences>().isTelevision)
-                      Positioned(
+                                          Positioned(
                           right: 0,
                           top: 0,
                           bottom: 0,
@@ -5695,14 +5695,31 @@ class _TimelineGuideState extends State<_TimelineGuide>
                             color: widget.translucent
                                 ? Colors.transparent
                                 : toolbarColor,
-                            child: Text('Hold Left · Guide tools',
-                                key: const ValueKey('guide-tools-hint'),
-                                style: TextStyle(
-                                    fontSize: 10,
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant
-                                        .withValues(alpha: .7))),
+                            child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AnimatedBuilder(
+                                      animation: widget.epg,
+                                      builder: (context, _) =>
+                                          GuideStatusPill(
+                                              label: widget
+                                                  .epg.guideRefreshLabel)),
+                                  if (context
+                                          .read<AppPreferences>()
+                                          .isTelevision &&
+                                      !widget.epg.isLoading) ...[
+                                    const SizedBox(width: 8),
+                                    Text('Hold Left · Guide tools',
+                                        key: const ValueKey(
+                                            'guide-tools-hint'),
+                                        style: TextStyle(
+                                            fontSize: 10,
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurfaceVariant
+                                                .withValues(alpha: .7))),
+                                  ],
+                                ]),
                           ))),
                   ]),
                 ),
@@ -6564,7 +6581,7 @@ class _TimelineRow extends StatelessWidget {
             placeholderLabel: isGuideSection(channel)
                 ? guideSectionTitle(channel)
                 : epgLoading
-                    ? tr('Loading EPG…')
+                    ? tr('Loading guide…')
                     : tr('No program data available'),
             isNow: false,
             translucent: translucent,
