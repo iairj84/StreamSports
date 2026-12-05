@@ -188,6 +188,250 @@ void main() {
       prefs.dispose();
     });
   }
+  /// Opens the picker with one suggestion and leaves its hold-OK menu on
+  /// screen. [onForget]/[onRestore] are the host's mapping writes; leave both
+  /// null to model a picker that cannot touch mappings.
+  Future<void> pumpPicker(WidgetTester tester, ChannelMatch match,
+      {List<bool>? decisions,
+      List<ChannelMatch>? also,
+      Future<void> Function(StorageService storage, SportsGame game)? onReady,
+      Future<String?> Function(ChannelMatch match)? onForget,
+      Future<void> Function(ChannelMatch match, String teamKey)?
+          onRestore}) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    SharedPreferences.setMockInitialValues({});
+    final storage = StorageService();
+    await storage.init();
+    final prefs = AppPreferences(storage);
+    await prefs.init();
+    final guide = _Guide(storage);
+    final matcher = SportsChannelMatcher(guide);
+    await tester.runAsync(() => matcher.prepare([match.channel]));
+    final game = SportsGame(
+        id: 'fixture',
+        league: sportsLeagueById('nfl')!,
+        start: DateTime.now(),
+        state: GameState.live,
+        statusText: 'Live',
+        home: const SportsTeam(
+            id: 'sf',
+            name: 'San Francisco 49ers',
+            shortName: '49ers',
+            abbreviation: 'SFO'),
+        away: const SportsTeam(
+            id: 'sea',
+            name: 'Seattle Seahawks',
+            shortName: 'Seahawks',
+            abbreviation: 'SEA'));
+    await onReady?.call(storage, game);
+    await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider.value(value: prefs),
+          ChangeNotifierProvider<EpgService>.value(value: guide),
+        ],
+        child: MaterialApp(
+            theme: buildAppTheme(prefs.palette),
+            home: Scaffold(
+                body: SportsChannelPickerDialog(
+                    game: game,
+                    matcher: matcher,
+                    onDecision: (row, rejected) async =>
+                        decisions?.add(rejected),
+                    onForgetTeamFeed: onForget,
+                    onRestoreTeamFeed: onRestore,
+                    matches: [match, ...?also])))));
+    await tester.pumpAndSettle();
+    // The top suggestion's menu: [also] rows sit below it.
+    await tester.tap(find.byTooltip('Channel options · hold OK').first);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a team channel row can be stopped from the picker',
+      (tester) async {
+    final forgotten = <ChannelMatch>[];
+    final decisions = <bool>[];
+    await pumpPicker(
+        tester,
+        ChannelMatch(
+            Channel(
+                id: 'test::niners',
+                rawId: 'niners',
+                playlistId: 'test',
+                name: 'San Francisco 49ers',
+                group: 'Sports',
+                url: 'https://example.invalid/unused'),
+            MatchReason.teamFeed,
+            1000,
+            detail: 'San Francisco 49ers'),
+        decisions: decisions,
+        onForget: (match) async {
+          forgotten.add(match);
+          return 'nfl:sf';
+        },
+        onRestore: (match, key) async {});
+
+    // The row says why it is the choice, and the same menu says how to stop it.
+    expect(find.text('Not this event'), findsOneWidget);
+    expect(find.text('Stop using this team channel'), findsOneWidget);
+    await tester.tap(find.text('Stop using this team channel'));
+    await tester.pumpAndSettle();
+
+    expect(forgotten.single.channel.id, 'test::niners');
+    expect(decisions, isEmpty,
+        reason: 'stopping a mapping is not a suggestion flip');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a suggested channel has no team-channel action',
+      (tester) async {
+    final forgotten = <ChannelMatch>[];
+    await pumpPicker(
+        tester,
+        ChannelMatch(
+            Channel(
+                id: 'test::guess',
+                rawId: 'guess',
+                playlistId: 'test',
+                name: 'Example Sports',
+                group: 'Sports',
+                url: 'https://example.invalid/unused'),
+            MatchReason.name,
+            600),
+        onForget: (match) async {
+          forgotten.add(match);
+          return null;
+        },
+        onRestore: (match, key) async {});
+
+    expect(find.text('Not this event'), findsOneWidget);
+    expect(find.text('Stop using this team channel'), findsNothing);
+    expect(forgotten, isEmpty);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a stopped team channel comes back when Undo is used',
+      (tester) async {
+    late SportsChannelPicks picks;
+    late StorageService storage;
+    late SportsGame game;
+    late String mappingKey;
+    final channel = Channel(
+        id: 'test::niners',
+        rawId: 'niners',
+        playlistId: 'test',
+        name: 'San Francisco 49ers',
+        group: 'Sports',
+        url: 'https://example.invalid/unused');
+    await pumpPicker(
+        tester, ChannelMatch(channel, MatchReason.teamFeed, 1000),
+        onReady: (openedWith, opened) async {
+          storage = openedWith;
+          game = opened;
+          mappingKey = SportsChannelPicks.teamKey(opened, opened.home);
+          picks = SportsChannelPicks.load(storage);
+          await picks.setTeamFeeds({mappingKey: channel.id});
+        },
+        onForget: (match) async {
+          await picks.clearTeamFeeds({mappingKey});
+          await picks.rejectForGame(game, match.channel, match.programme);
+          return mappingKey;
+        },
+        onRestore: (match, key) async {
+          await picks.setTeamFeeds({key: match.channel.id});
+          await picks.restoreForGame(game, match.channel, match.programme);
+        });
+    final row = find.byKey(const ValueKey('game-channel:test::niners'));
+    expect(picks.allFeeds()[mappingKey], channel.id,
+        reason: 'the mapping is what the picker is offering');
+    expect(find.text('Stop using this team channel'), findsOneWidget);
+
+    await tester.tap(find.text('Stop using this team channel'));
+    await tester.pumpAndSettle();
+
+    expect(picks.allFeeds().containsKey(mappingKey), isFalse,
+        reason: 'stopping it clears the standing answer');
+    expect(picks.rejectedKeysFor(game), isNotEmpty);
+    expect(row, findsNothing);
+    expect(find.text('Undo'), findsOneWidget);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+
+    expect(picks.allFeeds()[mappingKey], channel.id,
+        reason: 'Undo restores the mapping every future game reads, not just '
+            'this fixture');
+    expect(picks.rejectedKeysFor(game), isEmpty,
+        reason: 'the channel is no longer rejected for this fixture either');
+    expect(SportsChannelPicks.load(storage).allFeeds()[mappingKey], channel.id,
+        reason: 'the restored mapping survives a reload, so the next game '
+            'reads it too');
+    expect(row, findsOneWidget, reason: 'the row is offered again');
+    expect(find.text('Undo'), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Undo reverses the last change, not an older one',
+      (tester) async {
+    late SportsChannelPicks picks;
+    late SportsGame game;
+    late String mappingKey;
+    Channel channel(String id, String name) => Channel(
+        id: id,
+        rawId: id.split('::').last,
+        playlistId: 'test',
+        name: name,
+        group: 'Sports',
+        url: 'https://example.invalid/unused');
+    final teamChannel = channel('test::niners', 'San Francisco 49ers');
+    final otherChannel = channel('test::espn', 'ESPN2');
+    await pumpPicker(
+        tester, ChannelMatch(teamChannel, MatchReason.teamFeed, 1000),
+        also: [
+          ChannelMatch(otherChannel, MatchReason.name, 300)
+        ],
+        onReady: (openedWith, opened) async {
+          game = opened;
+          mappingKey = SportsChannelPicks.teamKey(opened, opened.home);
+          picks = SportsChannelPicks.load(openedWith);
+          await picks.setTeamFeeds({mappingKey: teamChannel.id});
+        },
+        onForget: (match) async {
+          await picks.clearTeamFeeds({mappingKey});
+          await picks.rejectForGame(game, match.channel, match.programme);
+          return mappingKey;
+        },
+        onRestore: (match, key) async {
+          await picks.setTeamFeeds({key: match.channel.id});
+          await picks.restoreForGame(game, match.channel, match.programme);
+        });
+
+    // First change: the mapping. Second, newer change: a plain rejection.
+    await tester.tap(find.text('Stop using this team channel'));
+    await tester.pumpAndSettle();
+    expect(picks.allFeeds().containsKey(mappingKey), isFalse);
+    await tester.tap(find.byTooltip('Channel options · hold OK'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Not this event'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('game-channel:test::espn')), findsNothing);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('game-channel:test::espn')), findsOneWidget,
+        reason: 'Undo reverses the rejection that just happened');
+    expect(picks.allFeeds().containsKey(mappingKey), isFalse,
+        reason: 'the older mapping change is not what Undo reaches for');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   for (final size in [
     const Size(390, 844),
     const Size(844, 390),

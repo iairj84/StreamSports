@@ -6,7 +6,7 @@ import '../models/channel.dart';
 import '../models/sports.dart';
 import '../services/playlist_manager.dart';
 import '../services/sports_channel_matcher.dart';
-import '../services/sports_service.dart' show savedSportsLeagues;
+import '../services/sports_service.dart';
 import '../services/sports_standings_service.dart';
 import '../services/storage_service.dart';
 import '../services/team_channel_proposals.dart';
@@ -30,7 +30,7 @@ Future<void> showTeamChannelMapping(BuildContext context) =>
 /// 2026-12-04-team-channel-mapping-design.md` (Phase 1).
 class SportsTeamMappingScreen extends StatefulWidget {
   const SportsTeamMappingScreen(
-      {super.key, this.standings, this.leagues, this.channels});
+      {super.key, this.standings, this.leagues, this.channels, this.scores});
 
   /// Injectable for tests; the app uses the shared standings service.
   final SportsStandingsService? standings;
@@ -38,6 +38,10 @@ class SportsTeamMappingScreen extends StatefulWidget {
 
   /// Injectable for tests; the app reads the browsable live channels.
   final List<Channel>? channels;
+
+  /// Injectable for tests; the app uses the scores service to see which teams
+  /// actually play, so the exercise proposes a fixture list and not a roster.
+  final SportsService? scores;
 
   @override
   State<SportsTeamMappingScreen> createState() =>
@@ -49,13 +53,31 @@ typedef _TeamRow = ({SportsTeam team, Channel? channel});
 class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
   late final StorageService _storage = context.read<StorageService>();
   late final _standings = widget.standings ?? SportsStandingsService.instance;
+  late final _scores = widget.scores ?? SportsService.instance;
   late final SportsChannelPicks _picks = SportsChannelPicks.load(_storage);
   late final List<SportsLeague> _leagues = _leagueList();
 
   SportsLeague? _league;
   bool _loading = false, _busy = false;
+
+  /// Which `_open` is the current one. The fixture reads make a load long
+  /// enough to walk away from, and a late answer from a league the viewer has
+  /// left must not paint its teams under the next league's title: Apply reads
+  /// `_league`, so those rows would be written as `<new league>:<old team>`.
+  int _openToken = 0;
   String? _error;
   List<_TeamRow> _rows = const [];
+
+  /// What the current league's rows are built from: the whole roster, the
+  /// channels, the proposals, the saved mappings and the teams that play.
+  List<SportsTeam> _roster = const [];
+  Map<String, Channel> _channelsById = const {};
+  Map<String, Channel> _proposed = const {};
+  Map<String, String> _savedFeeds = const {};
+  Set<String> _playing = const {};
+
+  /// The viewer asked for the whole roster of a league that has fixtures.
+  bool _showAll = false;
 
   /// Teams whose row the viewer skipped; the channel stays visible but is not
   /// written. Kept beside [_rows] so a row is a plain value.
@@ -150,6 +172,7 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
   String _leagueName(String id) => sportsLeagueById(id)?.shortName ?? id;
 
   Future<void> _open(SportsLeague league) async {
+    final token = ++_openToken;
     setState(() {
       _league = league;
       _loading = true;
@@ -179,21 +202,88 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
       };
       final saved = _picks.feedsOf(league.id);
       final byId = {for (final channel in channels) channel.id: channel};
-      if (!mounted) return;
+      final playing = await _teamsPlaying(league);
+      if (!mounted || token != _openToken) return;
       setState(() {
-        _rows = [
-          for (final team in teams)
-            (team: team, channel: byId[saved[team.id]] ?? proposed[team.id]),
-        ];
+        _roster = teams;
+        _channelsById = byId;
+        _proposed = proposed;
+        _savedFeeds = saved;
+        _playing = playing;
+        _showAll = false;
         _loading = false;
+        _rebuildRows();
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || token != _openToken) return;
       setState(() {
         _loading = false;
         _error = tr("Couldn't load teams");
       });
     }
+  }
+
+  /// The teams with a fixture on the first day this league has one, looking
+  /// three days out: a quiet Tuesday otherwise listed the whole roster, which
+  /// is the labour the exercise exists to remove.
+  ///
+  /// Yesterday's card is read too, for its live games only: a fixture that
+  /// started last night and is still running belongs on the list even though
+  /// its day has moved on. All four cards go out at once - one after another
+  /// they held the screen on four round trips before a single row appeared.
+  Future<Set<String>> _teamsPlaying(SportsLeague league) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final cards = await Future.wait([
+      _gamesOn(league, today.subtract(const Duration(days: 1))),
+      for (var offset = 0; offset < 3; offset++)
+        _gamesOn(league, today.add(Duration(days: offset))),
+    ]);
+    final live = <String>{
+      for (final game in cards.first)
+        if (game.isLive)
+          for (final side in [game.first, game.second]) side.id,
+    };
+    // Home-first day with any fixture wins; an empty day moves the window on
+    // without dropping last night's running games.
+    for (final games in cards.skip(1)) {
+      final teams = <String>{
+        for (final game in games)
+          for (final side in [game.first, game.second]) side.id,
+      };
+      if (teams.isNotEmpty) return {...live, ...teams};
+    }
+    return live;
+  }
+
+  Future<List<SportsGame>> _gamesOn(SportsLeague league, DateTime day) async {
+    try {
+      return await _scores.gamesForDay([league], day);
+    } catch (_) {
+      // A feed this device cannot read must not empty the exercise.
+      return const <SportsGame>[];
+    }
+  }
+
+  /// With no fixture found there is nothing to narrow by, so the whole roster
+  /// shows as it always did rather than an empty screen.
+  bool get _showingAll => _showAll || _playing.isEmpty;
+
+  /// Fixtures to review, not a league directory: the teams that play next plus
+  /// any saved mapping, so a review never hides one. Rows that are not shown
+  /// are not applied either.
+  void _rebuildRows() {
+    _rows = [
+      for (final team in _roster)
+        if (_showingAll ||
+            _playing.contains(team.id) ||
+            _savedFeeds.containsKey(team.id))
+          (
+            team: team,
+            channel:
+                _channelsById[_savedFeeds[team.id]] ?? _proposed[team.id],
+          ),
+    ];
   }
 
   Future<void> _change(SportsTeam team) async {
@@ -282,7 +372,7 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
     final theme = Theme.of(context);
     return ListView(padding: const EdgeInsets.all(16), children: [
       Text(
-        tr('Propose a channel for every team. A mapped team channel is used for every game with that team.'),
+        tr('Propose a channel for the teams that play next. A mapped team channel is used for every game with that team.'),
         style: theme.textTheme.bodySmall,
       ),
       ..._saved(context),
@@ -460,6 +550,10 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
             onPressed: _busy
                 ? null
                 : () => setState(() {
+                      // Leaving cancels the load: its teams belong to the league
+                      // being closed, not to whichever league opens next.
+                      _openToken++;
+                      _loading = false;
                       _league = null;
                       _rows = const [];
                     })),
@@ -469,7 +563,7 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
             Text(
               tr('{n} of {total} teams mapped', {
                 'n': mapped,
-                'total': _rows.isEmpty ? '—' : '${_rows.length}',
+                'total': _loading ? '—' : '${_roster.length}',
               }),
               style: theme.textTheme.bodySmall,
             ),
@@ -480,6 +574,24 @@ class _SportsTeamMappingScreenState extends State<SportsTeamMappingScreen> {
           child: Text(tr('Apply all')),
         ),
       ]),
+      if (!_loading && _error == null && _playing.isNotEmpty)
+        Row(children: [
+          Expanded(
+            child: Text(
+                tr('{n} teams play next', {'n': '${_playing.length}'}),
+                style: theme.textTheme.bodySmall),
+          ),
+          TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => setState(() {
+                        _showAll = !_showAll;
+                        _rebuildRows();
+                      }),
+              child: Text(_showAll
+                  ? tr('Only teams that play')
+                  : tr('Show all {n} teams', {'n': '${_roster.length}'}))),
+        ]),
       const SizedBox(height: 8),
       if (_loading)
         const Padding(

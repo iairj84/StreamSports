@@ -1,5 +1,38 @@
 # Design notes
 
+## A wrong mapping is fixed where it is noticed, not in the mapping screen
+
+The hold-OK menu on a row that came from a team mapping now offers "Stop using
+this team channel": it clears that team's saved channel, rejects the channel
+for this fixture, and hides the row exactly as "Not this event" does, leaving
+Undo in the picker's own undo strip. Rejecting alone was not enough — the
+mapping is a standing answer for every game with that team, so a menu that only
+said "Not this event" would fix tonight and break next week. Clearing alone was
+not enough either: ordinary scoring would propose the same feed immediately,
+which reads as the action having failed. Both, then.
+
+The Undo is not politeness. A mapping is one mis-tap away from costing the
+viewer their channel for every future game with that team, so the action reuses
+the undo strip the rejections already use rather than inventing a second
+mechanism: the callback that clears the mapping returns the key it cleared, and
+undo writes that key back with the same channel id and restores the rejection.
+The team object is never needed, which matters because once the mapping is gone
+there is nothing to look the team up by. Undo therefore restores what the next
+game reads, not just what this dialog shows — the test asserts the mapping
+survives a reload.
+
+The undo slot is one slot. Recording a rejection replaces a cleared-mapping
+undo and vice versa, so the button always reverses the last thing the viewer
+did in this menu; two independent slots would let it reach past the newest
+change and quietly restore something the viewer had already moved on from.
+
+It is offered only where the row really is a team feed and the host can both
+clear and restore one (`onForgetTeamFeed` with `onRestoreTeamFeed`), so a
+picker built without a pick map cannot show a button that does nothing. The
+other half of the roadmap item, "use the other feed", needed no new work: the
+other mapped side has been a row in that menu since 0.2.156, and choosing it is
+session-only like the swap.
+
 ## Team mapping is a pick map with a proposal engine in front of it
 
 **Why there is no new store.** A mapping *is* a team pick: `teamKey(game, team)`
@@ -2322,3 +2355,24 @@ focus, and a touch or mouse viewer can tap the other chip. The swap is
 session-only and lives in the player: no `pickForGame`, so leaving playback,
 zapping away or a restart all forget it, and a saved game pick still wins over
 the feeds and hides the row.
+
+The Team mapping exercise proposes the teams that play, not the league's
+roster: it asks the scores service for four fixture cards at once (yesterday,
+today, and the next two days), reads yesterday's for its still-running games
+only so an overnight fixture does not lose its teams when the day rolls over,
+and takes the first of the remaining days that has any fixture. Four reads in
+parallel rather than in sequence, because one slow provider otherwise held the
+screen for four round trips before a row appeared. It lists the teams on those
+games plus any saved mapping, so a review never hides one. Three days is the
+compromise between "today only", which leaves an empty screen on a quiet
+Tuesday, and a week out, which costs seven feed reads. With no fixture found at
+all the whole roster shows as before, because an empty exercise is worse than a
+long one. Apply all writes only the rows on screen, so a narrowed list cannot
+quietly map teams the viewer never reviewed.
+
+Opening a league also owns a token. The four fixture reads made a load long
+enough to walk away from, and Back stays usable while it runs, so a late answer
+from the league just closed could otherwise paint its teams under the next
+league's title — and Apply writes `_league`'s id, so those rows would be saved
+as `<new league>:<team from the old one>`. Leaving bumps the token, and a load
+that finds it changed drops its answer instead of setting state.

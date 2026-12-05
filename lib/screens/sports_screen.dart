@@ -246,6 +246,14 @@ class _SportsScreenState extends State<SportsScreen>
       channel.id == _picks.teamFeedFor(game, game.home) ||
       channel.id == _picks.teamFeedFor(game, game.away);
 
+  /// The team whose saved channel [channel] is, when this game's mapping is
+  /// what put it there.
+  SportsTeam? _mappedTeamFor(SportsGame game, Channel channel) {
+    if (_picks.teamFeedFor(game, game.home) == channel.id) return game.home;
+    if (_picks.teamFeedFor(game, game.away) == channel.id) return game.away;
+    return null;
+  }
+
   /// Two mapped feeds and no answer yet: nothing is decided, so the card and
   /// the hero say so instead of presenting the home team's feed as the answer
   /// the viewer gave.
@@ -2650,6 +2658,27 @@ class _SportsScreenState extends State<SportsScreen>
           }
           if (mounted) unawaited(_rematch());
         },
+        // A mapping is a standing answer for every game with that team, so the
+        // only way a wrong one stays wrong is if nothing ever forgets it. The
+        // channel is rejected for this fixture too, or matching immediately
+        // proposes the feed that was just rejected.
+        onForgetTeamFeed: (match) async {
+          final team = _mappedTeamFor(game, match.channel);
+          if (team == null) return null;
+          final key = SportsChannelPicks.teamKey(game, team);
+          await _picks.clearTeamFeeds({key});
+          await _picks.rejectForGame(game, match.channel, match.programme);
+          if (mounted) unawaited(_rematch());
+          return key;
+        },
+        // The key names the league and team, so the undo can put the mapping
+        // back from the picker's own copy — the team object itself is no
+        // longer reachable once the mapping is gone.
+        onRestoreTeamFeed: (match, key) async {
+          await _picks.setTeamFeeds({key: match.channel.id});
+          await _picks.restoreForGame(game, match.channel, match.programme);
+          if (mounted) unawaited(_rematch());
+        },
         game: game,
         matches: matches,
         onlineMatches: online,
@@ -3723,7 +3752,7 @@ class _SportsScreenState extends State<SportsScreen>
               "Match this playlist's channels first.",
               icon: Icons.playlist_play),
           const SportsChoice('mapping', 'Team mapping',
-              'Propose a channel for every team, like the 49ers channel.',
+              'Propose a channel for the teams that play next, like the 49ers channel.',
               icon: Icons.subdirectory_arrow_right),
           const SportsChoice('sources', 'About sports data',
               'Where events and channel hints come from.',

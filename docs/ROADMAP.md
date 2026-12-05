@@ -69,11 +69,22 @@ The exercise's whole point is removing ~120 rows of manual labour; proposing the
 teams in the visible/next window (plus an "all followed teams" switch) turns a
 league scan into a dozen reviewed rows, with the same strict-equality rule.
 
+Status: built in the working tree — the exercise lists the teams with a
+fixture in the next three days plus any saved mapping, and offers a "Show all
+N teams" toggle; not yet released.
+
 ### 7. A "wrong channel" exit in the moment — new
 
 Today a bad mapping is only fixable in the mapping screen (or by an unrelated
 reset). One action in the picker — "Use the other feed" / "Stop using this
 team channel" — covers the case the marker exists to make visible.
+
+Status: built in the working tree — a row that came from a team mapping now
+carries "Stop using this team channel" in its hold-OK menu, which clears that
+team's saved channel, rejects the channel for this fixture so matching cannot
+hand it straight back, and leaves the picker's Undo in place so a mis-tap can
+put the mapping back for every future game; not yet released. "Use the other
+feed" was #3's swap, already shipped.
 
 ### 8. Show mappings that no longer resolve — new
 

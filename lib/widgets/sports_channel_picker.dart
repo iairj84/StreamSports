@@ -155,6 +155,10 @@ class SportsChannelChoice {
   final bool manual, reset, multiview, details;
 }
 
+/// What a row's hold menu was answered with: leave it, flip its suggestion, or
+/// stop using the team channel it came from.
+enum _RowOption { cancel, reject, restore, forgetFeed }
+
 /// Suggestions and manual search share one route, layout and readable rows.
 /// Back from search restores the suggestions without losing the query.
 class SportsChannelPickerDialog extends StatefulWidget {
@@ -177,6 +181,8 @@ class SportsChannelPickerDialog extends StatefulWidget {
       this.onlineMatches,
       this.rejectedKeys = const {},
       this.onDecision,
+      this.onForgetTeamFeed,
+      this.onRestoreTeamFeed,
       this.playlistNames = const {},
       this.browseSession});
   final Map<String, String> playlistNames;
@@ -189,6 +195,19 @@ class SportsChannelPickerDialog extends StatefulWidget {
   final Set<String> rejectedKeys;
   final Future<void> Function(ChannelSearchResult row, bool rejected)?
       onDecision;
+
+  /// Offered on a row that came from a Team mapping: forget that team's saved
+  /// channel, so a mapping that is wrong for this game can be fixed where the
+  /// viewer notices it instead of in the mapping screen. Returns the mapping
+  /// key it cleared, which the Undo needs to put the same mapping back. Null
+  /// where the host cannot write a mapping.
+  final Future<String?> Function(ChannelMatch match)? onForgetTeamFeed;
+
+  /// Puts back what [onForgetTeamFeed] cleared. Both are required for the
+  /// action: a menu choice that costs the viewer their channel for every future
+  /// game gets the same Undo the rejections get.
+  final Future<void> Function(ChannelMatch match, String teamKey)?
+      onRestoreTeamFeed;
   final bool matching, hideScores, hasPick, playFullScreen;
   final bool allowMultiview;
   final bool allowDetails;
@@ -329,6 +348,15 @@ class _SportsChannelPickerDialogState extends State<SportsChannelPickerDialog> {
   late final _rejectedKeys = Set<String>.of(widget.rejectedKeys);
   bool _optionsOpen = false;
   ChannelSearchResult? _lastDecision;
+
+  /// The mapping this menu just cleared, kept so Undo can put it back: the row
+  /// it belonged to, the match that carried it and the key that was cleared.
+  ({ChannelSearchResult row, ChannelMatch match, String key})? _lastForgotten;
+
+  /// Whether the toolbar has something to reverse. At most one of the two
+  /// slots holds a change: recording either one clears the other, so Undo
+  /// always reverses the last thing the viewer did in this menu.
+  bool get _canUndo => _lastForgotten != null || _lastDecision != null;
   bool _versionsOpen = false;
   bool _grouping = false, _restoreSuggestionFocus = false;
 
@@ -395,7 +423,12 @@ class _SportsChannelPickerDialogState extends State<SportsChannelPickerDialog> {
     final rejected =
         sportsChannelRejected(_rejectedKeys, row.channel.id, row.programme);
     try {
-      final change = await showSportsDialog<bool>(
+      // A row that came from a Team mapping is a standing answer the viewer can
+      // outgrow, and the marker on it is what makes that visible.
+      final fromMapping = row.match?.reason == MatchReason.teamFeed &&
+          widget.onForgetTeamFeed != null &&
+          widget.onRestoreTeamFeed != null;
+      final choice = await showSportsDialog<_RowOption>(
           context: context,
           builder: (context) => SwallowHeldActivate(
                   child: AlertDialog(
@@ -408,30 +441,46 @@ class _SportsChannelPickerDialogState extends State<SportsChannelPickerDialog> {
                             : 8)),
                 title: Text(row.channel.name,
                     style: const TextStyle(fontSize: 16)),
-                content: const Text(
-                    'Suggestions apply to this event and programme only.',
-                    style: TextStyle(fontSize: 12)),
+                content: Text(
+                    fromMapping
+                        ? 'Saved for the team itself. Stopping it leaves matching to find the game.'
+                        : 'Suggestions apply to this event and programme only.',
+                    style: const TextStyle(fontSize: 12)),
                 actions: [
                   TextButton(
-                      onPressed: () => popRouteIfCurrent(context),
+                      onPressed: () =>
+                          popRouteIfCurrent(context, _RowOption.cancel),
                       child: const Text('Cancel')),
                   TextButton(
                       autofocus: true,
-                      onPressed: () => popRouteIfCurrent(context, true),
+                      onPressed: () => popRouteIfCurrent(
+                          context,
+                          rejected ? _RowOption.restore : _RowOption.reject),
                       child: Text(
                           rejected ? 'Restore suggestion' : 'Not this event')),
+                  if (fromMapping)
+                    TextButton(
+                        onPressed: () =>
+                            popRouteIfCurrent(context, _RowOption.forgetFeed),
+                        child: const Text('Stop using this team channel')),
                 ],
               )));
-      if (change != true || !mounted) return;
-      await _setDecision(row, !rejected);
+      if (choice == null || !mounted) return;
+      switch (choice) {
+        case _RowOption.cancel:
+          return;
+        case _RowOption.reject || _RowOption.restore:
+          await _setDecision(row, choice == _RowOption.reject);
+        case _RowOption.forgetFeed:
+          await _forgetFeed(row, row.match!);
+      }
     } finally {
       _optionsOpen = false;
       if (mounted) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             if (_groupedRows.isEmpty) {
-              (_lastDecision != null ? _undoButton : _findButton)
-                  .requestFocus();
+              (_canUndo ? _undoButton : _findButton).requestFocus();
             } else {
               _list.currentState?.focusCurrent();
             }
@@ -453,6 +502,7 @@ class _SportsChannelPickerDialogState extends State<SportsChannelPickerDialog> {
           _rejectedKeys.remove(key);
         }
         _lastDecision = rejected ? row : null;
+        _lastForgotten = null;
         _matches = _pin(_ranked);
         _rowMatches = null;
         if (!rejected) {
@@ -467,6 +517,56 @@ class _SportsChannelPickerDialogState extends State<SportsChannelPickerDialog> {
             content:
                 Text('Could not save this suggestion change. Try again.')));
       }
+    }
+  }
+
+  /// Clears the mapping behind [row] and keeps the Undo the rejection path
+  /// already has: the row disappears exactly as a rejected one does, and the
+  /// toolbar's Undo writes the same team channel back.
+  Future<void> _forgetFeed(ChannelSearchResult row, ChannelMatch match) async {
+    String? cleared;
+    try {
+      cleared = await widget.onForgetTeamFeed!(match);
+    } catch (_) {
+      cleared = null;
+    }
+    if (!mounted) return;
+    if (cleared == null) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+          content: Text('Could not stop that team channel. Try again.')));
+      return;
+    }
+    final key = cleared;
+    setState(() {
+      _rejectedKeys.add(sportsRejectionKey(row.channel.id, row.programme));
+      _lastDecision = null;
+      _lastForgotten = (row: row, match: match, key: key);
+      _matches = _pin(_ranked);
+      _rowMatches = null;
+    });
+  }
+
+  Future<void> _undoForgotten() async {
+    final forgotten = _lastForgotten;
+    final restore = widget.onRestoreTeamFeed;
+    if (forgotten == null || restore == null) return;
+    try {
+      await restore(forgotten.match, forgotten.key);
+      if (!mounted) return;
+      setState(() {
+        _lastForgotten = null;
+        _rejectedKeys.remove(sportsRejectionKey(
+            forgotten.row.channel.id, forgotten.row.programme));
+        _matches = _pin(_ranked);
+        _rowMatches = null;
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _list.currentState?.focusCurrent();
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(
+          content: Text('Could not put that team channel back. Try again.')));
     }
   }
 
@@ -603,7 +703,7 @@ class _SportsChannelPickerDialogState extends State<SportsChannelPickerDialog> {
           if (!_search) _findButton,
           _sortButton,
           _topButton,
-          if (_lastDecision != null) _undoButton,
+          if (_canUndo) _undoButton,
           if (widget.hasPick) _resetButton
         ];
         final index = nodes.indexWhere((n) => n.hasFocus);
@@ -904,7 +1004,7 @@ class _SportsChannelPickerDialogState extends State<SportsChannelPickerDialog> {
     if (listHadFocus && rows.isEmpty && !_busy) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _groupedRows.isEmpty && !_filterPanelOpen) {
-          (_lastDecision != null ? _undoButton : _sortButton).requestFocus();
+          (_canUndo ? _undoButton : _sortButton).requestFocus();
         }
       });
     }
@@ -1182,11 +1282,13 @@ class _SportsChannelPickerDialogState extends State<SportsChannelPickerDialog> {
                                         _list.currentState?.focusFirst(),
                                     icon: const Icon(Icons.vertical_align_top,
                                         size: 19)),
-                                if (_lastDecision case final last?)
+                                if (_canUndo)
                                   TextButton.icon(
                                       focusNode: _undoButton,
-                                      onPressed: () =>
-                                          _setDecision(last, false),
+                                      onPressed: _lastForgotten != null
+                                          ? _undoForgotten
+                                          : () => _setDecision(
+                                              _lastDecision!, false),
                                       icon: const Icon(Icons.undo, size: 17),
                                       label: const Text('Undo',
                                           style: TextStyle(fontSize: 12))),
