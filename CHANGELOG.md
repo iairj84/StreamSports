@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.163 — 5 December 2026
+
+- Leaving a fullscreen stream no longer hands you back an empty guide. When the category you were watching from no longer matches a row in the guide's own column - a merged column relabels its rows - the return used to land on that blank row and stay there with "No channels found." until you went back and picked the category again. It now lands on the channel that is playing.
+
 ## 0.2.162 — 5 December 2026
 
 - Sports event cards on a wide screen no longer draw the overflow stripe over the "what's on that channel now" line: once a game had a suggestion the landscape card was 7 px shorter than its own contents, and is now tall enough for them.
