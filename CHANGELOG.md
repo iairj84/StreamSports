@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.155 — 4 December 2026
+
+- When both teams in a game have their own mapped channel, opening it now asks "Which feed?" instead of silently playing the home team's. The answer is remembered for that game, so later opens go straight in, and a channel that carries both sides or only one mapped side still opens without a question.
+
 ## 0.2.154 — 4 December 2026
 
 - A mapped live game is no longer re-scored on reload just because another live game has no answer yet, and its preview and a tap use the channel its card shows while it is unscored.
