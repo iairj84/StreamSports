@@ -1899,6 +1899,35 @@ preload's finishing revision was about to make, which made the first pass after 
 slow preload empty by construction. New guide evidence now reads immediately;
 only the same evidence backs off.
 
+## The hub's live pass does not wait for the guide snapshot
+
+A name-only pass (`includeGuide: false`, the hub's early "Broadcaster
+suggestion · checking guide" roll) used to call the same `_syncGuide` as a
+full pass, with only disk persistence switched off. So before it could name a
+single game in progress it read the catalogue's guide slice, built a now/next
+snapshot for every guide id, and shipped it to the worker isolate - evidence
+the pass is not allowed to score with.
+
+The worker now builds that snapshot only for a pass that reads guide rows. The
+full pass that follows builds it once and every later pass reuses it, so the
+total work is unchanged and one build moves behind the rows the viewer is
+waiting for. What a hint pass loses is the contradiction checks that need
+current guide evidence: a stale channel name can be offered for a few seconds
+before the full pass removes it. That is the same trade the pass already made
+by not scoring guide rows, just visible for longer on a cold open.
+
+With no name-only caller left, `_syncGuide`'s promotion path - a cached
+snapshot gaining disk persistence without being copied again - was
+unreachable, and is gone along with the `allowGuideDiskCache` message. Only a
+pass that builds the snapshot can persist it.
+
+The hub's early pass is also queued `interactive`, so it runs ahead of the
+startup warm-up's queued `primeGuide` instead of behind it. It still cannot
+cross a queued `prepare` barrier: that index is what it matches against.
+`test/sports_snapshot_reuse_test.dart` pins both halves - no store read for a
+name-only pass, and the live pass reporting `matching` before the warm-up
+reports `guideSnapshot`.
+
 ## A guide with no rows yet must not hold Back
 
 A cold start on a slow box could leave the app sitting on the Timeline Guide

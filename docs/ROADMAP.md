@@ -3,6 +3,43 @@
 Planned work, newest thinking first. Nothing here is a date or a promise; it is
 where the next changes are heading and what already constrains them.
 
+## Catch-up: the playhead model (design, nothing built)
+
+Design and plan: `docs/superpowers/specs/2026-12-05-catchup-playhead-design.md`.
+
+Catch-up today is a URL trick with two buttons: the request is the programme,
+the guide keeps one hour of past and the database two, so a seven-day archive
+is three actions deep at best. Vesper's model — a session is one channel plus
+a wall-clock time, and a request is just the chunk of that timeline being
+played — is what makes seeking, continuing past a programme end, resuming and
+a day view fall out instead of each being a special case.
+
+Ranked, because the order is the plan:
+
+1. **Correct requests, no UI.** A URL builder with a kind enum, the server
+   clock from `server_info` for timeshift paths, a native finite mode so a
+   finished recording stops replaying itself, and one `.ts` retry when the
+   first request fails. Nothing visible changes; a wrong timezone, a `.ts`-only
+   panel and a self-repeating recording are fixed.
+2. **The session.** `CatchupSession` beside the existing `urlOverride` (no
+   synthetic channel), continuation from the playhead, the 90-second live edge,
+   the expired-window message, and the player's clock / behind-live / skip
+   readouts.
+3. **The reachable past.** Per-id EPG retention, a three-hour default guide
+   window, one day-and-time menu that re-anchors it, dimmed ended programmes
+   with a replay mark, and past blocks routed through the session.
+
+There is no fourth stage: resume places, the `.ts` seek policy, the back buffer
+and a scrub bar are deliberately not planned. The first draft also had a
+Left-at-the-edge window shift beside the menu; the second pass cut the gesture
+and kept the menu, because the anchorable window is the mechanism and the edge
+is the expensive trigger. The spec's "Second pass: the cuts, and why" has the
+reasoning, including the upstream machinery this fork does not need (transient
+channel ids, container learning, Dispatcharr detection, pause-as-timeshift).
+
+Do stage 1 first even though nothing shows: it is the only stage that needs a
+provider probe, and every later stage assumes its URL is right.
+
 ## Team-channel mapping: the ranked follow-up list (0.2.155)
 
 Ranked by what most puts 0.2.155's value at risk first, then the planned work,
