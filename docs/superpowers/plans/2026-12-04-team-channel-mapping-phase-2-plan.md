@@ -5,7 +5,8 @@ Phase 2 only: the answered-skip over the batch plan, the discovery gate, the
 `matchDay` short-circuit and the "Team channel" marker. Phase 3 (the playback
 feed swap) is out of scope.
 
-Status: Tasks 1 and 2 built; Task 3 not started.
+Status: Tasks 1–3 built. The batch-plan edge case (an answered live game
+re-scored while other live games were unanswered) is fixed in Task 1's plan.
 
 Each task is one commit and leaves the tree green on its own.
 
@@ -35,10 +36,20 @@ Files: `lib/screens/sports_screen.dart`.
   cohort is not rechecked just because it arrived from disk.
 - The early broadcaster-hint pass also skips answered events: a hint can neither
   improve nor outrank a pick.
-- The activity bar's `checkedCount` reads the answered set, so a mapped board
-  reads "checked" instead of "not all checked" forever.
+- `SportsMatchBatchPlan.next` returns only ready events that are not already
+  answered, and `complete()` no longer widens `_readyKeys` from a batch: one
+  mapped live game beside an unanswered one used to let the answered game back
+  into the next batch, which re-checked it and re-derived its card.
+- With an answered game no longer scored, the preview and a tap read
+  `_rowsFor(game)`: the scored rows, or the channel the card shows when there
+  are none. Without that fallback the hero went blank for a picked game
+  (`test/live_layout_fit_test.dart` caught it).
 - Profile log: `IPTV_SPORTS answered=<n> events=<n>` beside the existing
   `batch=done` line.
+
+Tests: `test/sports_match_batch_plan_test.dart` covers the answered live game
+beside an unanswered one: the next batch holds only the unanswered game and the
+answered one is not rechecked.
 
 Tests: with a mapping and no browse snapshot the mapped card shows its channel,
 `epg.requests` stays empty (no day scan) and the status line reads
@@ -72,17 +83,23 @@ picker row label, `l10n` + fixture.
 - `automaticSportsMatches` keeps `teamFeed` rows from excluded playlists, as it
   already does for `pick`.
 
-Tests: a mapped fixture returns its feed rows without consulting name groups (a
-channel list that would otherwise match a different channel, and a guide stub
-that fails if queried); a rejection beats the mapping and matching resumes; a
-mapping pointing at a deleted channel falls back to ordinary matching; both sides
-mapped emits two rows, home first.
+- The mapping is read through an optional `SportsMatchTeamFeeds` capability
+  (`teamFeedFor`), so a caller that only knows fixture picks is unchanged.
+- The loop's shared tail moved into a `finish()` closure: the mapped path and
+  the scored path publish through the same code, and the mapped path returns
+  before `contexts[g]` is touched.
+- The second feed scores one point lower so the sort cannot order the two mapped
+  sides arbitrarily.
 
-## What is still open after Tasks 1–2
+Tests: `test/sports_team_feed_matching_test.dart` - a mapped fixture returns its
+feed row while a channel that names both sides is absent from the result (the
+fixture was not scored; the batch's shared guide prime runs for an unmapped board
+too, so the test proves the skip by the row set rather than by call counts); a
+rejection beats the mapping and ordinary name matching resumes; a mapping
+pointing at a deleted channel falls back to ordinary matching; both sides mapped
+emit two rows, home first.
 
-- Task 3. Until it lands, a mapped game has no session match rows: the card comes
-  from the pick (`_displayedMatch`), and the picker opens with the mapped channel
-  selected but without scored alternatives for that game.
+## What is still open after Tasks 1–3
 - The on-TV reload measurement the design asks for (`restore hit=`, `pass=`,
   `batch=done`, `guide=`) has not been recorded on this build; the desktop floor
   (prepare 203–394 ms; 120 fixtures 59–68 ms first pass, 1 ms warm) is what these

@@ -436,3 +436,4 @@ team
 series
 {name} team channels
 {n} {noun} channel{s}
+Team channel

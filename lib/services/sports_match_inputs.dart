@@ -84,6 +84,14 @@ abstract interface class SportsMatchPicks {
   String? channelIdFor(SportsGame game);
 }
 
+/// Optional standing answers for a single team, separate from a pick for this
+/// fixture: a Team mapping. Kept as a capability like [SportsMatchRejections],
+/// so a caller that only knows fixture picks needs no change.
+abstract interface class SportsMatchTeamFeeds {
+  /// The saved channel for [team] in [game]'s competition, or null.
+  String? teamFeedFor(SportsGame game, SportsTeam team);
+}
+
 /// Optional decisions, separate from trying or preferring a stream.
 abstract interface class SportsMatchRejections {
   int get decisionsRevision;

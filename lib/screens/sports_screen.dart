@@ -5299,9 +5299,15 @@ class _GameCardState extends State<_GameCard> {
                                   : Text(
                                       widget.match == null
                                           ? 'No channel · Choose'
-                                          : widget.match!.isConfident
-                                              ? 'Watch · ${widget.match!.channel.name}'
-                                              : 'Possible · ${widget.match!.channel.name}',
+                                          // A mapped team channel says so: a
+                                          // mapping must never look like an
+                                          // unexplained automatic choice.
+                                          : widget.match!.reason ==
+                                                  MatchReason.teamFeed
+                                              ? '${tr('Team channel')} · ${widget.match!.channel.name}'
+                                              : widget.match!.isConfident
+                                                  ? 'Watch · ${widget.match!.channel.name}'
+                                                  : 'Possible · ${widget.match!.channel.name}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(

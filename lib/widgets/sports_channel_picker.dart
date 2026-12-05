@@ -1784,6 +1784,7 @@ class SportsChannelRow extends StatelessWidget {
 
     final reason = switch (match?.reason) {
       MatchReason.pick => 'Your saved choice',
+      MatchReason.teamFeed => 'Team channel',
       MatchReason.guide => 'Event found in guide',
       MatchReason.name => 'Event in channel name',
       MatchReason.network => match?.detail?.startsWith('Dedicated F1') == true
@@ -2052,6 +2053,12 @@ class _ConfidenceBadge extends StatelessWidget {
           interfaceColor(context, const Color(0xFF90CAF9)),
           Icons.bookmark_outline,
           'The channel you saved for this event.'
+        ),
+      MatchReason.teamFeed => (
+          'Team channel',
+          interfaceColor(context, const Color(0xFFA0DEBD)),
+          Icons.live_tv,
+          'The channel you mapped for this team.'
         ),
       MatchReason.guide || MatchReason.name => (
           'High confidence',

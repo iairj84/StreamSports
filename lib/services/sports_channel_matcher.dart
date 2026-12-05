@@ -56,6 +56,11 @@ class _GuideQuery {
 /// can judge a match at a glance.
 enum MatchReason {
   pick,
+
+  /// A saved team feed (a Team mapping): the viewer's standing answer for every
+  /// game with that team. Ranked just below an explicit pick and above any
+  /// evidence scoring, and emitted without scoring the fixture at all.
+  teamFeed,
   name,
   guide,
   network,
@@ -73,6 +78,7 @@ enum MatchReason {
 extension MatchReasonLabel on MatchReason {
   String get shortLabel => switch (this) {
         MatchReason.pick => tr('Your pick'),
+        MatchReason.teamFeed => tr('Team channel'),
         MatchReason.name => tr('Event name'),
         MatchReason.guide => tr('EPG match'),
         MatchReason.tournament => tr('Tournament coverage'),
@@ -84,6 +90,7 @@ extension MatchReasonLabel on MatchReason {
       };
   String get label => switch (this) {
         MatchReason.pick => tr('Your pick'),
+        MatchReason.teamFeed => tr('Team channel'),
         MatchReason.name => tr('Found by its name'),
         MatchReason.guide => tr('Found in the guide'),
         MatchReason.network => tr('Listed broadcaster'),
@@ -115,20 +122,22 @@ class ChannelMatch {
   /// orders matches within a rank.
   int get evidenceRank => switch (reason) {
         MatchReason.pick => 0,
-        MatchReason.name => 1,
+        MatchReason.teamFeed => 1,
+        MatchReason.name => 2,
         // A broadcaster the scoreboard names is event-specific evidence, so it
         // outranks a channel that merely sits in a league/sport category.
-        MatchReason.network || MatchReason.listing => 2,
-        MatchReason.guide => 3,
-        MatchReason.category => 4,
+        MatchReason.network || MatchReason.listing => 3,
+        MatchReason.guide => 4,
+        MatchReason.category => 5,
         // Possible coverage keeps its own score order: a dedicated tournament
         // feed is still a better guess than a generic sport channel.
-        MatchReason.sport || MatchReason.league || MatchReason.tournament => 5,
+        MatchReason.sport || MatchReason.league || MatchReason.tournament => 6,
       };
 
   /// Event-specific evidence, as opposed to general coverage suggestions.
   bool get isConfident => switch (reason) {
         MatchReason.pick ||
+        MatchReason.teamFeed ||
         MatchReason.name ||
         MatchReason.category ||
         MatchReason.guide ||
@@ -144,6 +153,7 @@ class ChannelMatch {
   /// broadcaster/listing rows that still earn a five-minute recheck.
   bool get isStickyEvidence => switch (reason) {
         MatchReason.pick ||
+        MatchReason.teamFeed ||
         MatchReason.guide ||
         MatchReason.name ||
         MatchReason.category =>
@@ -168,7 +178,12 @@ class ChannelSearchResult {
 /// (`events`) wins over a pick for a team (`teams`, "always use TSN 1 for
 /// the Canadiens"). Event-named channels are renumbered by providers every
 /// day, so those are only ever remembered for the one game.
-class SportsChannelPicks implements SportsMatchPicks, SportsMatchRejections {
+class SportsChannelPicks
+    implements SportsMatchPicks, SportsMatchRejections, SportsMatchTeamFeeds {
+  @override
+  String? teamFeedFor(SportsGame game, SportsTeam team) =>
+      teams[teamKey(game, team)];
+
   SportsChannelPicks._(this._storage, this._events, this.teams, this._rejected);
 
   factory SportsChannelPicks.load(StorageService storage) {
@@ -2867,6 +2882,59 @@ class SportsChannelMatcher {
         final i = _byId[picked];
         if (i != null) add(i, MatchReason.pick, 1000);
       }
+      final feeds = picks is SportsMatchTeamFeeds
+          ? picks as SportsMatchTeamFeeds
+          : null;
+      void finish() {
+        final key = SportsChannelPicks.eventKey(g);
+        out[key] = _rankMatches(found.values.where(
+                (m) => !sportsChannelRejected(rejectedKeys, m.channel.id,
+                    m.programme ?? _epg.getCurrentProgram(m.channel.epgId))))
+            .take(math.max(0, limit))
+            .toList();
+        for (final id in exactFeedsByEvent.remove(key) ?? const <String>{}) {
+          final count = pendingExactFeeds![id]!;
+          if (count == 1) {
+            pendingExactFeeds.remove(id);
+          } else {
+            pendingExactFeeds[id] = count - 1;
+          }
+        }
+        validUntil[key] = until;
+        progress.report(SportsWorkStage.matching,
+            completed: out.length, total: allGames.length);
+        // Publish the first usable result immediately, then coalesce nearby
+        // completions so visible cards do not rebuild for every scored event.
+        if ((!publishedFirstMatch && found.isNotEmpty) ||
+            progressClock.elapsedMilliseconds >= 150) {
+          publishProgress();
+        }
+      }
+
+      // A saved team feed is the viewer's standing answer for this team, so it
+      // is emitted without scoring the fixture at all - no name groups, no
+      // guide query. A rejection still wins (that feed is skipped), and a
+      // mapping whose channel has gone falls through to ordinary matching.
+      if (feeds != null) {
+        var score = 1000;
+        for (final team in [g.home, g.away]) {
+          final id = feeds.teamFeedFor(g, team);
+          final i = id == null ? null : _byId[id];
+          if (i == null || _excluded.contains(i)) continue;
+          final programme = _epg.getCurrentProgram(_channels[i].epgId);
+          if (sportsChannelRejected(rejectedKeys, _channels[i].id, programme)) {
+            continue;
+          }
+          add(i, MatchReason.teamFeed, score, team.name);
+          // Home first: the second feed ranks one point lower, so the sort
+          // cannot order the two mapped sides arbitrarily.
+          score = 999;
+        }
+        if (found.values.any((m) => m.reason == MatchReason.teamFeed)) {
+          finish();
+          continue;
+        }
+      }
       final context = contexts[g]!;
       final groups = context.nameGroups;
       // Labels pair both teams, so two-letter codes are admitted here only.
@@ -3390,29 +3458,7 @@ class SportsChannelMatcher {
           }
         }
       }
-      out[SportsChannelPicks.eventKey(g)] = _rankMatches(found.values.where(
-              (m) => !sportsChannelRejected(rejectedKeys, m.channel.id,
-                  m.programme ?? _epg.getCurrentProgram(m.channel.epgId))))
-          .take(math.max(0, limit))
-          .toList();
-      final eventKey = SportsChannelPicks.eventKey(g);
-      for (final id in exactFeedsByEvent.remove(eventKey) ?? const <String>{}) {
-        final count = pendingExactFeeds![id]!;
-        if (count == 1) {
-          pendingExactFeeds.remove(id);
-        } else {
-          pendingExactFeeds[id] = count - 1;
-        }
-      }
-      validUntil[SportsChannelPicks.eventKey(g)] = until;
-      progress.report(SportsWorkStage.matching,
-          completed: out.length, total: allGames.length);
-      // Publish the first usable result immediately, then coalesce nearby
-      // completions so visible cards do not rebuild for every scored event.
-      if ((!publishedFirstMatch && found.isNotEmpty) ||
-          progressClock.elapsedMilliseconds >= 150) {
-        publishProgress();
-      }
+      finish();
     }
     if (indexVersion != _preparedFor) {
       return matchDay(allGames, picks,

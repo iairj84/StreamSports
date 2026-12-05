@@ -15,6 +15,9 @@ Map<String, List<ChannelMatch>> automaticSportsMatches(
   if (off.isEmpty) return rows;
   bool keeps(ChannelMatch match) =>
       match.reason == MatchReason.pick ||
+      // A Team mapping is the viewer's own choice, like a pick, so a
+      // playlist-wide "no Sports search" never removes it from the board.
+      match.reason == MatchReason.teamFeed ||
       !off.contains(match.channel.playlistId);
   if (rows.values.every((list) => list.every(keeps))) return rows;
   return {
