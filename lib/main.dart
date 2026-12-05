@@ -312,6 +312,12 @@ class _NoxIptvAppState extends State<NoxIptvApp>
         // following this download; a slow provider never holds up the app.
         if (_storage.getUpdatePlaylistsAtStartup()) {
           unawaited(_updatePlaylistsAtStartup());
+        } else {
+          // That switch's own copy promises playlists "update on their usual
+          // schedule instead": this is that schedule — each playlist's own
+          // "Update content every" interval, run in the background so a slow
+          // or large playlist never holds up the launch.
+          unawaited(_playlistManager.refreshStalePlaylists());
         }
         // Library metadata is fetched only when a title is opened.
       }());

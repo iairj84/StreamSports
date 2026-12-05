@@ -562,7 +562,10 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
                                   tr('Hide a group here and it\'s excluded from the background download too, not just the browse tabs.'),
                                   style: Theme.of(context).textTheme.bodySmall))
                         ]),
-                        if (profile.hasCatalog) ...[
+                        // Every playlist type carries a URL to re-fetch: a
+                        // catalogue to sync, or an M3U file to download again.
+                        if (profile.hasCatalog ||
+                            (profile.m3uUrl?.isNotEmpty ?? false)) ...[
                           const SizedBox(height: 20),
                           SectionLabel(tr('Channel updates')),
                           const SizedBox(height: 8),
@@ -589,7 +592,7 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
                                 padding: const EdgeInsets.only(top: 4),
                                 child: Text(
                                     tr(
-                                        'A stale sync prompts "Update content now?" on launch instead of running automatically.'),
+                                        'Content updates on its own in the background once this many days have passed, without asking — a failed update keeps what you already have and tries again next launch.'),
                                     style:
                                         Theme.of(context).textTheme.bodySmall))
                           ])

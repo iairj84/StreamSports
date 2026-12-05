@@ -736,8 +736,6 @@ const Map<String, String> kFr = {
   'Update content every': "Intervalle de MAJ du contenu",
   '1 day': "1 jour",
   '{d} days': "{d} jours",
-  'A stale sync prompts "Update content now?" on launch instead of running automatically.':
-      "Une synchro trop vieille affiche « Mettre à jour le contenu? » au lancement au lieu de se faire automatiquement.",
   'in use': "utilisé",
   'Remove {server}': "Retirer {server}",
   'Which playlist\'s groups show first — set independently for each tab below.':

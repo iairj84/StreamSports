@@ -2401,6 +2401,48 @@ class PlaylistManager extends ChangeNotifier {
   /// startup to decide whether to block behind [runFullCatalogSync].
   bool needsFullSync() => _enabledSessionsSorted.any((s) => s.needsFullSync());
 
+  /// Whether this playlist's content is older than its own "Update content
+  /// every" interval ([PlaylistProfile.syncFrequencyDays]).
+  ///
+  /// A catalogue playlist answers through [PlaylistSession.needsFullSync],
+  /// which also respects the on-demand switch. An M3U playlist has no
+  /// catalogue to page through, so its last successful re-fetch is the whole
+  /// story — see [PlaylistSession.loadFromUrl], which records it.
+  bool isContentStale(PlaylistProfile profile) {
+    final session = _sessionFor(profile.id);
+    if (session != null && session.hasCatalog) return session.needsFullSync();
+    final last = _storage.getLastFullSyncAt(profile.id);
+    if (last == null) return true;
+    return DateTime.now().difference(last) >
+        Duration(days: profile.syncFrequencyDays);
+  }
+
+  /// Re-fetches every enabled playlist whose content has gone stale on its own
+  /// schedule, in the background: no prompt, no blocking screen, and the app
+  /// stays usable throughout.
+  ///
+  /// Sequential rather than concurrent: several playlists re-fetching at once
+  /// turns a quiet launch into a burst a provider can rate-limit, and the last
+  /// one would not finish any sooner. A failure leaves that playlist's cached
+  /// content and timestamp alone, so it is simply retried next launch.
+  Future<void> refreshStalePlaylists() async {
+    // The saved profiles, not the live sessions: this runs from bootstrap and
+    // must not depend on a playlist having been restored yet.
+    for (final profile in _storage.getPlaylists()) {
+      if (!profile.enabled || !isContentStale(profile)) continue;
+      try {
+        final session = _sessionFor(profile.id);
+        if (session != null && session.hasCatalog) {
+          await session.runFullCatalogSync();
+        } else {
+          await loadPlaylist(profile.id);
+        }
+      } catch (e) {
+        debugPrint('Scheduled playlist update failed: ${e.runtimeType}');
+      }
+    }
+  }
+
   /// Runs every enabled Xtream playlist's full sync in turn (not in
   /// parallel — the blocking "Updating Content" screen shows one
   /// playlist's progress at a time via [_foregroundSession], which would

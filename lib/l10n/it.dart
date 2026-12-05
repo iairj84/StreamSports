@@ -734,8 +734,6 @@ const Map<String, String> kIt = {
   'Update content every': "Aggiorna i contenuti ogni",
   '1 day': "1 giorno",
   '{d} days': "{d} giorni",
-  'A stale sync prompts "Update content now?" on launch instead of running automatically.':
-      "Una sincronizzazione vecchia mostra «Aggiornare i contenuti adesso?» all'avvio invece di partire da sola.",
   'in use': "in uso",
   'Remove {server}': "Rimuovi {server}",
   'Which playlist\'s groups show first — set independently for each tab below.':

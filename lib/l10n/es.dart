@@ -733,8 +733,6 @@ const Map<String, String> kEs = {
   'Update content every': "Actualizar contenido cada",
   '1 day': "1 día",
   '{d} days': "{d} días",
-  'A stale sync prompts "Update content now?" on launch instead of running automatically.':
-      "Una sincronización antigua muestra «¿Actualizar el contenido ahora?» al iniciar, en vez de hacerse sola.",
   'in use': "en uso",
   'Remove {server}': "Quitar {server}",
   'Which playlist\'s groups show first — set independently for each tab below.':

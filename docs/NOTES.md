@@ -2465,3 +2465,19 @@ from the league just closed could otherwise paint its teams under the next
 league's title — and Apply writes `_league`'s id, so those rows would be saved
 as `<new league>:<team from the old one>`. Leaving bumps the token, and a load
 that finds it changed drops its answer instead of setting state.
+
+Per-playlist "Update content every" now runs, and covers M3U. The setting
+existed for catalogue playlists and `PlaylistSession.needsFullSync` read it, but
+nothing ever called that: its comment credits main.dart's bootstrap, and
+main.dart never asked. So an Xtream playlist could sit stale forever and the
+"Update content now?" prompt screen was unreachable code. The schedule now runs
+at launch for every playlist type. M3U is included because its content is one
+flat file: a successful re-fetch is the whole update, so `loadFromUrl` records
+the same per-playlist timestamp the catalogue sync already used, and no new
+machinery is needed. Silent rather than prompted - a prompt is a decision at
+every launch, and picking the interval is that decision made once. Sequential,
+not concurrent: several playlists fetching at once turns a quiet launch into a
+burst a provider can rate-limit, and the last one finishes no sooner. A failure
+leaves the timestamp alone so the next launch retries. The global "Update
+playlists at startup" switch still wins when on, since re-fetching everything
+is a strictly larger action than the schedule.

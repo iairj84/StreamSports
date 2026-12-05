@@ -502,7 +502,12 @@ class PlaylistSession {
       await _installLiveCatalogue(parsed, xtream: false);
       final counts = <String, int>{'tv': parsed.length, 'vod': 0, 'series': 0};
       lastLoadSummary = counts;
-      lastLoaded = DateTime.now();
+      final loadedAt = DateTime.now();
+      lastLoaded = loadedAt;
+      // The timestamp the playlist's own "Update content every" schedule
+      // reads. An M3U playlist has no catalogue to page through, so one
+      // successful re-fetch of the file is its whole update.
+      await storage.setLastFullSyncAt(profile.id, loadedAt);
       profile = profile.copyWith(m3uUrl: url);
       await storage.writeCacheFile(
         _cacheName(AppConstants.cacheFileM3uChannels),
