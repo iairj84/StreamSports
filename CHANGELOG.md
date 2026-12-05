@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.158 — 4 December 2026
+
+- While watching a game whose two teams each have a mapped channel, the Scores panel now shows a "Feeds" row with both team feeds and OK on that game switches between them, so a wrong pick can be fixed without leaving playback.
+- The fullscreen button on the Sports preview now passes the game to the player, which is what lets the Scores panel know there are two feeds to swap.
+
 ## 0.2.157 — 4 December 2026
 
 - A game whose two teams each have a mapped channel no longer shows the home team's feed before you have answered: its card and the preview both say "Two feeds · Choose" until you pick one.
