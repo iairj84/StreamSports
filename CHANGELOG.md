@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.168 — 5 December 2026
+
+- Fixed: when a launch also updated a playlist, the new 20-minute "has anything changed?" check could download the same playlist a second time a moment later. The check now runs after the launch update, and the update records what it fetched, so a launch costs one download per playlist that needed one.
+- The check itself still costs a HEAD request and nothing else when the provider's file has not changed - including for playlists with "Update at startup" off.
+
 ## 0.2.167 — 5 December 2026
 
 - "Update at startup" is a switch on each playlist now, instead of one device-wide setting that re-fetched every provider. Turn it on for the playlist that carries your game-day channels and leave the big ones on their own interval.
