@@ -5005,7 +5005,9 @@ class _GameCard extends StatefulWidget {
   /// Card size multiplier from Sports options (1 = standard).
   final double scale;
   static const double landscapeWidth = 216;
-  static const double landscapeHeight = 102;
+  /// Tall enough for the "now on that channel" line under a suggestion:
+  /// the label is 12px and the rest of the card already fills 91 of 96.
+  static const double landscapeHeight = 114;
   static const double compactHeight = 110;
   static const double compactWidth = 236;
   static const double width = 256;
