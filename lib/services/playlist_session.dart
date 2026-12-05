@@ -1241,8 +1241,7 @@ class PlaylistSession {
     if (!hasCatalog) return false;
     final last = storage.getLastFullSyncAt(profile.id);
     if (last == null) return true;
-    return DateTime.now().difference(last) >
-        Duration(days: profile.syncFrequencyDays);
+    return DateTime.now().difference(last) > profile.syncFrequency;
   }
 
   Future<void>? _fullSyncFlight;

@@ -733,6 +733,7 @@ const Map<String, String> kEs = {
   'Update content every': "Actualizar contenido cada",
   '1 day': "1 día",
   '{d} days': "{d} días",
+  '{h} hours': "{h} horas",
   'in use': "en uso",
   'Remove {server}': "Quitar {server}",
   'Which playlist\'s groups show first — set independently for each tab below.':

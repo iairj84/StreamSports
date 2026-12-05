@@ -2481,3 +2481,16 @@ burst a provider can rate-limit, and the last one finishes no sooner. A failure
 leaves the timestamp alone so the next launch retries. The global "Update
 playlists at startup" switch still wins when on, since re-fetching everything
 is a strictly larger action than the schedule.
+
+Intervals are hours now, not days, and a fresh playlist defaults to
+twelve. A day is too coarse for a provider that rolls its categories over
+during the day, and every launch is too often for one that barely changes:
+six and twelve hours are the middle ground, and the old day options keep
+their meaning as 24, 72, 168, 240 and 336 hours. The field is stored as
+`syncFrequencyHours`, with `_syncFrequencyHours` converting the old
+`syncFrequencyDays` key on read, so no existing playlist silently changes
+cadence. The one global pref stays in days because only the migration to a
+multi-playlist install reads it. The dropdown clamps a value it cannot
+show instead of asserting, and the legacy stored value it might meet is
+now simply not one of its choices.
+

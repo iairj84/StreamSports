@@ -721,8 +721,8 @@ class _AddPlaylistScreenState extends State<AddPlaylistScreen> {
             includeSeries: _includeSeries,
             enabled: _editingProfile?.enabled ?? true,
             sortOrder: _editingProfile?.sortOrder ?? playlist.profiles.length,
-            syncFrequencyDays: _editingProfile?.syncFrequencyDays ??
-                AppConstants.defaultSyncFrequencyDays,
+            syncFrequencyHours: _editingProfile?.syncFrequencyHours ??
+                AppConstants.defaultSyncFrequencyHours,
             createdAt: _editingProfile?.createdAt ?? DateTime.now());
       } else if (mode == 'xtream') {
         final enteredServer = _xtreamServerController.text.trim();
@@ -792,8 +792,8 @@ class _AddPlaylistScreenState extends State<AddPlaylistScreen> {
               _includeLive ? customEpgUrls.skip(1).toList() : const <String>[],
           enabled: _editingProfile?.enabled ?? true,
           sortOrder: _editingProfile?.sortOrder ?? playlist.profiles.length,
-          syncFrequencyDays: _editingProfile?.syncFrequencyDays ??
-              AppConstants.defaultSyncFrequencyDays,
+          syncFrequencyHours: _editingProfile?.syncFrequencyHours ??
+              AppConstants.defaultSyncFrequencyHours,
           createdAt: _editingProfile?.createdAt ?? DateTime.now(),
         );
       } else {
@@ -815,8 +815,8 @@ class _AddPlaylistScreenState extends State<AddPlaylistScreen> {
           epgUrls: enteredEpgUrls.skip(1).toList(),
           enabled: _editingProfile?.enabled ?? true,
           sortOrder: _editingProfile?.sortOrder ?? playlist.profiles.length,
-          syncFrequencyDays: _editingProfile?.syncFrequencyDays ??
-              AppConstants.defaultSyncFrequencyDays,
+          syncFrequencyHours: _editingProfile?.syncFrequencyHours ??
+              AppConstants.defaultSyncFrequencyHours,
           createdAt: _editingProfile?.createdAt ?? DateTime.now(),
         );
       }

@@ -522,7 +522,7 @@ class PlaylistManager extends ChangeNotifier {
         xtreamPassword: _storage.getLegacyXtreamPassword(),
         enabled: _storage.getLegacyPlaylistEnabled(),
         sortOrder: 0,
-        syncFrequencyDays: _storage.getLegacySyncFrequencyDays(),
+        syncFrequencyHours: _storage.getLegacySyncFrequencyDays() * 24,
         createdAt: DateTime.now(),
       );
       await _storage.setPlaylists([profile]);
@@ -2402,7 +2402,7 @@ class PlaylistManager extends ChangeNotifier {
   bool needsFullSync() => _enabledSessionsSorted.any((s) => s.needsFullSync());
 
   /// Whether this playlist's content is older than its own "Update content
-  /// every" interval ([PlaylistProfile.syncFrequencyDays]).
+  /// every" interval ([PlaylistProfile.syncFrequency]).
   ///
   /// A catalogue playlist answers through [PlaylistSession.needsFullSync],
   /// which also respects the on-demand switch. An M3U playlist has no
@@ -2413,8 +2413,7 @@ class PlaylistManager extends ChangeNotifier {
     if (session != null && session.hasCatalog) return session.needsFullSync();
     final last = _storage.getLastFullSyncAt(profile.id);
     if (last == null) return true;
-    return DateTime.now().difference(last) >
-        Duration(days: profile.syncFrequencyDays);
+    return DateTime.now().difference(last) > profile.syncFrequency;
   }
 
   /// Re-fetches every enabled playlist whose content has gone stale on its own

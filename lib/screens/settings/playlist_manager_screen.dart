@@ -571,28 +571,34 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
                           const SizedBox(height: 8),
                           SettingsPanel(children: [
                             DropdownButtonFormField<int>(
-                                initialValue: profile.syncFrequencyDays,
+                                // A saved value from another build may not be
+                                // one of this build's choices, and the dropdown
+                                // asserts on a value it cannot show.
+                                initialValue: AppConstants
+                                        .syncFrequencyHoursOptions
+                                        .contains(profile.syncFrequencyHours)
+                                    ? profile.syncFrequencyHours
+                                    : AppConstants
+                                        .defaultSyncFrequencyHours,
                                 decoration: InputDecoration(
                                     labelText: tr('Update content every'),
                                     border: const OutlineInputBorder()),
-                                items: AppConstants.syncFrequencyDaysOptions
-                                    .map((d) => DropdownMenuItem(
-                                        value: d,
-                                        child: Text(d == 1
-                                            ? tr('1 day')
-                                            : tr('{d} days', {'d': d}))))
+                                items: AppConstants.syncFrequencyHoursOptions
+                                    .map((h) => DropdownMenuItem(
+                                        value: h,
+                                        child: Text(_intervalLabel(h))))
                                     .toList(),
                                 onChanged: (value) {
                                   if (value != null) {
                                     playlist.updatePlaylist(profile.copyWith(
-                                        syncFrequencyDays: value));
+                                        syncFrequencyHours: value));
                                   }
                                 }),
                             Padding(
                                 padding: const EdgeInsets.only(top: 4),
                                 child: Text(
                                     tr(
-                                        'Content updates on its own in the background once this many days have passed, without asking — a failed update keeps what you already have and tries again next launch.'),
+                                        'Content updates on its own in the background once this interval has passed, without asking — a failed update keeps what you already have and tries again next launch.'),
                                     style:
                                         Theme.of(context).textTheme.bodySmall))
                           ])
@@ -602,6 +608,14 @@ class _PlaylistDetailScreenState extends State<_PlaylistDetailScreen> {
               ),
             ));
   }
+}
+
+/// "6 hours", "1 day", "3 days" — one dropdown label for each
+/// [AppConstants.syncFrequencyHoursOptions] value.
+String _intervalLabel(int hours) {
+  if (hours % 24 != 0) return tr('{h} hours', {'h': hours});
+  final days = hours ~/ 24;
+  return days == 1 ? tr('1 day') : tr('{d} days', {'d': days});
 }
 
 /// One configured backup server, with its own remove action. Marks the

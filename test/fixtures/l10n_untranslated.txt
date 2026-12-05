@@ -64,7 +64,7 @@ Comma-separated, for labels the rules miss: SPT, MOVIE, 24/7. Each one is remove
 Confirm on the TV before anything is replaced.
 Connection
 Connection, buffer, video and audio details
-Content updates on its own in the background once this many days have passed, without asking — a failed update keeps what you already have and tries again next launch.
+Content updates on its own in the background once this interval has passed, without asking — a failed update keeps what you already have and tries again next launch.
 Copy this device to another
 Could not connect to this playlist. Check the details and try again.
 Could not save playlist: {p}

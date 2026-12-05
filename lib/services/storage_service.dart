@@ -304,7 +304,7 @@ class StorageService {
       (_prefs.getStringList(AppConstants.keyFavoritedGroups) ?? []).toSet();
   int getLegacySyncFrequencyDays() =>
       _prefs.getInt(AppConstants.keySyncFrequencyDays) ??
-      AppConstants.defaultSyncFrequencyDays;
+      AppConstants.legacyDefaultSyncFrequencyDays;
   DateTime? getLegacyLastFullSyncAt() {
     final raw = _prefs.getString(AppConstants.keyLastFullSyncAt);
     return raw == null ? null : DateTime.tryParse(raw);
@@ -1008,7 +1008,7 @@ class StorageService {
       _prefs.setString(AppConstants.keyEpgLastUpdated, time.toIso8601String());
 
   // --- Full catalog sync (per playlist) -----------------------------------
-  // Sync frequency itself lives directly on PlaylistProfile.syncFrequencyDays
+  // Sync frequency itself lives directly on PlaylistProfile.syncFrequencyHours
   // now (see StorageService.setPlaylists) — only the "when did it last
   // actually run" timestamp needs its own namespaced key here.
 

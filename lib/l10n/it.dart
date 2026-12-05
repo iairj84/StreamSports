@@ -734,6 +734,7 @@ const Map<String, String> kIt = {
   'Update content every': "Aggiorna i contenuti ogni",
   '1 day': "1 giorno",
   '{d} days': "{d} giorni",
+  '{h} hours': "{h} ore",
   'in use': "in uso",
   'Remove {server}': "Rimuovi {server}",
   'Which playlist\'s groups show first — set independently for each tab below.':

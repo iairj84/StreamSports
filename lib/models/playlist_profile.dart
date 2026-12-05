@@ -49,7 +49,7 @@ class PlaylistProfile {
     this.liveSortOrder,
     this.vodSortOrder,
     this.seriesSortOrder,
-    this.syncFrequencyDays = AppConstants.defaultSyncFrequencyDays,
+    this.syncFrequencyHours = AppConstants.defaultSyncFrequencyHours,
     required this.createdAt,
     this.expiresAt,
     this.maxConnections,
@@ -136,10 +136,17 @@ class PlaylistProfile {
         _ => sortOrder,
       };
 
-  /// "Update content every N days" — used to live as one global setting
+  /// "Update content every N hours" — used to live as one global setting
   /// (`AppConstants.keySyncFrequencyDays`); now per-playlist, since two
   /// playlists can reasonably want different refresh cadences.
-  int syncFrequencyDays;
+  ///
+  /// Hours rather than days so a provider that rolls its categories over
+  /// more than once a day can be followed at all; a day remains the common
+  /// choice, and stays the label for anything past 24.
+  int syncFrequencyHours;
+
+  /// [syncFrequencyHours] as a duration, for the staleness checks.
+  Duration get syncFrequency => Duration(hours: syncFrequencyHours);
 
   final DateTime createdAt;
 
@@ -268,7 +275,7 @@ class PlaylistProfile {
     bool clearVodSortOrder = false,
     int? seriesSortOrder,
     bool clearSeriesSortOrder = false,
-    int? syncFrequencyDays,
+    int? syncFrequencyHours,
     DateTime? expiresAt,
     int? maxConnections,
     int? activeConnections,
@@ -309,7 +316,7 @@ class PlaylistProfile {
         seriesSortOrder: clearSeriesSortOrder
             ? null
             : (seriesSortOrder ?? this.seriesSortOrder),
-        syncFrequencyDays: syncFrequencyDays ?? this.syncFrequencyDays,
+        syncFrequencyHours: syncFrequencyHours ?? this.syncFrequencyHours,
         createdAt: createdAt,
         expiresAt: expiresAt ?? this.expiresAt,
         maxConnections: maxConnections ?? this.maxConnections,
@@ -348,7 +355,7 @@ class PlaylistProfile {
         'liveSortOrder': liveSortOrder,
         'vodSortOrder': vodSortOrder,
         'seriesSortOrder': seriesSortOrder,
-        'syncFrequencyDays': syncFrequencyDays,
+        'syncFrequencyHours': syncFrequencyHours,
         'createdAt': createdAt.toIso8601String(),
         'expiresAt': expiresAt?.toIso8601String(),
         'maxConnections': maxConnections,
@@ -398,8 +405,7 @@ class PlaylistProfile {
         liveSortOrder: json['liveSortOrder'] as int?,
         vodSortOrder: json['vodSortOrder'] as int?,
         seriesSortOrder: json['seriesSortOrder'] as int?,
-        syncFrequencyDays: json['syncFrequencyDays'] as int? ??
-            AppConstants.defaultSyncFrequencyDays,
+        syncFrequencyHours: _syncFrequencyHours(json),
         createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
             DateTime.now(),
         expiresAt: json['expiresAt'] == null
@@ -414,6 +420,16 @@ class PlaylistProfile {
             <String>[],
         lastWorkingServer: json['lastWorkingServer'] as String?,
       );
+
+  /// Reads the interval, converting the day-based key this field used to be
+  /// saved under so every existing playlist keeps the cadence it had.
+  static int _syncFrequencyHours(Map<String, dynamic> json) {
+    final hours = json['syncFrequencyHours'];
+    if (hours is int && hours > 0) return hours;
+    final days = json['syncFrequencyDays'];
+    if (days is int && days > 0) return days * 24;
+    return AppConstants.defaultSyncFrequencyHours;
+  }
 
   bool get isXtream => mode == 'xtream';
   bool get isStalker => mode == 'stalker';

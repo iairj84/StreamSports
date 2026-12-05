@@ -16,7 +16,8 @@ class _SchedulePlaylist extends PlaylistManager {
   final refreshed = <String>[];
 
   @override
-  Future<void> loadPlaylist(String playlistId) async => refreshed.add(playlistId);
+  Future<void> loadPlaylist(String playlistId) async =>
+      refreshed.add(playlistId);
 }
 
 class _NoNetwork extends HttpOverrides {
@@ -26,7 +27,7 @@ class _NoNetwork extends HttpOverrides {
 }
 
 PlaylistProfile _m3u(String id,
-        {bool enabled = true, int frequencyDays = 3, int sort = 0}) =>
+        {bool enabled = true, int frequencyHours = 24, int sort = 0}) =>
     PlaylistProfile(
         id: id,
         name: id,
@@ -34,7 +35,7 @@ PlaylistProfile _m3u(String id,
         m3uUrl: 'https://example.invalid/$id',
         enabled: enabled,
         sortOrder: sort,
-        syncFrequencyDays: frequencyDays,
+        syncFrequencyHours: frequencyHours,
         createdAt: DateTime(2026));
 
 void main() {
@@ -56,7 +57,7 @@ void main() {
   }
 
   test('an M3U playlist is due once its own interval has passed', () async {
-    final store = await storage([_m3u('daily', frequencyDays: 1)]);
+    final store = await storage([_m3u('daily', frequencyHours: 24)]);
     final playlist = _SchedulePlaylist(store, CatalogDatabase());
     final profile = store.getPlaylists().single;
 
@@ -74,6 +75,41 @@ void main() {
             'successful re-fetch is its whole update');
 
     playlist.dispose();
+  });
+
+  test('a sub-day interval fires inside a single day', () async {
+    final store = await storage([_m3u('six-hourly', frequencyHours: 6)]);
+    final playlist = _SchedulePlaylist(store, CatalogDatabase());
+    final profile = store.getPlaylists().single;
+
+    await store.setLastFullSyncAt(
+        profile.id, DateTime.now().subtract(const Duration(hours: 5)));
+    expect(playlist.isContentStale(profile), isFalse,
+        reason: 'Five hours into a six-hour interval is still inside it');
+
+    await store.setLastFullSyncAt(
+        profile.id, DateTime.now().subtract(const Duration(hours: 7)));
+    expect(playlist.isContentStale(profile), isTrue,
+        reason: 'The point of the shorter options: a playlist that changes '
+            'during the day is refreshed during the day, not only after '
+            'a whole day has gone by');
+
+    playlist.dispose();
+  });
+
+  test('a playlist saved with a day interval keeps its cadence', () {
+    final profile = PlaylistProfile.fromJson({
+      'id': 'legacy',
+      'name': 'Legacy',
+      'mode': 'm3u',
+      'm3uUrl': 'https://example.invalid/legacy',
+      'sortOrder': 0,
+      'syncFrequencyDays': 3,
+      'createdAt': DateTime(2026).toIso8601String(),
+    });
+
+    expect(profile.syncFrequencyHours, 72);
+    expect(profile.syncFrequency, const Duration(days: 3));
   });
 
   test('only enabled playlists past their interval are re-fetched',

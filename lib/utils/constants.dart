@@ -205,14 +205,33 @@ class AppConstants {
   static const String keyLastFullSyncAt = 'nox_last_full_sync_at';
 
   /// LEGACY global scalar — "how often" for the above. Per-playlist now,
-  /// as `PlaylistProfile.syncFrequencyDays`; this bare key is only read
-  /// once, during migration. `defaultSyncFrequencyDays`/
-  /// `syncFrequencyDaysOptions` below are still live — they're
-  /// `PlaylistProfile.syncFrequencyDays`'s default value and the dropdown
+  /// as `PlaylistProfile.syncFrequencyHours`; this bare key is only read
+  /// once, during migration. `defaultSyncFrequencyHours`/
+  /// `syncFrequencyHoursOptions` below are still live — they're
+  /// `PlaylistProfile.syncFrequencyHours`'s default value and the dropdown
   /// options in its detail-panel UI, not tied to this legacy key.
   static const String keySyncFrequencyDays = 'nox_sync_frequency_days';
-  static const int defaultSyncFrequencyDays = 3;
-  static const List<int> syncFrequencyDaysOptions = [1, 3, 7, 10, 14];
+  /// What a legacy single-playlist install fell back to, preserved for the
+  /// one-time migration that reads [keySyncFrequencyDays].
+  static const int legacyDefaultSyncFrequencyDays = 3;
+
+  /// A fresh playlist's "Update content every". A day is too coarse for a
+  /// provider that reshuffles categories more than once a day, and every
+  /// launch is too often for one that doesn't, so the default sits between
+  /// the two.
+  static const int defaultSyncFrequencyHours = 12;
+
+  /// The dropdown's [PlaylistProfile.syncFrequencyHours] choices. Hours below
+  /// a day give the middle ground; whole days past it read as days.
+  static const List<int> syncFrequencyHoursOptions = [
+    6,
+    12,
+    24,
+    72,
+    168,
+    240,
+    336
+  ];
 
   // LEGACY global scalars — one playlist's mode/login, superseded by
   // PlaylistProfile. Only read once, during migration.
