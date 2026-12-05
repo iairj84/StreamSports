@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.161 — 5 December 2026
+
+- Live games in the Sports hub are named in a fraction of a second instead of after the guide snapshot is built: the early pass that matches on channel names no longer builds and ships a snapshot it is not allowed to score. On a test catalogue of 4,000 channels the first live row appeared in about 55 ms instead of 3.0 s.
+- That pass also jumps ahead of the queued startup warm-up, so opening Sports while the app is still preparing no longer waits behind it. Matching results are unchanged: the full pass still builds the snapshot once and a test pins that the early rows are identical.
+
 ## 0.2.160 — 5 December 2026
 
 - A guide that failed while every other guide updated is now retried on its own, about 45 minutes later, instead of waiting out the refresh interval: one provider hiccup no longer costs half a day of listings. The retry downloads only the guide that failed - the guides that worked, and the extra gap-filling guides, are left alone.
