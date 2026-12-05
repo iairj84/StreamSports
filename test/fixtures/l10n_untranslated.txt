@@ -437,3 +437,5 @@ series
 {name} team channels
 {n} {noun} channel{s}
 Team channel
+Which feed?
+Both teams have their own channel

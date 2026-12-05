@@ -2291,3 +2291,12 @@ working". `AppConstants.retiredSyncServers` lists hosts that are gone, and
 `StorageService.getSyncServer()` reads one as unset, so the TV follows the new
 default — including the Sync address field, which is filled from the same
 getter. A host the viewer typed on purpose is untouched.
+
+With both teams of a fixture mapped to their own feed, the sports board used
+to play the home side's channel on a tap - a choice the viewer never made and
+could not see. Opening the game now asks once ("Which feed?"), and the answer
+is saved as that fixture's pick, so later opens and reloads go straight in and
+the card reads "Your pick" instead of "Team channel". A channel carrying both
+sides, or only one side mapped, still opens without a question: there is
+nothing to choose. The play key runs the same ask, because a remote's media
+key otherwise bypasses the tap path.

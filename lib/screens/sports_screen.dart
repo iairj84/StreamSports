@@ -229,6 +229,21 @@ class _SportsScreenState extends State<SportsScreen>
   Channel? _mappedChannel(SportsGame g) =>
       _pickChannel(context.read<PlaylistManager>(), g);
 
+  /// Both sides of a fixture mapped to different live channels. Opening such a
+  /// game plays nothing until the viewer says which feed they want, so the home
+  /// team's channel is never chosen for them. A pick for this fixture answers
+  /// the question already.
+  ({Channel home, Channel away})? _mappedFeeds(SportsGame game) {
+    if (_picks.gamePickFor(game) != null) return null;
+    final playlist = context.read<PlaylistManager>();
+    final homeId = _picks.teamFeedFor(game, game.home);
+    final awayId = _picks.teamFeedFor(game, game.away);
+    final home = homeId == null ? null : playlist.liveChannelById(homeId);
+    final away = awayId == null ? null : playlist.liveChannelById(awayId);
+    if (home == null || away == null || home.id == away.id) return null;
+    return (home: home, away: away);
+  }
+
   /// An event whose answer is already known without scoring: a saved pick that
   /// still resolves to a live channel. Unlike `_matchSession.checked` this
   /// survives a restart, a guide revision and the 60-minute browse window,
@@ -2453,10 +2468,27 @@ class _SportsScreenState extends State<SportsScreen>
       [List<ChannelMatch>? matches]) async {
     // Playback stays usable even while fresh channel evidence is pending.
     if (_isPreviewing(game)) return _play(_previewChannel!, game: game);
+    final feeds = _mappedFeeds(game);
+    if (feeds != null) return _askFeed(game, feeds);
     final best = preferredPlaybackChannel(
         matches ?? _rowsFor(game) ?? const [], _channelFilter);
     if (best == null) return _openGame(game, matches);
     await _setPreview(game, best.channel);
+  }
+
+  /// Asks which of the two mapped feeds to watch, then remembers the answer as
+  /// this fixture's pick so later opens go straight to it.
+  Future<void> _askFeed(
+      SportsGame game, ({Channel home, Channel away}) feeds) async {
+    final chosen = await showSportsDialog<Channel>(
+        context: context,
+        builder: (_) => _FeedChoiceDialog(game: game, feeds: feeds));
+    if (chosen == null || !mounted) return;
+    await _picks.pickForGame(game, chosen.id);
+    unawaited(_rematch());
+    if (!mounted) return;
+    setState(() {});
+    await _setPreview(game, chosen);
   }
 
   /// A channel chosen from the game's menu plays in the hero (OK there =
@@ -2499,6 +2531,10 @@ class _SportsScreenState extends State<SportsScreen>
     if (game == null) return;
     if (_isPreviewing(game)) {
       unawaited(_setPreview(null, null));
+      return;
+    }
+    if (_mappedFeeds(game) != null) {
+      unawaited(_activateGame(game));
       return;
     }
     final best = preferredPlaybackChannel(
@@ -5348,6 +5384,69 @@ class _GameCardState extends State<_GameCard> {
 }
 
 // =================================================================== dialogs
+
+/// Both teams mapped to their own feed: the viewer says which one, once.
+class _FeedChoiceDialog extends StatelessWidget {
+  const _FeedChoiceDialog({required this.game, required this.feeds});
+  final SportsGame game;
+  final ({Channel home, Channel away}) feeds;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget choice(
+            {required Key key,
+            required SportsTeam team,
+            required Channel channel,
+            bool autofocus = false,
+            required VoidCallback onTap}) =>
+        ListTile(
+            key: key,
+            autofocus: autofocus,
+            dense: true,
+            minTileHeight: 48,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+            leading: SportsLogo(
+                url: team.logoUrl,
+                size: 24,
+                fallback: team.abbreviation,
+                color: team.color),
+            onTap: onTap,
+            title: Text(team.name,
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w500)),
+            subtitle:
+                Text(channel.name, style: const TextStyle(fontSize: 10.5)));
+    return AlertDialog(
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      scrollable: true,
+      title: Text(tr('Which feed?'),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+      content: SizedBox(
+        width: 380,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(tr('Both teams have their own channel'),
+              style: TextStyle(
+                  color: interfaceColor(context, Colors.white70),
+                  fontSize: 12)),
+          const SizedBox(height: 6),
+          choice(
+            key: const ValueKey('feed-choice-home'),
+            autofocus: true,
+            team: game.home,
+            channel: feeds.home,
+            onTap: () => Navigator.of(context).pop(feeds.home),
+          ),
+          choice(
+            key: const ValueKey('feed-choice-away'),
+            team: game.away,
+            channel: feeds.away,
+            onTap: () => Navigator.of(context).pop(feeds.away),
+          ),
+        ]),
+      ),
+    );
+  }
+}
 
 enum _PickScope { game, first, second }
 

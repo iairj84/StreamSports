@@ -295,6 +295,9 @@ class SportsChannelPicks
           ? teams[seriesKey(g)]
           : teams[teamKey(g, g.first)] ?? teams[teamKey(g, g.second)]);
 
+  /// A pick saved for this fixture only: not a team or series mapping.
+  String? gamePickFor(SportsGame game) => _events[eventKey(game)]?.channelId;
+
   Future<void> pickForSeries(SportsGame g, String channelId) {
     _reloadBeforeEdit();
     teams[seriesKey(g)] = channelId;
