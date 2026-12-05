@@ -368,6 +368,7 @@ today
 Try another day, or add leagues in Sports options.
 Turn off to stop using this playlist. Channels and settings stay saved.
 Turn off With channel to see all games.
+Two feeds · Choose
 TV guide
 TV {slot}
 TVs on this sync ({n})

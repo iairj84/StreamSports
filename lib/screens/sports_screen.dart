@@ -245,6 +245,12 @@ class _SportsScreenState extends State<SportsScreen>
       channel.id == _picks.teamFeedFor(game, game.home) ||
       channel.id == _picks.teamFeedFor(game, game.away);
 
+  /// Two mapped feeds and no answer yet: nothing is decided, so the card and
+  /// the hero say so instead of presenting the home team's feed as the answer
+  /// the viewer gave.
+  bool _awaitingFeed(SportsGame game) =>
+      _chosenFeed(game) == null && _mappedFeeds(game) != null;
+
   /// Both sides of a fixture mapped to different live channels. Opening such a
   /// game plays nothing until the viewer says which feed they want, so the home
   /// team's channel is never chosen for them. A pick for this fixture answers
@@ -2918,6 +2924,7 @@ class _SportsScreenState extends State<SportsScreen>
                     hero == null ? null : _heroMatches(hero, preview),
                 matching: hero != null && _pending(hero),
                 hideScores: _hideScoresFor(hero),
+                chooseFeed: hero != null && _awaitingFeed(hero),
                 showOdds: _showOdds,
                 playing: playing,
                 touch: _touch,
@@ -4235,7 +4242,10 @@ class _SportsScreenState extends State<SportsScreen>
     // A feed chosen from the both-feeds question is what this fixture plays
     // now, unless an explicit pick for the game replaced it.
     final chosen = _picks.gamePickFor(game) == null ? _chosenFeed(game) : null;
-    if (chosen != null && playing?.id != chosen.id) {
+    // Playing or not, the feed chosen here is what this fixture plays. The
+    // home team's mapping below would otherwise name a channel the card is
+    // not on, which is the same lie in reverse.
+    if (chosen != null) {
       return ChannelMatch(chosen, MatchReason.teamFeed, 1000);
     }
     // A saved pick is the viewer's own choice for this team or series, and the
@@ -4261,6 +4271,7 @@ class _SportsScreenState extends State<SportsScreen>
         focusNode: _cardNode(s.cardKey(g)),
         game: g,
         match: _displayedMatch(g, preview),
+        chooseFeed: _awaitingFeed(g),
         matching: _pending(g),
         matchStage: _channelStage,
         matchError: _channelError,
@@ -4444,6 +4455,7 @@ class _SportsScreenState extends State<SportsScreen>
                             focusNode: _cardNode(s.cardKey(g)),
                             game: g,
                             match: _displayedMatch(g, preview),
+                            chooseFeed: _awaitingFeed(g),
                             matching: _pending(g),
                             matchStage: _channelStage,
                             matchError: _channelError,
@@ -4649,6 +4661,7 @@ class _Hero extends StatelessWidget {
       this.narrow = false,
       this.sidebar = false,
       this.compact = false,
+      this.chooseFeed = false,
       this.onVideoTap,
       this.activity,
       this.agenda});
@@ -4656,6 +4669,7 @@ class _Hero extends StatelessWidget {
   final SportsGame? game;
   final List<ChannelMatch>? matches;
   final bool matching,
+      chooseFeed,
       hideScores,
       showOdds,
       playing,
@@ -4718,25 +4732,27 @@ class _Hero extends StatelessWidget {
                       padding: const EdgeInsets.all(8),
                       child: Column(mainAxisSize: MainAxisSize.min, children: [
                         Icon(
-                            channel == null
+                            channel == null || chooseFeed
                                 ? Icons.live_tv
                                 : Icons.play_circle_outline,
                             color: Colors.white54,
                             size: narrow ? 24 : 32),
                         const SizedBox(height: 5),
                         Text(
-                            channel?.name ??
-                                (g == null
-                                    ? tr('Channel preview')
-                                    : matching
-                                        ? tr('Finding channel…')
-                                        : tr('Choose a channel')),
+                            chooseFeed
+                                ? tr('Two feeds · Choose')
+                                : channel?.name ??
+                                    (g == null
+                                        ? tr('Channel preview')
+                                        : matching
+                                            ? tr('Finding channel…')
+                                            : tr('Choose a channel')),
                             textAlign: TextAlign.center,
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                                 color: Colors.white70, fontSize: 12)),
-                        if (channel != null && !narrow)
+                        if (channel != null && !narrow && !chooseFeed)
                           Text(tr('Ready to play'),
                               style: const TextStyle(
                                   color: Colors.white38, fontSize: 11)),
@@ -4934,6 +4950,7 @@ class _GameCard extends StatefulWidget {
     required this.focusNode,
     required this.game,
     required this.match,
+    this.chooseFeed = false,
     required this.matching,
     required this.matchStage,
     this.matchError,
@@ -4965,6 +4982,10 @@ class _GameCard extends StatefulWidget {
   final FocusNode focusNode;
   final SportsGame game;
   final ChannelMatch? match;
+
+  /// Two mapped feeds and no answer yet: the footer asks which one rather than
+  /// naming either as if the viewer had chosen it.
+  final bool chooseFeed;
   final bool matching;
   final ValueListenable<SportsWorkStage?> matchStage;
   final String? matchError;
@@ -5000,11 +5021,13 @@ class _GameCardState extends State<_GameCard> {
     final frameWidth =
         _focused ? tokens.focusBorderWidth : (widget.previewing ? 1.5 : 1.0);
     final frameInset = frameWidth - 1;
-    final channelColor = widget.match == null
-        ? interfaceColor(context, Colors.white54)
-        : widget.match!.isConfident
-            ? scheme.primary
-            : interfaceColor(context, const Color(0xFFE7B76A));
+    final channelColor = widget.chooseFeed
+        ? interfaceColor(context, const Color(0xFFE7B76A))
+        : widget.match == null
+            ? interfaceColor(context, Colors.white54)
+            : widget.match!.isConfident
+                ? scheme.primary
+                : interfaceColor(context, const Color(0xFFE7B76A));
     final g = widget.game;
     final live = g.isLive;
     final showScore = g.state != GameState.pre && !widget.hideScores;
@@ -5355,13 +5378,15 @@ class _GameCardState extends State<_GameCard> {
                         Row(
                           children: [
                             Icon(
-                                widget.match != null
-                                    ? (widget.match!.isConfident
-                                        ? Icons.live_tv
-                                        : Icons.help_outline)
-                                    : widget.matching
-                                        ? Icons.search
-                                        : Icons.add_circle_outline,
+                                widget.chooseFeed
+                                    ? Icons.help_outline
+                                    : widget.match != null
+                                        ? (widget.match!.isConfident
+                                            ? Icons.live_tv
+                                            : Icons.help_outline)
+                                        : widget.matching
+                                            ? Icons.search
+                                            : Icons.add_circle_outline,
                                 size: 13,
                                 color: channelColor),
                             const SizedBox(width: 5),
@@ -5374,31 +5399,34 @@ class _GameCardState extends State<_GameCard> {
                                           widget.hasCheckedCandidates,
                                       color: channelColor)
                                   : Text(
-                                      widget.match == null
-                                          ? 'No channel · Choose'
+                                      widget.chooseFeed
+                                          ? tr('Two feeds · Choose')
                                           // A mapped team channel says so: a
                                           // mapping must never look like an
                                           // unexplained automatic choice.
-                                          : widget.match!.reason ==
-                                                  MatchReason.teamFeed
-                                              ? '${tr('Team channel')} · ${widget.match!.channel.name}'
-                                              : widget.match!.isConfident
-                                                  ? 'Watch · ${widget.match!.channel.name}'
-                                                  : 'Possible · ${widget.match!.channel.name}',
+                                          : widget.match == null
+                                              ? 'No channel · Choose'
+                                              : widget.match!.reason ==
+                                                      MatchReason.teamFeed
+                                                  ? '${tr('Team channel')} · ${widget.match!.channel.name}'
+                                                  : widget.match!.isConfident
+                                                      ? 'Watch · ${widget.match!.channel.name}'
+                                                      : 'Possible · ${widget.match!.channel.name}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                           fontSize: 12,
                                           fontWeight: FontWeight.w700,
-                                          color:
-                                              widget.match?.isConfident == true
-                                                  ? scheme.onSurface
-                                                      .withValues(alpha: .8)
-                                                  : channelColor)),
+                                          color: !widget.chooseFeed &&
+                                                  widget.match?.isConfident ==
+                                                      true
+                                              ? scheme.onSurface
+                                                  .withValues(alpha: .8)
+                                              : channelColor)),
                             ),
                           ],
                         ),
-                        if (widget.match != null)
+                        if (widget.match != null && !widget.chooseFeed)
                           Padding(
                               padding: const EdgeInsets.only(left: 18, top: 1),
                               child: ChannelNowLabel(

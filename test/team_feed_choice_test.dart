@@ -178,6 +178,38 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('two mapped feeds say so until the answer is given',
+      (tester) async {
+    final playback = await pump(tester, {
+      'nhl:h0': 'demo::Seven',
+      'nhl:a': 'demo::Nine',
+    });
+
+    // Nothing is decided yet, so the card may not name the home feed as if it
+    // were the answer.
+    expect(find.text('Two feeds · Choose'), findsWidgets);
+    expect(find.text('Watch · Seven'), findsNothing);
+
+    // Tapping focuses the game, which is what puts it in the hero; the hero
+    // must ask too rather than naming the home feed.
+    await tapCard(tester);
+    expect(find.text('Which feed?'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('sports-channel-box')),
+            matching: find.text('Two feeds · Choose')),
+        findsOneWidget,
+        reason: 'the hero must ask too, not show the home feed');
+    await tester.tap(find.byKey(const ValueKey('feed-choice-away')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(playback.currentChannel?.name, 'Nine');
+    expect(find.text('Two feeds · Choose'), findsNothing);
+    // The card names the feed that is playing, not the home team's mapping.
+    expect(find.text('Team channel · Nine'), findsWidgets);
+    await finish(tester);
+  });
+
   testWidgets('one mapped side plays without asking', (tester) async {
     final playback = await pump(tester, {'nhl:h0': 'demo::Seven'});
 

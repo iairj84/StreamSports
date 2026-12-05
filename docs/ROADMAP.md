@@ -30,8 +30,8 @@ pick". Either the choice becomes a separate, session- or feed-level preference,
 or the spec's rule changes — but shipping Phase 3 on top of 0.2.155's
 behaviour produces a game that cannot be switched.
 
-Status: fixed in the working tree by the session-only `_feedChoices` change
-(not yet released); the spec text still states the rule this item reconciles.
+Status: released in 0.2.156 — the choice is session-only now. The spec text
+still states the rule this item reconciles.
 
 ### 3. Phase 3: the feed swap in the player's scores panel
 
@@ -47,7 +47,7 @@ and the picker shows one feed with no alternatives, including the other mapped
 side. Passing `_rowsFor(game)` makes the menu the natural "change my answer"
 path and closes the plan's own open item about pickers for mapped games.
 
-Status: done in the working tree with #2's change; ships with it.
+Status: released in 0.2.156, with #2's change.
 
 ### 5. Say which feed the card is showing when there are two — new
 
@@ -55,6 +55,9 @@ Before the ask, the both-feeds card and hero show the home channel as if it were
 the answer. "Two feeds · Choose", or the team name next to "Team channel",
 means the card stops implying a decision the viewer has not made. Cheap, and a
 direct consequence of 0.2.155.
+
+Status: built in the working tree — card footer and hero box say "Two feeds ·
+Choose" until the question is answered; not yet released.
 
 ### 6. Propose only teams that actually play — new
 

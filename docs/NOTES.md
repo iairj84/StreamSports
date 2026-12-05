@@ -2303,3 +2303,10 @@ the choice can be changed there - it falls back to the card's own rows while the
 fixture stays unscored, which is why the picker no longer waits for a pass that
 will not run. One mapped side, a channel carrying both sides, or an explicit
 pick still opens without a question.
+
+Before the answer, the card and the hero showed the home team's feed as if it
+were the choice, which is the same misreading the dialog exists to prevent.
+Neither names a channel now: both read "Two feeds · Choose" until the viewer
+answers. `_displayedMatch` also returns the session's feed choice whether or
+not it is playing, because the branch under it named the home mapping, which is
+the wrong channel for a game playing the away feed.
