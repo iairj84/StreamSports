@@ -73,7 +73,17 @@ class SportsMatchBatchPlan {
             ready.any(
                 (g) => !_readyKeys.contains(SportsChannelPicks.eventKey(g))))) {
       _activeReady = true;
-      return ready;
+      // The cohort is compared as a whole - a new live competitor changes what
+      // an open game can match - but an already-answered game is not part of the
+      // work. Returning the whole cohort re-scored a mapped live game every time
+      // another live fixture was pending.
+      _readyKeys = ready.map(SportsChannelPicks.eventKey).toSet();
+      return [
+        for (final game in ready)
+          if (!alreadyComplete
+              .contains(SportsChannelPicks.eventKey(game)))
+            game,
+      ];
     }
     _activeReady = false;
     final later = <SportsGame>[];
@@ -95,8 +105,9 @@ class SportsMatchBatchPlan {
       if (expected[key] case final identity?) _completed[key] = identity;
     }
     if (_activeReady) {
+      // [_readyKeys] was captured for the whole cohort by [next]: an answered
+      // game belongs to the comparison but never to a batch.
       _readyFor = expected;
-      _readyKeys = batch.map(SportsChannelPicks.eventKey).toSet();
     }
   }
 }

@@ -2454,7 +2454,7 @@ class _SportsScreenState extends State<SportsScreen>
     // Playback stays usable even while fresh channel evidence is pending.
     if (_isPreviewing(game)) return _play(_previewChannel!, game: game);
     final best = preferredPlaybackChannel(
-        matches ?? _matches[_gameKey(game)] ?? const [], _channelFilter);
+        matches ?? _rowsFor(game) ?? const [], _channelFilter);
     if (best == null) return _openGame(game, matches);
     await _setPreview(game, best.channel);
   }
@@ -2502,7 +2502,7 @@ class _SportsScreenState extends State<SportsScreen>
       return;
     }
     final best = preferredPlaybackChannel(
-        _matches[_gameKey(game)] ?? const [], _channelFilter);
+        _rowsFor(game) ?? const [], _channelFilter);
     if (best == null) {
       unawaited(_openGame(game));
       return;
@@ -2853,13 +2853,8 @@ class _SportsScreenState extends State<SportsScreen>
                 replays: _replays,
                 standings: _standings || _schedule,
                 game: hero,
-                matches: hero == null
-                    ? null
-                    : _channelFilter == SportsChannelFilter.matched
-                        ? _matches[_gameKey(hero)]
-                            ?.where((m) => m.isConfident)
-                            .toList()
-                        : _matches[_gameKey(hero)],
+                matches:
+                    hero == null ? null : _heroMatches(hero, preview),
                 matching: hero != null && _pending(hero),
                 hideScores: _hideScoresFor(hero),
                 showOdds: _showOdds,
@@ -4133,6 +4128,24 @@ class _SportsScreenState extends State<SportsScreen>
       });
     }
     return KeyEventResult.handled;
+  }
+
+  /// The rows a card, the preview and a tap act on. A game answered by a saved
+  /// pick or a Team mapping is never re-scored, so with no scored rows these
+  /// fall back to the channel the card shows instead of going blank.
+  List<ChannelMatch>? _rowsFor(SportsGame game) {
+    final scored = _matches[_gameKey(game)];
+    if (scored != null && scored.isNotEmpty) return scored;
+    final shown = _displayedMatch(game, _previewGame);
+    return shown == null ? scored : [shown];
+  }
+
+  List<ChannelMatch>? _heroMatches(SportsGame hero, SportsGame? preview) {
+    final rows = _rowsFor(hero);
+    if (rows == null) return null;
+    return _channelFilter == SportsChannelFilter.matched
+        ? rows.where((m) => m.isConfident).toList()
+        : rows;
   }
 
   ChannelMatch? _displayedMatch(SportsGame game, SportsGame? preview,

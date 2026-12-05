@@ -102,6 +102,18 @@ void main() {
     expect(recheck.next(games, expected, now).map((g) => g.id), ['live']);
   });
 
+  test('an answered live game is not re-scored beside an unanswered one', () {
+    final games = [game('mapped', live: true), game('open', live: true)];
+    final expected = ids(games);
+    final plan = SportsMatchBatchPlan(alreadyComplete: {'eng.1:mapped'});
+
+    // The live cohort is compared as a whole, but only the unanswered game is
+    // work: a mapping already answers the other one.
+    expect(plan.next(games, expected, now).map((g) => g.id), ['open']);
+    plan.complete(plan.next(games, expected, now), expected);
+    expect(plan.next(games, expected, now), isEmpty);
+  });
+
   test(
       'a previously checked upcoming fixture joins the live cohort at its boundary',
       () {
