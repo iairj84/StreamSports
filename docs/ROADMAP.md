@@ -3,6 +3,110 @@
 Planned work, newest thinking first. Nothing here is a date or a promise; it is
 where the next changes are heading and what already constrains them.
 
+## Team-channel mapping: the ranked follow-up list (0.2.155)
+
+Ranked by what most puts 0.2.155's value at risk first, then the planned work,
+then polish. Nothing started.
+
+### 1. Device pass on the whole mapping story — verification, not a feature
+
+Phases 1–2 and the both-feeds dialog have only ever run in widget tests. Worth
+doing: the mapping screen's names/fold, Apply/Skip/Clear, an already-mapped card
+on a cold open, Live/Plus/Feed not being proposed, which feed the dialog focuses
+first on a remote, and the reload measurement the design gates on
+(`restore hit=`, `pass=`, `batch=done`, `guide=`). That measurement decides
+whether Phase 2's speed story is real or whether it is "the marker only" — and
+right now nobody has seen any of this on a TV.
+
+### 2. Settle the both-feeds choice against "no persisted pick"
+
+Real collision, worth doing first among the code items. The dialog as shipped in
+0.2.155 saves the answer with `pickForGame`, but the spec says Phase 3's swap
+must not persist a pick because "a game pick outranks team feeds and would
+freeze the swap for that fixture forever". As built, one tap on the dialog
+freezes that fixture: the swap could never move it, a later re-mapping of that
+team would be ignored, and the card changes from "Team channel" to "Your
+pick". Either the choice becomes a separate, session- or feed-level preference,
+or the spec's rule changes — but shipping Phase 3 on top of 0.2.155's
+behaviour produces a game that cannot be switched.
+
+Status: fixed in the working tree by the session-only `_feedChoices` change
+(not yet released); the spec text still states the rule this item reconciles.
+
+### 3. Phase 3: the feed swap in the player's scores panel
+
+Planned, now higher value. The dialog forces the choice before kick-off, and a
+wrong guess currently has no in-play remedy — exit, hold the card, open the
+full menu. One "Feeds 49ers ▸ Eagles" row re-tuning playback is the design's
+escape hatch and the reason both mapped sides emit rows at all.
+
+### 4. The hold-OK menu should list both mapped feeds
+
+An answered game has no scored rows, so `_openGame` passes a single `titleMatch`
+and the picker shows one feed with no alternatives, including the other mapped
+side. Passing `_rowsFor(game)` makes the menu the natural "change my answer"
+path and closes the plan's own open item about pickers for mapped games.
+
+Status: done in the working tree with #2's change; ships with it.
+
+### 5. Say which feed the card is showing when there are two — new
+
+Before the ask, the both-feeds card and hero show the home channel as if it were
+the answer. "Two feeds · Choose", or the team name next to "Team channel",
+means the card stops implying a decision the viewer has not made. Cheap, and a
+direct consequence of 0.2.155.
+
+### 6. Propose only teams that actually play — new
+
+The exercise's whole point is removing ~120 rows of manual labour; proposing the
+teams in the visible/next window (plus an "all followed teams" switch) turns a
+league scan into a dozen reviewed rows, with the same strict-equality rule.
+
+### 7. A "wrong channel" exit in the moment — new
+
+Today a bad mapping is only fixable in the mapping screen (or by an unrelated
+reset). One action in the picker — "Use the other feed" / "Stop using this
+team channel" — covers the case the marker exists to make visible.
+
+### 8. Show mappings that no longer resolve — new
+
+A mapping whose channel left the playlists, or that was synced from another TV's
+playlist, falls back silently: the tested behaviour is right, but invisible. A
+"needs a channel" row in the mapping screen's saved section makes "why is this
+game not on the team channel" answerable without a log.
+
+### 9. Don't prime the guide for a fully answered batch — new, measurable
+
+`matchDay` still runs its batch-wide title query once even when every fixture is
+a mapped feed (the Phase 2 test saw one query for a fully mapped fixture).
+Skipping it when the batch holds no unanswered game is a real, easily measured
+cut on the reload path Phase 2 was built for.
+
+### 10. Carry the team on the match, not in `detail` — Phase 3 prereq
+
+`ChannelMatch.detail` is a display string holding the team name; the dialog
+works around it by reading picks directly, but the swap needs to know which row
+is home and which is away. A team id field keeps Phase 3 from string-matching a
+label.
+
+### 11. Coverage meter and undo on the mapping screen — new
+
+"12 of 32 mapped, 3 without a channel" tells the viewer whether running the
+exercise on another league is worth it, and one undo for Clear all/Apply matters
+because these rows are household-wide and synced — a mistaken Clear all across
+five leagues is slow to rebuild.
+
+### 12. Documentation truth-up — cheap
+
+The team-channel spec still reads "Status: awaiting approval (nothing built)"
+while Phases 1–2 are built and shipped, and neither doc mentions the
+both-feeds dialog. Reconciling it with #2's decision is what keeps the next
+session from re-deriving the rules.
+
+If only one thing is done next, it is #1: everything above is a judgement made
+from tests rather than from a TV. #2 is the one to fix before #3 ships, not
+after.
+
 ## Release channels: beta first, then promote (shipped)
 
 Two channels share one build. Every cut ships from the `beta` branch as a
