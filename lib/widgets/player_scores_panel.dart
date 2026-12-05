@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/l10n.dart';
+import '../models/channel.dart';
 import '../models/sports.dart';
 import '../models/surface_style.dart';
 import '../services/app_preferences.dart';
@@ -14,6 +16,7 @@ import '../services/sports_service.dart';
 import '../services/storage_service.dart';
 import '../utils/interface_colors.dart';
 import '../utils/sports_fixture_presentation.dart';
+import '../utils/sports_team_feeds.dart';
 import '../utils/time_format.dart';
 import 'sports_filter_picker.dart';
 import '../utils/tv_theme.dart';
@@ -32,6 +35,8 @@ class PlayerScoresPanel extends StatefulWidget {
       required this.onClose,
       required this.onPlay,
       this.watchingGame,
+      this.watchedChannel,
+      this.onSwapFeed,
       this.scores});
 
   /// Injected for tests; production uses the shared singleton.
@@ -46,6 +51,14 @@ class PlayerScoresPanel extends StatefulWidget {
   /// The game currently playing, when the viewer tuned it from this app. The
   /// row opens on that card instead of the first one.
   final SportsGame? watchingGame;
+
+  /// The channel that game is playing now, when the host knows it: the feeds
+  /// row marks the one on screen.
+  final Channel? watchedChannel;
+
+  /// Switch the watched game to its other mapped feed. Null where the host
+  /// cannot retune; the row then only reports which feed is on.
+  final ValueChanged<Channel>? onSwapFeed;
 
   @override
   State<PlayerScoresPanel> createState() => _PlayerScoresPanelState();
@@ -91,6 +104,9 @@ class _PlayerScoresPanelState extends State<PlayerScoresPanel> {
   bool _loading = true;
   String? _error;
 
+  /// Both mapped feeds of the game being watched, when it has two.
+  ({Channel home, Channel away})? _watchedFeeds;
+
   @override
   void initState() {
     super.initState();
@@ -127,8 +143,48 @@ class _PlayerScoresPanelState extends State<PlayerScoresPanel> {
         involves: _follows?.involves ?? (_) => false,
       );
 
+  /// The two feeds of the game on screen, or null when it has one, none, or a
+  /// saved game pick that answers it already.
+  ({Channel home, Channel away})? _resolveWatchedFeeds(StorageService storage) {
+    final watched = widget.watchingGame;
+    if (watched == null) return null;
+    final picks = SportsChannelPicks.load(storage);
+    if (picks.gamePickFor(watched) != null) return null;
+    return mappedTeamFeeds(watched, picks, context.read<PlaylistManager>());
+  }
+
+  /// The feed to switch to when [game] is the one being watched, or null when
+  /// there is nothing to swap: another game, one mapped side, or a channel that
+  /// is neither feed.
+  Channel? _swapTargetFor(SportsGame? game) {
+    final feeds = _watchedFeeds;
+    final watched = widget.watchingGame;
+    if (feeds == null || watched == null || game == null) return null;
+    if (game.id != watched.id ||
+        game.league.espnPath != watched.league.espnPath) {
+      return null;
+    }
+    final playing = widget.watchedChannel?.id;
+    if (playing == feeds.home.id) return feeds.away;
+    if (playing == feeds.away.id) return feeds.home;
+    return null;
+  }
+
+  /// OK on a game tunes it; on the game already on screen it swaps to the other
+  /// mapped feed, which is what the feeds row under the cards advertises.
+  void _activate(SportsGame game) {
+    final swap = _swapTargetFor(game);
+    final onSwap = widget.onSwapFeed;
+    if (swap != null && onSwap != null) {
+      onSwap(swap);
+      return;
+    }
+    widget.onPlay(game);
+  }
+
   Future<void> _load() async {
     final storage = context.read<StorageService>();
+    _watchedFeeds = _resolveWatchedFeeds(storage);
     _follows = SportsFollows.load(storage);
     _hideScores = storage.getSportsHideScores();
     _hideMyTeamsScores = storage.getSportsHideMyTeamsScores();
@@ -300,7 +356,7 @@ class _PlayerScoresPanelState extends State<PlayerScoresPanel> {
       return KeyEventResult.handled;
     }
     if ([LogicalKeyboardKey.select, LogicalKeyboardKey.enter].contains(key)) {
-      if (_index < games.length) widget.onPlay(games[_index]);
+      if (_index < games.length) _activate(games[_index]);
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.escape) {
@@ -384,7 +440,7 @@ class _PlayerScoresPanelState extends State<PlayerScoresPanel> {
         focusNode: _cards[index],
         borderRadius: BorderRadius.circular(
             tokens.isModern ? tokens.blockRadius : 4),
-        onTap: () => widget.onPlay(game),
+        onTap: () => _activate(game),
         onFocusChange: (hasFocus) {
           if (hasFocus) setState(() => _index = index);
         },
@@ -461,6 +517,66 @@ class _PlayerScoresPanelState extends State<PlayerScoresPanel> {
     );
   }
 
+  /// Which of the two mapped feeds is on, and that OK switches when the card
+  /// for the game being watched has focus. The chips are labels, not focus
+  /// targets: the remote stays on the cards, where OK already means "tune this
+  /// game" and here means "switch its feed".
+  Widget _feedsRow(({Channel home, Channel away}) feeds, List<SportsGame> games,
+      Color muted) {
+    final watched = widget.watchingGame!;
+    final playing = widget.watchedChannel?.id;
+    final focused = _index < games.length ? games[_index] : null;
+    final canSwap = _swapTargetFor(focused) != null && widget.onSwapFeed != null;
+    return Padding(
+      padding: const EdgeInsets.only(top: 7, left: 2),
+      child: Row(children: [
+        Text(tr('Feeds'),
+            style: TextStyle(
+                fontSize: 9,
+                letterSpacing: 1.2,
+                fontWeight: FontWeight.w700,
+                color: muted)),
+        const SizedBox(width: 8),
+        _feedChip(watched.home.shortName, feeds.home,
+            on: feeds.home.id == playing, muted: muted),
+        const SizedBox(width: 6),
+        _feedChip(watched.away.shortName, feeds.away,
+            on: feeds.away.id == playing, muted: muted),
+        const Spacer(),
+        if (canSwap)
+          Text(tr('OK switches'),
+              style:
+                  TextStyle(fontSize: 9.5, color: muted.withValues(alpha: .8))),
+      ]),
+    );
+  }
+
+  Widget _feedChip(String name, Channel channel,
+      {required bool on, required Color muted}) {
+    final scheme = Theme.of(context).colorScheme;
+    final chip = Container(
+      key: ValueKey('feed-chip-${channel.id}'),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(lookTokens(context).shapeFor(10)),
+          color: on ? scheme.primary.withValues(alpha: .22) : Colors.transparent,
+          border: Border.all(
+              color: on
+                  ? scheme.primary
+                  : interfaceColor(context, Colors.white24))),
+      child: Text(name,
+          style: TextStyle(
+              fontSize: 10,
+              fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+              color: on ? Colors.white : muted)),
+    );
+    // A touch or mouse viewer can pick the feed here; a remote uses OK on the
+    // card, which is where the hint points.
+    if (on || widget.onSwapFeed == null) return chip;
+    return GestureDetector(
+        onTap: () => widget.onSwapFeed!(channel), child: chip);
+  }
+
   @override
   Widget build(BuildContext context) {
     final muted = interfaceColor(context, Colors.white54);
@@ -535,6 +651,8 @@ class _PlayerScoresPanelState extends State<PlayerScoresPanel> {
                   },
                 ),
               ),
+            if (_watchedFeeds != null && games.isNotEmpty)
+              _feedsRow(_watchedFeeds!, games, muted),
           ]),
         ),
       ),

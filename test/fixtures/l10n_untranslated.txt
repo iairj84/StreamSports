@@ -99,6 +99,7 @@ Extra buttons
 extra live video kept on hand so short dropouts pass unnoticed. Applies from the next channel.
 Favorites, sports picks, channel names and settings follow the household. No account — one TV shows a code, the others type it. Point your phone camera at the code to copy it or send it to someone near the other TV. Playlists join in at the next launch so nothing interrupts what is playing.
 File under…
+Feeds
 Fill missing listings
 Finding channel…
 Finding {game}…
@@ -185,6 +186,7 @@ On-demand seeking
 One StreamSports-organised list for every playlist that carries a category: guides, Sports and Movies together instead of one set per playlist.
 One URL per line — every guide is refreshed
 Only for remotes with spare buttons beyond the D-pad. Choose an action, then press the button. These work in Live TV.
+OK switches
 Open-source licences
 Organised Live TV folders
 Pair with phone instead

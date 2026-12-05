@@ -2310,3 +2310,15 @@ Neither names a channel now: both read "Two feeds · Choose" until the viewer
 answers. `_displayedMatch` also returns the session's feed choice whether or
 not it is playing, because the branch under it named the home mapping, which is
 the wrong channel for a game playing the away feed.
+
+Phase 3's swap is a labelled row under the scores panel's cards, not another
+focus target. That panel's D-pad already means Left/Right walks games, Up/Down
+changes scope and OK tunes the focused game; a second focus group inside it
+would have to steal one of those keys, and on a remote a stolen arrow is worse
+than a slightly unusual OK. So the row names both feeds and marks the one on
+screen, and OK on the game already playing switches it to the other feed
+instead of re-matching. The "OK switches" hint only shows while that card has
+focus, and a touch or mouse viewer can tap the other chip. The swap is
+session-only and lives in the player: no `pickForGame`, so leaving playback,
+zapping away or a restart all forget it, and a saved game pick still wins over
+the feeds and hides the row.

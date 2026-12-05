@@ -294,6 +294,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
+  /// Retune to the game's other mapped feed, asked for from the scores panel.
+  /// Session-only like the Sports board's answer: a game pick outranks team
+  /// feeds and would freeze this fixture's feeds for good.
+  Future<void> _swapFeed(Channel channel) async {
+    await _playback.play(channel);
+    if (!mounted) return;
+    setState(() => _watchedGameChannelId = channel.id);
+  }
+
   void _openPanel({bool search = false}) {
     _hideTimer?.cancel();
     setState(() {
@@ -1076,6 +1085,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                             channel.id
                                         ? _watchedGame
                                         : null,
+                                    watchedChannel: channel,
+                                    onSwapFeed: (feed) =>
+                                        unawaited(_swapFeed(feed)),
                                     onPlay: (game) =>
                                         unawaited(_playScoreGame(game)))),
 

@@ -40,6 +40,10 @@ wrong guess currently has no in-play remedy — exit, hold the card, open the
 full menu. One "Feeds 49ers ▸ Eagles" row re-tuning playback is the design's
 escape hatch and the reason both mapped sides emit rows at all.
 
+Status: built in the working tree — the scores panel shows a Feeds row for the
+game being watched, and OK on that game's card switches feeds; not yet
+released.
+
 ### 4. The hold-OK menu should list both mapped feeds
 
 An answered game has no scored rows, so `_openGame` passes a single `titleMatch`

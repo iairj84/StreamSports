@@ -23,6 +23,7 @@ import '../widgets/sports_hero_details.dart';
 import '../widgets/sports_preview_agenda.dart';
 import '../widgets/sports_toolbar_navigation.dart';
 import '../utils/sports_time_filter.dart';
+import '../utils/sports_team_feeds.dart';
 import '../utils/sports_scroll_anchor.dart';
 import '../utils/sports_calendar.dart';
 import '../services/sports_match_session.dart';
@@ -257,13 +258,7 @@ class _SportsScreenState extends State<SportsScreen>
   /// the question already.
   ({Channel home, Channel away})? _mappedFeeds(SportsGame game) {
     if (_picks.gamePickFor(game) != null) return null;
-    final playlist = context.read<PlaylistManager>();
-    final homeId = _picks.teamFeedFor(game, game.home);
-    final awayId = _picks.teamFeedFor(game, game.away);
-    final home = homeId == null ? null : playlist.liveChannelById(homeId);
-    final away = awayId == null ? null : playlist.liveChannelById(awayId);
-    if (home == null || away == null || home.id == away.id) return null;
-    return (home: home, away: away);
+    return mappedTeamFeeds(game, _picks, context.read<PlaylistManager>());
   }
 
   /// An event whose answer is already known without scoring: a saved pick that
@@ -2948,7 +2943,10 @@ class _SportsScreenState extends State<SportsScreen>
         onFullscreen: () {
           final channel = context.read<PlaybackService>().currentChannel;
           if (channel != null) {
-            PlayerScreen.open(Navigator.of(context), channel);
+            // The game travels with the channel: without it the player cannot
+            // offer its two feeds, which is the only way to fix a wrong one
+            // without coming back here.
+            PlayerScreen.open(Navigator.of(context), channel, game: preview);
           }
         },
         child: PopScope(
