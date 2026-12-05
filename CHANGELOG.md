@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.154 — 4 December 2026
+
+- A mapped live game is no longer re-scored on reload just because another live game has no answer yet, and its preview and a tap use the channel its card shows while it is unscored.
+- A saved Team mapping now shows up as the game's channel without the matcher scoring that game at all, labelled "Team channel" on the card and in the channel picker. A rejected suggestion and a mapping whose channel has left the playlists both still fall back to ordinary matching.
+
 ## 0.2.153 — 4 December 2026
 
 - Reloading Sports no longer re-checks games that already have a channel: a saved team, series or game channel counts as answered straight away, so a restart goes to the cards instead of starting the channel search again.
