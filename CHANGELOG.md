@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.160 — 5 December 2026
+
+- A guide that failed while every other guide updated is now retried on its own, about 45 minutes later, instead of waiting out the refresh interval: one provider hiccup no longer costs half a day of listings. The retry downloads only the guide that failed - the guides that worked, and the extra gap-filling guides, are left alone.
+- The TV guide now says "Updating TV guide…" in its top corner while a refresh is running, including the "Filling guide gaps" phase, so a guide that keeps its old listings while it downloads no longer looks like one that stopped updating.
+- A guide row with no listings yet says "Loading guide…" while the first download is still running, rather than showing nothing until it finishes.
+
 ## 0.2.159 — 4 December 2026
 
 - The Team mapping exercise now proposes only the teams that actually play: the ones with a fixture in the next three days, plus any team you already mapped, plus any team whose game started last night and is still running. "Show all N teams" brings back the full roster, and Apply all still writes only the rows on screen.
