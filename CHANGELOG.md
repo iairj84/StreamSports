@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.162 — 5 December 2026
+
+- Sports event cards on a wide screen no longer draw the overflow stripe over the "what's on that channel now" line: once a game had a suggestion the landscape card was 7 px shorter than its own contents, and is now tall enough for them.
+
 ## 0.2.161 — 5 December 2026
 
 - Live games in the Sports hub are named in a fraction of a second instead of after the guide snapshot is built: the early pass that matches on channel names no longer builds and ships a snapshot it is not allowed to score. On a test catalogue of 4,000 channels the first live row appeared in about 55 ms instead of 3.0 s.
