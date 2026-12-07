@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.171 — 7 December 2026
+
+- Settings now has a Sports card: your leagues, My Teams, team channels, scores, betting lines and card size in one place, instead of only inside the Sports hub.
+- One switch hides the Sports hub from the TV menu and the phone tab bar. Nothing is deleted: your leagues, teams and channel picks stay saved for when you turn it back on.
+- The Sports hub follows those settings when you come back from Settings and when the app resumes, so a change made from your phone shows up without a restart. A hub hidden while you were in Settings closes itself.
+
 ## 0.2.170 — 6 December 2026
 
 - Fixed: a playlist refresh could fail outright when the Xtream probe's own saved state could not be read - a cache directory the app cannot open, for instance. The probe is best-effort now: it asks nothing, and the refresh it belongs to carries on.
