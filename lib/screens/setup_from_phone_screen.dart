@@ -1,16 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/l10n.dart';
 import '../models/playlist_profile.dart';
+import '../models/sports.dart';
 import '../services/app_preferences.dart';
 import '../services/app_update_service.dart';
 import '../services/epg_service.dart';
 import '../services/phone_pairing_service.dart';
 import '../services/phone_settings.dart';
 import '../services/playlist_manager.dart';
+import '../services/sports_follows.dart';
+import '../services/sports_standings_service.dart';
 import '../services/stalker_portal_service.dart';
 import '../services/storage_service.dart';
 import '../utils/tv_theme.dart';
@@ -39,6 +43,64 @@ class _SetupFromPhoneScreenState extends State<SetupFromPhoneScreen> {
   final FocusNode _toggleFocus = FocusNode(debugLabel: 'setup-phone-toggle');
 
   bool _applying = false;
+
+  /// The phone form's team list, built once from ESPN's directory for the
+  /// leagues a first-run viewer is most likely to look for. Null until it
+  /// arrives, and null for good when the fetch fails: the page then leaves the
+  /// step out rather than offering a list that cannot reach the TV.
+  String? _teamsJson;
+
+  static const List<String> _setupTeamLeagues = [
+    'nfl',
+    'nba',
+    'mlb',
+    'nhl',
+    'college-football',
+    'basketball.mens-college-basketball',
+    'eng.1',
+    'usa.1',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadTeamDirectory());
+  }
+
+  Future<void> _loadTeamDirectory() async {
+    final leagues = <SportsLeague>[
+      for (final id in _setupTeamLeagues)
+        if (sportsLeagueById(id) case final league?) league,
+    ];
+    final service = SportsStandingsService.instance;
+    final rows = <Map<String, String>>[];
+    try {
+      final directories = await Future.wait(
+          [for (final league in leagues) service.teamDirectory(league)]);
+      for (var i = 0; i < leagues.length; i++) {
+        // Per league, not overall: a sport with hundreds of clubs (college
+        // football) would otherwise fill the list and leave the last leagues
+        // with none.
+        var added = 0;
+        for (final table in directories[i].tables) {
+          for (final row in table.rows) {
+            if (added >= 700) break;
+            added++;
+            rows.add({
+              'l': leagues[i].id,
+              'ln': leagues[i].shortName,
+              't': row.team.id,
+              'n': row.team.name,
+            });
+          }
+        }
+      }
+    } catch (e) {
+      debugPrint('Setup team directory failed: ${e.runtimeType}');
+    }
+    if (!mounted) return;
+    setState(() => _teamsJson = rows.isEmpty ? null : jsonEncode(rows));
+  }
 
   @override
   void dispose() {
@@ -74,6 +136,15 @@ class _SetupFromPhoneScreenState extends State<SetupFromPhoneScreen> {
       // playlist plus whichever preferences the phone offered.
       await applyPhoneSettings(result.settings,
           prefs: prefs, storage: storage, update: update);
+
+      // Before the playlist loads, so the first Sports paint already has a My
+      // Teams row and the Live Sports category knows its clubs.
+      if (result.followedTeams.isNotEmpty) {
+        final follows = SportsFollows.load(storage);
+        for (final team in result.followedTeams) {
+          await follows.follow(team.league, team.team, name: team.name);
+        }
+      }
 
       if (result.mode == 'settings') {
         // Blank playlist on the setup page: the look choices arrived alone
@@ -207,6 +278,7 @@ class _SetupFromPhoneScreenState extends State<SetupFromPhoneScreen> {
                   constraints: const BoxConstraints(maxWidth: 820),
                   child: PhonePairPanel(
                     kind: PairingKind.setup,
+                    teamsJson: () => _teamsJson,
                     toggleFocusNode: _toggleFocus,
                     onResult: _apply,
                   ),

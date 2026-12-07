@@ -21,6 +21,7 @@ class PhonePairPanel extends StatefulWidget {
     required this.onResult,
     this.kind = PairingKind.playlist,
     this.channels,
+    this.teamsJson,
     this.backupList,
     this.backupBytes,
     this.backupRestore = false,
@@ -38,6 +39,10 @@ class PhonePairPanel extends StatefulWidget {
   /// the TV's own Wi-Fi. The relay cannot carry the list, so that kind is
   /// LAN-only and its toggle is hidden.
   final List<Map<String, String>> Function()? channels;
+
+  /// [PairingKind.setup]: JSON for the form's team list, built from this
+  /// device's own directory. Null leaves that step off the phone page.
+  final String? Function()? teamsJson;
 
   /// [PairingKind.backup]: the backups the phone may download, and how to read
   /// one. Both travel over the TV's own Wi-Fi, never the relay.
@@ -93,6 +98,7 @@ class _PhonePairPanelState extends State<PhonePairPanel> {
     final session = PhonePairingSession(
         kind: widget.kind,
         channels: widget.channels,
+        teamsJson: widget.teamsJson,
         backupList: widget.backupList,
         backupBytes: widget.backupBytes,
         backupRestore: widget.backupRestore,

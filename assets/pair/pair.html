@@ -395,6 +395,25 @@
   @media (prefers-reduced-motion: reduce) {
     * { transition:none !important; }
   }
+  /* The setup form's team list: a searchable multi-select that scrolls on a
+     phone rather than pushing "Send to TV" off the screen. */
+  .team-list {
+    max-height: 280px; overflow-y: auto; margin-top: 2px;
+    border-top: 1px solid var(--hairline);
+  }
+  .team-list label {
+    display: flex; align-items: center; gap: 10px; padding: 9px 2px;
+    border-bottom: 1px solid var(--hairline); cursor: pointer;
+  }
+  .team-list input {
+    width: 20px; height: 20px; flex: none; accent-color: var(--select);
+  }
+  .team-list .team-league {
+    margin-left: auto; font-size: 12px; color: var(--muted);
+  }
+  .team-list label[hidden] { display: none; }
+  .team-empty { padding: 10px 2px; color: var(--muted); font-size: 13px; }
+  .team-empty[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -568,6 +587,16 @@
           </div>
           <label class="switch"><span>24-hour clock</span><input type="checkbox" id="setup-clock"></label>
           <label class="switch"><span>Hide scores on sports cards</span><input type="checkbox" id="setup-scores"></label>
+        </div>
+
+        <div class="card" id="setup-teams-card" hidden>
+          <p class="section-label">Teams you follow</p>
+          <p class="hint" style="margin-top:0">Their games come first in Sports, and the guide keeps a Live Sports row for the clubs you pick.</p>
+          <div class="field">
+            <label for="setup-team-search">Find a team</label>
+            <input id="setup-team-search" type="search" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. Eagles">
+          </div>
+          <div class="team-list" id="setup-team-list"></div>
         </div>
 
         <div class="card">
@@ -871,6 +900,10 @@
     $("brand-chip").textContent = "Send a link";
     document.title = "StreamSports · Send a link";
   }
+  // Filled by buildTeamList() from window.SS_TEAMS; declared here because
+  // the setup block runs before the helpers below are reached.
+  var teamRows = [];
+  var teamEmpty = null;
   var setupUpdate = "stable";
   if (setupKind) {
     // One scan sets the whole device up: playlist, look and update channel.
@@ -893,6 +926,7 @@
     if (surfaceSelect) surfaceSelect.addEventListener("change", paintFromForm);
     // Reveal the content choices the initial mode would otherwise hide.
     setMode("xtream");
+    buildTeamList();
   }
   if (settingsKind) {
     // Settings alone: no playlist fields at all, so a later preference change
@@ -1064,7 +1098,71 @@
         return "Choose at least one kind of content.";
       }
     }
+    var teams = chosenTeams();
+    if (teams.length) {
+      return {
+        v: 1, mode: "setup", playlist: playlist, settings: settings,
+        teams: teams
+      };
+    }
     return { v: 1, mode: "setup", playlist: playlist, settings: settings };
+  }
+
+  // ------------------------------------------------------------- setup teams
+
+  function chosenTeams() {
+    return teamRows.filter(function (row) { return row.input.checked; })
+      .map(function (row) { return { l: row.league, t: row.id, n: row.name }; });
+  }
+
+  function filterTeams(query) {
+    var q = (query || "").trim().toLowerCase();
+    var shown = 0;
+    teamRows.forEach(function (row) {
+      var hit = !q || row.search.indexOf(q) >= 0;
+      row.label.hidden = !hit;
+      if (hit) shown++;
+    });
+    if (teamEmpty) teamEmpty.hidden = shown > 0;
+  }
+
+  // Only the TV can supply this list (the relay serves the asset itself), so
+  // the whole step stays hidden until window.SS_TEAMS arrives.
+  function buildTeamList() {
+    var teams = Array.isArray(window.SS_TEAMS) ? window.SS_TEAMS : [];
+    var list = $("setup-team-list");
+    var card = $("setup-teams-card");
+    if (!list || !card || !teams.length) return;
+    card.hidden = false;
+    teamEmpty = document.createElement("p");
+    teamEmpty.className = "team-empty";
+    teamEmpty.textContent = "No team matches that name.";
+    teamEmpty.hidden = true;
+    teams.forEach(function (team) {
+      if (!team || !team.t || !team.n) return;
+      var label = document.createElement("label");
+      var input = document.createElement("input");
+      input.type = "checkbox";
+      input.value = team.t;
+      var name = document.createElement("span");
+      name.textContent = team.n;
+      label.appendChild(input);
+      label.appendChild(name);
+      if (team.ln) {
+        var league = document.createElement("span");
+        league.className = "team-league";
+        league.textContent = team.ln;
+        label.appendChild(league);
+      }
+      list.appendChild(label);
+      teamRows.push({
+        input: input, label: label, id: team.t, league: team.l || "",
+        name: team.n,
+        search: (team.n + " " + (team.ln || "")).toLowerCase()
+      });
+    });
+    list.appendChild(teamEmpty);
+    $("setup-team-search").oninput = function () { filterTeams(this.value); };
   }
 
   // ---------------------------------------------------------------- settings

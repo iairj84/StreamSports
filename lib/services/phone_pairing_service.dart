@@ -46,6 +46,7 @@ class PairingResult {
     this.m3uUrl = '',
     this.epgUrl = '',
     this.renames = const [],
+    this.followedTeams = const [],
     this.backupName = '',
     this.backupData = '',
     this.portalUrl = '',
@@ -74,6 +75,11 @@ class PairingResult {
   /// Set when [mode] is 'names': what the phone typed for each channel id.
   final List<({String id, String name})> renames;
 
+  /// Set when the phone sent a setup payload: the teams it picked to follow,
+  /// as (league id, team id, display name). Empty means it picked none, which
+  /// leaves My Teams exactly as it was.
+  final List<({String league, String team, String name})> followedTeams;
+
   /// Set when [mode] is 'backup': the file's name and its base64 contents.
   final String backupName;
   final String backupData;
@@ -99,7 +105,9 @@ class PairingResult {
   final bool fromSetup;
 
   PairingResult copyWith(
-          {Map<String, String>? settings, bool? fromSetup}) =>
+          {Map<String, String>? settings,
+          bool? fromSetup,
+          List<({String league, String team, String name})>? followedTeams}) =>
       PairingResult(
         mode: mode,
         link: link,
@@ -120,6 +128,7 @@ class PairingResult {
         includeMovies: includeMovies,
         includeSeries: includeSeries,
         settings: settings ?? this.settings,
+        followedTeams: followedTeams ?? this.followedTeams,
         fromSetup: fromSetup ?? this.fromSetup,
       );
 
@@ -135,6 +144,28 @@ class PairingResult {
       final trimmed = value.trim().toLowerCase();
       if (trimmed.isEmpty || trimmed.length > 40) continue;
       chosen[key] = trimmed;
+    }
+    return chosen;
+  }
+
+  /// The teams a setup payload may follow, capped and length-checked like
+  /// everything else the page sends. A page that omits the list, or sends
+  /// something malformed, simply follows nobody.
+  static List<({String league, String team, String name})> _chosenTeams(
+      Object? raw) {
+    if (raw is! List) return const [];
+    final chosen = <({String league, String team, String name})>[];
+    for (final entry in raw.take(80)) {
+      if (entry is! Map) continue;
+      final league = entry['l'];
+      final team = entry['t'];
+      final name = entry['n'];
+      if (league is! String || team is! String || name is! String) continue;
+      final l = league.trim(), t = team.trim(), n = name.trim();
+      if (l.isEmpty || t.isEmpty || n.isEmpty) continue;
+      if (l.length > 60 || t.length > 40 || n.length > 80) continue;
+      if (chosen.any((c) => c.league == l && c.team == t)) continue;
+      chosen.add((league: l, team: t, name: n));
     }
     return chosen;
   }
@@ -161,7 +192,9 @@ class PairingResult {
         return null;
       }
       return inner.copyWith(
-          settings: _chosenSettings(json['settings']), fromSetup: true);
+          settings: _chosenSettings(json['settings']),
+          followedTeams: _chosenTeams(json['teams']),
+          fromSetup: true);
     }
     // Settings alone: no playlist, so the same page can be opened from
     // Settings years after the first scan. Nothing to apply is not a result.
@@ -260,6 +293,7 @@ class PhonePairingSession {
       {this.lifetime = const Duration(minutes: 10),
       this.kind = PairingKind.playlist,
       this.channels,
+      this.teamsJson,
       this.backupList,
       this.backupBytes,
       this.backupRestore = false,
@@ -277,7 +311,12 @@ class PhonePairingSession {
   /// can carry a phone's upload but cannot hand it this list.
   final List<Map<String, String>> Function()? channels;
 
-  /// [PairingKind.backup]: one entry per saved backup, as `{name, bytes, at}`.
+  /// The setup form's team list, as JSON built from this device's own
+  /// directory. Absent on the relay, which serves the asset itself, so the page
+  /// leaves that step out there.
+  final String? Function()? teamsJson;
+
+  /// [PairingKind.backup]: the backups the phone may download, and how to read
   /// Served over the TV's LAN server only, like [channels], because the relay
   /// cannot hand files back to a phone.
   final Future<List<Map<String, Object>>> Function()? backupList;
@@ -358,6 +397,21 @@ class PhonePairingSession {
   static Future<String>? _pageFuture;
   static Future<String> _page() =>
       _pageFuture ??= rootBundle.loadString('assets/pair/pair.html');
+
+  /// The page with the setup form's team list spliced in ahead of the page's
+  /// own script, which reads it while building the form.
+  static String pageWithTeams(String page, String? teamsJson) {
+    if (teamsJson == null || teamsJson.isEmpty) return page;
+    final script = '<script>window.SS_TEAMS=$teamsJson;</script>';
+    final head = page.indexOf('<head>');
+    if (head >= 0) {
+      final at = head + '<head>'.length;
+      return page.replaceRange(at, at, script);
+    }
+    final body = page.lastIndexOf('</body>');
+    if (body < 0) return page;
+    return page.replaceRange(body, body, script);
+  }
 
   /// `http://<ip>:<port>/p/<token>`, or null when the TV has no private
   /// IPv4 address (then only the relay path can work).
@@ -508,7 +562,7 @@ class PhonePairingSession {
       }
       if (req.method == 'GET') {
         res.headers.contentType = ContentType.html;
-        res.write(await _page());
+        res.write(pageWithTeams(await _page(), teamsJson?.call()));
         return;
       }
       if (req.method != 'POST') {
