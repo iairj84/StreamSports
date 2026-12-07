@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.173 — 7 December 2026
+
+- Settings, Themes no longer claims "eight palettes": the screen holds thirteen, the team colour sets included. The row now says what the page is - palettes and surfaces, from true black to light - instead of counting them.
+- Settings, Library preferences now reads "Tabs, content sources and category refresh", which is what that page offers: the Movies and Series tab switches, the way into a playlist's content, and the category refresh. "On-demand browsing" was only an explanation, not something to set.
+- Both rows are translated in Spanish, French and Italian.
+
 ## 0.2.172 — 7 December 2026
 
 - Settings, Sports, Teams now opens the favourites list with its "Add favorite" button - the same screen the Sports hub's star opens - instead of a league's standings, where following meant finding the star at the end of a row. Pick sport, then league, then team (or athlete, in the sports that rank them).
