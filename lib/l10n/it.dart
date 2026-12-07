@@ -200,6 +200,23 @@ const Map<String, String> kIt = {
 
   // ── Sports ───────────────────────────────────────────────────────────
   'Sports': "Sport",
+  'Sports hub': "Area sport",
+  'Show the Sports hub': "Mostra l’area sport",
+  'Off hides Sports from the menus. Leagues, teams and channel picks stay saved.':
+      "Disattivato nasconde Sport dai menu. Leghe, squadre e canali scelti restano salvati.",
+  'Leagues, teams, scores and odds':
+      "Leghe, squadre, punteggi e quote",
+  'Teams': "Squadre",
+  'Team channels': "Canali delle squadre",
+  'Scores & display': "Punteggi e schermo",
+  'Betting lines': "Quote scommesse",
+  'Hide scores for my teams': "Nascondi i punteggi delle mie squadre",
+  'Pick the competitions Sports shows.':
+      "Scegli le competizioni mostrate in Sport.",
+  'Highlight the teams and athletes you follow.':
+      "Metti in evidenza squadre e atleti che segui.",
+  'Give a team its own channel.':
+      "Assegna a una squadra il suo canale.",
   'this team': "questa squadra",
   'My Teams': "Le mie squadre",
   'Last channels': "Ultimi canali",

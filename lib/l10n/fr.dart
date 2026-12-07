@@ -193,6 +193,23 @@ const Map<String, String> kFr = {
 
   // ── Sports ───────────────────────────────────────────────────────────
   'Sports': "Sports",
+  'Sports hub': "Espace sports",
+  'Show the Sports hub': "Afficher l’espace sports",
+  'Off hides Sports from the menus. Leagues, teams and channel picks stay saved.':
+      "Désactivé masque Sports dans les menus. Vos ligues, équipes et choix de chaînes sont conservés.",
+  'Leagues, teams, scores and odds':
+      "Ligues, équipes, scores et cotes",
+  'Teams': "Équipes",
+  'Team channels': "Chaînes des équipes",
+  'Scores & display': "Scores et affichage",
+  'Betting lines': "Lignes de paris",
+  'Hide scores for my teams': "Masquer les scores de mes équipes",
+  'Pick the competitions Sports shows.':
+      "Choisissez les compétitions affichées dans Sports.",
+  'Highlight the teams and athletes you follow.':
+      "Mettez en avant vos équipes et athlètes suivis.",
+  'Give a team its own channel.':
+      "Donnez sa propre chaîne à une équipe.",
   'this team': "cette équipe",
   'My Teams': "Mes équipes",
   'Last channels': "Dernières chaînes",

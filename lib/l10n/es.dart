@@ -202,6 +202,23 @@ const Map<String, String> kEs = {
 
   // ── Sports ───────────────────────────────────────────────────────────
   'Sports': "Deportes",
+  'Sports hub': "Área de deportes",
+  'Show the Sports hub': "Mostrar el área de deportes",
+  'Off hides Sports from the menus. Leagues, teams and channel picks stay saved.':
+      "Desactivado oculta Deportes de los menús. Tus ligas, equipos y canales elegidos se conservan.",
+  'Leagues, teams, scores and odds':
+      "Ligas, equipos, marcadores y cuotas",
+  'Teams': "Equipos",
+  'Team channels': "Canales de equipos",
+  'Scores & display': "Marcadores y pantalla",
+  'Betting lines': "Líneas de apuestas",
+  'Hide scores for my teams': "Ocultar marcadores de mis equipos",
+  'Pick the competitions Sports shows.':
+      "Elige las competiciones que muestra Deportes.",
+  'Highlight the teams and athletes you follow.':
+      "Destaca los equipos y atletas que sigues.",
+  'Give a team its own channel.':
+      "Asigna un canal propio a un equipo.",
   'this team': "este equipo",
   'My Teams': "Mis equipos",
   'Last channels': "Últimos canales",

@@ -1,4 +1,5 @@
 import 'package:provider/provider.dart';
+import '../l10n/l10n.dart';
 import '../models/surface_style.dart';
 import '../services/app_preferences.dart';
 import '../utils/guarded_dialog.dart';
@@ -503,3 +504,25 @@ class SportsCompactDialog extends StatelessWidget {
                     ]))));
   }
 }
+/// The three card sizes, in the order the hub and Settings both offer them.
+const _cardSizeChoices = <SportsChoice<String>>[
+  SportsChoice('small', 'Small', 'More cards on screen.'),
+  SportsChoice('standard', 'Standard', 'The size so far.'),
+  SportsChoice('large', 'Large', 'Bigger cards and text.'),
+];
+
+/// The stored value's own label, so a size reads the same in the hub's option
+/// row and in Settings.
+String sportsCardSizeLabel(String size) => switch (size) {
+      'small' => 'Small',
+      'large' => 'Large',
+      _ => 'Standard',
+    };
+
+Future<String?> showSportsCardSizeSheet(BuildContext context,
+        {required String selected}) =>
+    showSportsChoices<String>(context,
+        title: tr('Game card size'),
+        selected: selected,
+        showSelection: true,
+        choices: _cardSizeChoices);

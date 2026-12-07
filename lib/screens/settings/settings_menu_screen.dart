@@ -16,6 +16,7 @@ import 'remote_control_screen.dart';
 import 'app_update_screen.dart';
 import 'device_transfer_screen.dart';
 import 'playlist_manager_screen.dart';
+import 'sports_settings_screen.dart';
 import 'theme_screen.dart';
 
 import 'library_settings_screen.dart';
@@ -120,6 +121,16 @@ class SettingsMenuScreen extends StatelessWidget {
                           'Channel links',
                           'Play a backup channel with one press',
                           const ChannelLinkingScreen()),
+                    ]),
+                    // Sports keeps its own screens and its own sheets; this
+                    // is the one card that holds them for people setting the
+                    // app up from Settings rather than from the hub.
+                    SettingsSection(title: tr('Sports'), children: [
+                      link(
+                          Icons.sports,
+                          'Sports hub',
+                          'Leagues, teams, scores and odds',
+                          const SportsSettingsScreen()),
                     ]),
                     SettingsSection(title: tr('Movies & series'), children: [
                       link(
