@@ -65,7 +65,10 @@ Files: new `lib/screens/settings/sports_settings_screen.dart`,
 - Strings: reuse the hub's existing English where it already exists ("Game
   card size", "Show betting odds", "Hide scores"); new ones — "Sports hub",
   "Show the Sports hub", its subtitle, "Leagues", "Teams", "Team channels",
-  "Scores & display" — translated in `es/fr/it` or listed in the fixture.
+  "Scores & display" — translated in `es/fr/it`. The Teams row opens the
+  hub's own favourites view (`favorites: true`), where "Add favorite" walks
+  sport → league → team, so following is the first thing on the screen
+  rather than a star at the end of a standings row.
 
 Tests: new `test/sports_settings_test.dart` — switches start from storage,
 each flip writes its key, the card-size sheet persists, and the three links

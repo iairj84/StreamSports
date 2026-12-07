@@ -2619,3 +2619,12 @@ no rebuild. App resume re-reads them too: Settings from phone and a sync
 from another TV both change the same keys while the hub is backgrounded and
 no route pops, so without it the hub kept showing scores the phone had
 hidden until the app restarted.
+
+The Teams row in that card opens the hub's own favourites view rather than a
+league's standings. A settings row should land on the screen that performs the
+action it names: "Favorite teams & athletes" carries an Add favorite button
+that walks sport, then league, then team, while a standings table hides the
+same action in a star at the far end of every row - on a TV that star sits
+off-screen until the row is focused and scrolled. Starring from a table still
+works and is still what the hub's tables do; the settings door simply should
+not be the one place where following requires knowing that.

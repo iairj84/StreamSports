@@ -82,13 +82,17 @@ class _SportsSettingsScreenState extends State<SportsSettingsScreen> {
                     key: const ValueKey('sports-teams'),
                     icon: Icons.groups_outlined,
                     title: tr('Teams'),
+                    // The hub's own favourites view: "Add favorite" is the
+                    // first thing on it, instead of a star the viewer has to
+                    // find at the end of a standings row.
                     subtitle: tr(
                         'Highlight the teams and athletes you follow.'),
                     // A fresh follow list per visit: the Teams screen is the
                     // one place that changes it.
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) =>
-                            SportsTeamsScreen(follows: SportsFollows.load(_storage))))),
+                        builder: (_) => SportsTeamsScreen(
+                            follows: SportsFollows.load(_storage),
+                            favorites: true)))),
                 TvMenuTile(
                     key: const ValueKey('sports-team-channels'),
                     icon: Icons.subdirectory_arrow_right,
