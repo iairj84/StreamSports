@@ -2589,3 +2589,33 @@ while a stream is playing: an account's connection allowance is shared with the
 download, and a channel list is not worth dropping a picture for. Coming back
 from the background checks as well, which is when a phone that sat in a pocket
 overnight is most likely to be overdue.
+
+## Sports configuration from Settings
+
+Sports config lived only in the hub: leagues, My Teams and team mapping are
+routes pushed from a 5,600-line screen, and scores, odds and card size are
+switches in its own sheets. Someone setting the app up from Settings never
+saw them, and there was no way to say "I don't use Sports".
+
+Settings now has one Sports card opening one screen: the hub switch, links to
+the three existing lists, and real switches for scores, My Teams scores,
+betting lines and card size. It is a second door, not a move - every row
+writes the storage key the hub writes, and the hub's own sheets stay where
+they are. Duplicating simple switches is cheaper and safer than pulling
+configuration out of a screen that is heavily tested around its sheets.
+
+`hideSports` follows `hideMultiview`: one pref in `AppPreferences`, read by
+the TV rail and the phone tab bar, and one guard in `TvHomeScreen._openSports`
+closes every other route into the hub. It is hidden, not disabled. Nothing
+stops fetching and no sports data is dropped, so turning it back on restores
+the same board; the switch's subtitle says so, because "off" in an IPTV app
+could easily mean "stop spending my provider connections".
+
+The hub reads the display prefs in `initState`, and Settings can open over
+it on a phone, so `didPopNext` re-reads them and pops the hub if it was
+turned off underneath. That hook already existed for the debounced silent
+reload; the re-read is a comparison of four values, so a routine Back costs
+no rebuild. App resume re-reads them too: Settings from phone and a sync
+from another TV both change the same keys while the hub is backgrounded and
+no route pops, so without it the hub kept showing scores the phone had
+hidden until the app restarted.
