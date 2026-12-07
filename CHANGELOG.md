@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.170 — 6 December 2026
+
+- Fixed: a playlist refresh could fail outright when the Xtream probe's own saved state could not be read - a cache directory the app cannot open, for instance. The probe is best-effort now: it asks nothing, and the refresh it belongs to carries on.
+- The setup screen's team list also stops leaving its requests behind once the screen is gone.
+
 ## 0.2.169 — 6 December 2026
 
 - Fixed: an Xtream playlist could still sit a day behind. The 20-minute "has anything changed?" check now asks the panel about one live category at a time and rotates through them, so a channel your provider adds during the day shows up without downloading the whole list, and a category that did move is merged from the answer already in hand.
