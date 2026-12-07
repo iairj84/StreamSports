@@ -32,7 +32,8 @@ class IptvBottomBar extends StatelessWidget {
           child: Row(children: [
             for (final item in [
               ('live', 'Live TV', Icons.live_tv_outlined),
-              ('sports', 'Sports', Icons.sports),
+              if (prefs?.hideSports != true)
+                ('sports', 'Sports', Icons.sports),
               if (prefs?.hideMovies != true)
                 ('movies', 'Movies', Icons.movie_outlined),
               if (prefs?.hideShows != true)

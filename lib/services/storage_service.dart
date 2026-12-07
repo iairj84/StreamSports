@@ -511,6 +511,12 @@ class StorageService {
   Future<void> setHideMultiview(bool value) =>
       _prefs.setBool(AppConstants.keyHideMultiview, value);
 
+  /// Settings > Sports: hide the Sports entry. The hub's leagues, teams and
+  /// channel picks are kept, so turning it back on restores the same board.
+  bool getHideSports() => _prefs.getBool(AppConstants.keyHideSports) ?? false;
+  Future<void> setHideSports(bool value) =>
+      _prefs.setBool(AppConstants.keyHideSports, value);
+
   /// Settings > Your TV > Channel links: fall over to a linked backup after
   /// the channel stalls twice in ten minutes. Off by default.
   bool getAutoFailoverBuffering() =>

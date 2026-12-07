@@ -295,6 +295,10 @@ class AppConstants {
   static const String keyHideArchive = 'vesper_hide_archive';
   static const String keyHideMultiview = 'vesper_hide_multiview';
 
+  /// Settings > Sports: hides the Sports entry in the TV rail and the phone
+  /// tab bar. Hidden, not disabled — leagues, teams and channel picks stay.
+  static const String keyHideSports = 'vesper_hide_sports';
+
   /// Fall over to a channel's linked backup after repeated buffering. Off by
   /// default — changing the stream under the viewer is only welcome if they
   /// asked for it.

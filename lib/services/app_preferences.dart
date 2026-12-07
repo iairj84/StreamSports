@@ -36,6 +36,10 @@ class AppPreferences extends ChangeNotifier {
   /// The Multiview row and the player's "Open in Multiview" hidden.
   late bool hideMultiview;
 
+  /// The Sports entry hidden in the TV rail and the phone tab bar, set from
+  /// Settings > Sports. Nothing else changes: the hub's data stays put.
+  late bool hideSports;
+
   /// Live player falls over to the channel's linked backup after repeated
   /// buffering (Settings > Your TV > Channel links). Off by default.
   late bool autoFailoverBuffering;
@@ -71,6 +75,7 @@ class AppPreferences extends ChangeNotifier {
     hideMovies = !AppConstants.onDemandEnabled || _storage.getHideMovies();
     hideShows = !AppConstants.onDemandEnabled || _storage.getHideShows();
     hideMultiview = _storage.getHideMultiview();
+    hideSports = _storage.getHideSports();
     autoFailoverBuffering = _storage.getAutoFailoverBuffering();
     videoFill = _storage.getVideoFill();
     TimeFormat.use24h = _storage.getTime24h();
@@ -155,6 +160,12 @@ class AppPreferences extends ChangeNotifier {
   void setHideMultiview(bool value) {
     hideMultiview = value;
     _storage.setHideMultiview(value);
+    notifyListeners();
+  }
+
+  void setHideSports(bool value) {
+    hideSports = value;
+    _storage.setHideSports(value);
     notifyListeners();
   }
 

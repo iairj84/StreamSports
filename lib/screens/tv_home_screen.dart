@@ -1795,7 +1795,10 @@ class _TvHomeScreenState extends State<TvHomeScreen> with RouteAware {
   }
 
   Future<void> _openSports() async {
-    if (_sportsRoute != null) return;
+    if (_sportsRoute != null || !mounted) return;
+    // Settings > Sports can hide the hub while this screen, a rail or a
+    // destination returned from Library still remembers it.
+    if (context.read<AppPreferences>().hideSports) return;
     // Both destinations update in one frame so the shared video surface moves
     // with its existing native controller instead of restarting the decoder.
     _sportsOpen.value = true;

@@ -53,7 +53,8 @@ class _MainNavigationRailState extends State<MainNavigationRail> {
     final items = MainNavigationRail.items
         .where((item) =>
             (item.id != 'movies' || !prefs.hideMovies) &&
-            (item.id != 'series' || !prefs.hideShows))
+            (item.id != 'series' || !prefs.hideShows) &&
+            (item.id != 'sports' || !prefs.hideSports))
         .toList();
     return ListView(padding: EdgeInsets.zero, children: [
       for (var i = 0; i < items.length; i++) ...[
