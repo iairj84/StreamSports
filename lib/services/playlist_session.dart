@@ -670,8 +670,16 @@ class PlaylistSession {
 
   Future<List<XtreamCategory>> _probeCategories() async {
     if (liveCategories.isNotEmpty) return liveCategories;
-    final raw = await storage
-        .readCacheFile(_cacheName(AppConstants.cacheFileLiveCategories));
+    final String? raw;
+    try {
+      raw = await storage
+          .readCacheFile(_cacheName(AppConstants.cacheFileLiveCategories));
+    } catch (e) {
+      // Storage that cannot answer is a reason to ask nothing, not a reason to
+      // fail the sync that owns this probe.
+      debugPrint('Live probe categories read failed: ${e.runtimeType}');
+      return const [];
+    }
     if (raw == null) return const [];
     try {
       return (jsonDecode(raw) as List)
@@ -707,8 +715,16 @@ class PlaylistSession {
   }
 
   Future<LiveProbeIndex?> _readLiveProbeIndex() async {
-    final raw = await storage
-        .readCacheFile(_cacheName(AppConstants.cacheFileLiveProbeIndex));
+    final String? raw;
+    try {
+      raw = await storage
+          .readCacheFile(_cacheName(AppConstants.cacheFileLiveProbeIndex));
+    } catch (e) {
+      // Best-effort state: an unreadable index starts a fresh one rather than
+      // failing the full sync that rebuilds it.
+      debugPrint('Live probe index read failed: ${e.runtimeType}');
+      return null;
+    }
     if (raw == null) return null;
     return LiveProbeIndex.tryParse(raw);
   }

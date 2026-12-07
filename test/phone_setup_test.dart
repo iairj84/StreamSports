@@ -118,6 +118,15 @@ Future<_Harness> _pumpSetup(WidgetTester tester) async {
       MaterialPageRoute(builder: (_) => const SetupFromPhoneScreen())));
   await tester.pump();
   await tester.pump();
+  // The screen asks for a team directory as it opens: eight leagues, two
+  // requests at a time. They fail at once under the test binding, but each
+  // waiting pair only starts once the pair ahead of it has finished, and a
+  // test that ended with one of their 12-second timeouts still pending would
+  // fail. Walk enough time out to run every wave to its end.
+  for (var wave = 0; wave < 6; wave++) {
+    await tester.pump(const Duration(seconds: 13));
+  }
+  await tester.pump();
   return _Harness(storage, prefs, update, playlists, guide, navigatorKey);
 }
 
