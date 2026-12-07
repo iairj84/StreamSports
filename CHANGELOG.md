@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.172 — 7 December 2026
+
+- Settings, Sports, Teams now opens the favourites list with its "Add favorite" button - the same screen the Sports hub's star opens - instead of a league's standings, where following meant finding the star at the end of a row. Pick sport, then league, then team (or athlete, in the sports that rank them).
+
 ## 0.2.171 — 7 December 2026
 
 - Settings now has a Sports card: your leagues, My Teams, team channels, scores, betting lines and card size in one place, instead of only inside the Sports hub.
