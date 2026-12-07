@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.169 — 6 December 2026
+
+- Fixed: an Xtream playlist could still sit a day behind. The 20-minute "has anything changed?" check now asks the panel about one live category at a time and rotates through them, so a channel your provider adds during the day shows up without downloading the whole list, and a category that did move is merged from the answer already in hand.
+- A category the panel added, removed or renamed is a different kind of change, so that case still fetches the live list the ordinary way rather than merging into channels the app does not already hold.
+- "Update content every" now runs while the app stays open: a 30-minute tick refreshes the playlists whose own interval has passed, instead of the setting quietly meaning "next time you restart". Coming back from the background checks as well.
+- The tick never walks a movie or series catalogue and never downloads while something is playing, so a background refresh cannot take the screen or the account's connection allowance away from a stream.
+- The page behind the TV's setup code now asks which teams you follow, and the picks arrive with the playlist, so My Teams and the pinned Live Sports category have something to show on the first launch instead of after a trip to Sports.
+
 ## 0.2.168 — 5 December 2026
 
 - Fixed: when a launch also updated a playlist, the new 20-minute "has anything changed?" check could download the same playlist a second time a moment later. The check now runs after the launch update, and the update records what it fetched, so a launch costs one download per playlist that needed one.
