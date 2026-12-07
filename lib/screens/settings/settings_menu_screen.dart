@@ -136,7 +136,7 @@ class SettingsMenuScreen extends StatelessWidget {
                       link(
                           Icons.video_library_outlined,
                           'Library preferences',
-                          'Tabs, categories and on-demand browsing',
+                          'Tabs, content sources and category refresh',
                           const LibrarySettingsScreen()),
                     ]),
                     SettingsSection(title: tr('Make it yours'), children: [
@@ -156,7 +156,7 @@ class SettingsMenuScreen extends StatelessWidget {
                       link(
                           Icons.display_settings_outlined,
                           'Themes',
-                          'Eight palettes · true black to light',
+                          'Palettes and surfaces · true black to light',
                           const ThemeScreen()),
                       link(
                           Icons.settings_remote,

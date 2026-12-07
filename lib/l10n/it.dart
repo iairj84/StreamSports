@@ -480,6 +480,10 @@ const Map<String, String> kIt = {
   'Code expired': "Codice scaduto",
   'Add from your phone': "Aggiungi dal telefono",
   'Settings from phone': "Impostazioni dal telefono",
+  'Palettes and surfaces · true black to light':
+      "Palette e stili · dal nero puro al chiaro",
+  'Tabs, content sources and category refresh':
+      "Schede, origini dei contenuti e aggiornamento delle categorie",
   'Settings from your phone': "Impostazioni dal tuo telefono",
   'Change the look, playback and tabs on your phone':
       "Cambia aspetto, riproduzione e schede dal telefono",

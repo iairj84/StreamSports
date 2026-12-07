@@ -481,6 +481,10 @@ const Map<String, String> kFr = {
   'Code expired': "Code expiré",
   'Add from your phone': "Ajouter avec votre téléphone",
   'Settings from phone': "Réglages depuis le téléphone",
+  'Palettes and surfaces · true black to light':
+      "Palettes et styles · du noir pur au clair",
+  'Tabs, content sources and category refresh':
+      "Onglets, sources de contenu et actualisation des catégories",
   'Settings from your phone': "Réglages depuis votre téléphone",
   'Change the look, playback and tabs on your phone':
       "Changez l'apparence, la lecture et les onglets depuis votre téléphone",

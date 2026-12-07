@@ -481,6 +481,10 @@ const Map<String, String> kEs = {
   'Code expired': "Código caducado",
   'Add from your phone': "Añadir desde tu teléfono",
   'Settings from phone': "Ajustes desde el teléfono",
+  'Palettes and surfaces · true black to light':
+      "Paletas y estilos · del negro puro al claro",
+  'Tabs, content sources and category refresh':
+      "Pestañas, fuentes de contenido y actualización de categorías",
   'Settings from your phone': "Ajustes desde tu teléfono",
   'Change the look, playback and tabs on your phone':
       "Cambia el aspecto, la reproducción y las pestañas desde tu teléfono",
