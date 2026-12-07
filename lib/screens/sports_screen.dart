@@ -874,11 +874,12 @@ class _SportsScreenState extends State<SportsScreen>
     _browseLeague = remembered.length > 1 && remembered[1].isNotEmpty
         ? remembered[1]
         : favoriteSportsLeague(_storage)?.id;
-    _hideScores = _storage.getSportsHideScores();
-    _hideMyTeamsScores = _storage.getSportsHideMyTeamsScores();
-    _showOdds = _storage.getSportsShowOdds();
+    final display = _readDisplayPrefs();
+    _hideScores = display.hideScores;
+    _hideMyTeamsScores = display.hideMyTeamsScores;
+    _showOdds = display.showOdds;
     _onlineExtras = _storage.getSportsOnlineExtras();
-    _cardSize = _storage.getSportsCardSize();
+    _cardSize = display.cardSize;
     _preferredPlaylistId = _storage.getSportsPreferredPlaylistId();
     _channelFilter = SportsChannelFilter.values.firstWhere(
         (v) => v.name == _storage.getSportsChannelFilter(),
@@ -914,8 +915,12 @@ class _SportsScreenState extends State<SportsScreen>
     if (mounted) {
       _viewActive.value = !_covered && !_backgrounded && !_sportsPanelOpen;
     }
-    if (wasBackgrounded && !_backgrounded && mounted && !_covered && _events) {
-      unawaited(_load(silent: true));
+    if (wasBackgrounded && !_backgrounded && mounted) {
+      // Phone settings and a sync from another TV can change these while the
+      // app is away, and no route pops on resume, so this is the only chance
+      // to pick them up without a restart.
+      _rereadDisplayPrefs();
+      if (!_covered && _events) unawaited(_load(silent: true));
     }
   }
 
@@ -931,10 +936,44 @@ class _SportsScreenState extends State<SportsScreen>
     _viewActive.value = false;
   }
 
+  /// Settings > Sports can change these while this screen is covered. The
+  /// hub listens for nothing else, so it re-reads them on return instead of
+  /// keeping the values it read at startup.
+  ({bool hideScores, bool hideMyTeamsScores, bool showOdds, String cardSize})
+      _readDisplayPrefs() => (
+            hideScores: _storage.getSportsHideScores(),
+            hideMyTeamsScores: _storage.getSportsHideMyTeamsScores(),
+            showOdds: _storage.getSportsShowOdds(),
+            cardSize: _storage.getSportsCardSize(),
+          );
+
+  void _rereadDisplayPrefs() {
+    final display = _readDisplayPrefs();
+    if (display.hideScores == _hideScores &&
+        display.hideMyTeamsScores == _hideMyTeamsScores &&
+        display.showOdds == _showOdds &&
+        display.cardSize == _cardSize) {
+      return;
+    }
+    setState(() {
+      _hideScores = display.hideScores;
+      _hideMyTeamsScores = display.hideMyTeamsScores;
+      _showOdds = display.showOdds;
+      _cardSize = display.cardSize;
+    });
+  }
+
   @override
   void didPopNext() {
     _covered = false;
     _viewActive.value = !_backgrounded && !_sportsPanelOpen;
+    _rereadDisplayPrefs();
+    // Settings > Sports can hide the hub while this route is covered. The pop
+    // is issued from inside the navigator's own callback, so it waits a frame.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _covered || !_storage.getHideSports()) return;
+      Navigator.of(context).maybePop();
+    });
     _returnRefresh?.cancel();
     // Let the surface/focus handoff finish before refreshing. Repeated Back /
     // expand actions cancel this small debounce rather than rebuilding scores
@@ -3645,12 +3684,6 @@ class _SportsScreenState extends State<SportsScreen>
     if (offset != null && mounted) _setDay(offset);
   }
 
-  String get _cardSizeLabel => switch (_cardSize) {
-        'small' => 'Small',
-        'large' => 'Large',
-        _ => 'Standard',
-      };
-
   String get _preferredPlaylistLabel {
     final id = _preferredPlaylistId;
     final match = id == null
@@ -3667,15 +3700,8 @@ class _SportsScreenState extends State<SportsScreen>
           preferredId: _preferredPlaylistId);
 
   Future<void> _pickCardSize() async {
-    final choice = await showSportsChoices(context,
-        title: tr('Game card size'),
-        selected: _cardSize,
-        showSelection: true,
-        choices: const [
-          SportsChoice('small', 'Small', 'More cards on screen.'),
-          SportsChoice('standard', 'Standard', 'The size so far.'),
-          SportsChoice('large', 'Large', 'Bigger cards and text.'),
-        ]);
+    final choice =
+        await showSportsCardSizeSheet(context, selected: _cardSize);
     if (choice == null || !mounted || choice == _cardSize) return;
     setState(() => _cardSize = choice);
     await _storage.setSportsCardSize(choice);
@@ -3750,7 +3776,8 @@ class _SportsScreenState extends State<SportsScreen>
               'Online extras: ${_onlineExtras ? 'On' : 'Off'}',
               'Extra schedules and broadcast information.',
               icon: Icons.public),
-          SportsChoice('cards', 'Game card size: $_cardSizeLabel',
+          SportsChoice('cards',
+              'Game card size: ${sportsCardSizeLabel(_cardSize)}',
               'Small, standard or large cards in Events.',
               icon: Icons.grid_view_outlined),
           SportsChoice('preferred', _preferredPlaylistLabel,
