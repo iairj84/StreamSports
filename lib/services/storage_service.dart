@@ -1055,6 +1055,18 @@ class StorageService {
       _prefs.setString(
           '${AppConstants.keyContentSignature}_$playlistId', signature);
 
+  /// When the mid-session tick last fetched this playlist's channels. Absent
+  /// means never, which the tick treats as due.
+  DateTime? getLastLiveRefreshAt(String playlistId) {
+    final raw = _prefs
+        .getString('${AppConstants.keyLastLiveRefresh}_$playlistId');
+    return raw == null ? null : DateTime.tryParse(raw);
+  }
+
+  Future<void> setLastLiveRefreshAt(String playlistId, DateTime time) =>
+      _prefs.setString('${AppConstants.keyLastLiveRefresh}_$playlistId',
+          time.toIso8601String());
+
   // --- Resume playback (per viewer) ---------------------------------------
 
   String? getLastChannelId() =>

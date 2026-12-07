@@ -179,6 +179,9 @@ class _NoxIptvAppState extends State<NoxIptvApp>
       // Coming back after the app sat in the background is the cheapest moment
       // to notice a provider added a channel while it was away.
       _probePlaylistChanges();
+      // A phone unlocked after hours is the other case the launch schedule
+      // cannot cover: its interval may have passed while the app was open.
+      _refreshDuePlaylists();
     }
   }
 
@@ -208,6 +211,31 @@ class _NoxIptvAppState extends State<NoxIptvApp>
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
     unawaited(_playlistManager.probeForContentChanges());
+  }
+
+  Timer? _playlistRefreshTimer;
+
+  /// Gives the interval schedule a way to run while the app stays open.
+  ///
+  /// "Update content every" was only read during `_bootstrap`, so a phone left
+  /// running for days never re-synced — the setting quietly meant "next time
+  /// you restart". The tick only compares a stored timestamp per playlist and
+  /// fetches the ones that are due, so a tick with nothing due costs nothing.
+  void _startPlaylistRefreshTick() {
+    _playlistRefreshTimer?.cancel();
+    _playlistRefreshTimer = Timer.periodic(
+        AppConstants.playlistRefreshTick, (_) => _refreshDuePlaylists());
+  }
+
+  void _refreshDuePlaylists() {
+    final manager = _playlistManagerInstance;
+    if (manager == null) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    // A download shares the account's connection allowance with the stream on
+    // screen, and a channel list is not worth dropping a picture for.
+    if (_playbackService.isPlayingSomething) return;
+    unawaited(manager.refreshLiveChannelsIfDue());
   }
 
   Future<void> _bootstrap() async {
@@ -349,6 +377,8 @@ class _NoxIptvAppState extends State<NoxIptvApp>
         // New channels that appear between scheduled downloads — see
         // _startPlaylistProbe.
         _startPlaylistProbe();
+        // And the interval itself, for an app that never restarts.
+        _startPlaylistRefreshTick();
         unawaited(scheduled.whenComplete(_probePlaylistChanges));
         // Library metadata is fetched only when a title is opened.
       }());
@@ -371,6 +401,8 @@ class _NoxIptvAppState extends State<NoxIptvApp>
   void _disposeServices() {
     _playlistProbeTimer?.cancel();
     _playlistProbeTimer = null;
+    _playlistRefreshTimer?.cancel();
+    _playlistRefreshTimer = null;
     final epg = _epgServiceInstance;
     final playback = _playbackServiceInstance;
     final manager = _playlistManagerInstance;

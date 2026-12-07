@@ -20,6 +20,7 @@ import 'm3u_parser.dart';
 import 'storage_service.dart';
 import 'xtream_api_service.dart';
 import 'catalog_api.dart';
+import 'live_category_probe.dart';
 import 'stalker_portal_service.dart';
 import '../l10n/l10n.dart';
 import 'channel_names.dart';
@@ -549,17 +550,226 @@ class PlaylistSession {
   /// outright: a channel the provider adds to an existing category changes the
   /// file's length, which is exactly the "SF vs NYG appeared at 09:00" case.
   ///
-  /// A catalogue playlist deliberately returns null. An Xtream/Stalker panel
-  /// offers no cheap per-channel signal: `get_live_categories` does not move
-  /// when a stream is added inside an existing category, and the only call that
-  /// does see it is `get_live_streams`, which is the download itself. Rather
-  /// than poll that on a short timer, those playlists keep their configured
-  /// interval.
+  /// A catalogue playlist has no file to ask about, so this returns null for
+  /// Xtream and Stalker. A panel's cheap question is [probeLiveCategory]: one
+  /// live category at a time, merged if it moved. `get_live_categories` alone
+  /// does not move when a stream is added inside an existing category, and the
+  /// whole `get_live_streams` call is the download itself.
   Future<String?> contentFingerprint() async {
     if (hasCatalog) return null;
     final url = profile.m3uUrl;
     if (url == null || url.isEmpty) return null;
     return M3uParser.headFingerprint(url, headers: profile.requestHeaders);
+  }
+
+  // --- Scoped catalogue probe ----------------------------------------------
+
+  /// Whether this session can answer [probeLiveCategory]: only a panel with
+  /// live categories to ask about one at a time.
+  bool get supportsLiveProbe => profile.isXtream && profile.includeLive;
+
+  /// Asks the panel about one live category and merges it if it moved.
+  ///
+  /// An Xtream panel has no file validators to HEAD, and `get_live_categories`
+  /// does not move when a stream is added inside an existing category — see
+  /// [contentFingerprint]. The cheapest question that does see a new channel is
+  /// `get_live_streams?category_id=…` for a single category: tens of kilobytes
+  /// instead of the whole list. Rotating one category per tick gives every
+  /// category a turn, and a category that did move is merged from the answer
+  /// already in hand rather than triggering another download.
+  ///
+  /// Returns null when there is nothing to ask — not a panel, no categories
+  /// cached yet, or the panel refused. A category list that itself changed is
+  /// reported as [LiveCategoryProbeResult.categoriesChanged] and left for a
+  /// normal live fetch: a new or renamed category cannot be merged into
+  /// channels the app does not have.
+  Future<LiveCategoryProbeResult?> probeLiveCategory() async {
+    if (!supportsLiveProbe) return null;
+    final categories = await _probeCategories();
+    if (categories.isEmpty) return null;
+    var index = await _readLiveProbeIndex();
+    if (index == null) {
+      // No index yet: the first look records what is already installed rather
+      // than merging, the same rule the M3U probe follows on an upgrade.
+      if (_liveChannels.isEmpty) return null;
+      index = _probeIndexOf(_liveChannels, categories);
+      await _writeLiveProbeIndex(index);
+    }
+
+    final category = categories[index.cursor % categories.length];
+    final names = {for (final entry in categories) entry.id: entry.name};
+    LiveProbeAnswer? answer;
+    try {
+      answer = await peekLiveCategory(
+          LiveProbeRequest(categoryId: category.id, categoryNames: names));
+    } catch (e) {
+      debugPrint('Live probe failed: ${e.runtimeType}');
+      return null;
+    }
+    if (answer == null) return null;
+
+    index.cursor = (index.cursor + 1) % categories.length;
+    if (!_sameCategoryNames(index.names, answer.categoryNames)) {
+      await _writeLiveProbeIndex(index);
+      return LiveCategoryProbeResult(
+          categoryName: category.name, categoriesChanged: true);
+    }
+    // Signatures are keyed by category id: two categories can share a name.
+    final signature = liveCategorySignature(answer.channels);
+    final known = index.signatures[category.id];
+    index.signatures[category.id] = signature;
+    await _writeLiveProbeIndex(index);
+    if (known == null || known == signature) {
+      return LiveCategoryProbeResult(categoryName: category.name);
+    }
+
+    final held = _liveChannels
+        .where((channel) => channel.group == category.name)
+        .map((channel) => channel.rawId)
+        .toSet();
+    final fresh = answer.channels.map((channel) => channel.rawId).toSet();
+    final added = fresh.difference(held).length;
+    final removed = held.difference(fresh).length;
+    _mergeProbedCategory(category.name, answer.channels);
+    await _persistLiveChannels();
+    onNotify();
+    return LiveCategoryProbeResult(
+        categoryName: category.name, added: added, removed: removed);
+  }
+
+  /// The one network call the probe makes, split out so tests can answer
+  /// without a panel. The category list arrives with it, because a category
+  /// that was added, removed or renamed is a different kind of change.
+  @visibleForTesting
+  Future<LiveProbeAnswer?> peekLiveCategory(LiveProbeRequest request) async {
+    final existing = catalogApi;
+    final api = existing ??
+        XtreamApiService(
+          server: profile.lastWorkingServer ?? profile.serverCandidates.first,
+          username: profile.xtreamUsername!,
+          password: profile.xtreamPassword!,
+          userAgent: profile.userAgent,
+          playlistId: profile.id,
+        );
+    try {
+      final categories = await api.getLiveCategories();
+      final names = {for (final entry in categories) entry.id: entry.name};
+      final channels = await api.getLiveStreams(
+          categoryNames: names, categoryId: request.categoryId);
+      return LiveProbeAnswer(
+          categoryId: request.categoryId,
+          categoryNames: names,
+          channels: channels);
+    } finally {
+      // A session that already holds a connection keeps it; a probe that had
+      // to make one gives it back, so a playlist nobody is watching does not
+      // sit on a login between ticks.
+      if (existing == null) api.dispose();
+    }
+  }
+
+  Future<List<XtreamCategory>> _probeCategories() async {
+    if (liveCategories.isNotEmpty) return liveCategories;
+    final raw = await storage
+        .readCacheFile(_cacheName(AppConstants.cacheFileLiveCategories));
+    if (raw == null) return const [];
+    try {
+      return (jsonDecode(raw) as List)
+          .map((e) => XtreamCategory.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      debugPrint('Live probe categories unreadable: ${e.runtimeType}');
+      return const [];
+    }
+  }
+
+  LiveProbeIndex _probeIndexOf(
+      List<Channel> channels, List<XtreamCategory> categories) {
+    final index = LiveProbeIndex(
+        names: {for (final entry in categories) entry.id: entry.name});
+    final byGroup = <String, List<Channel>>{};
+    for (final channel in channels) {
+      (byGroup[channel.group] ??= []).add(channel);
+    }
+    for (final entry in categories) {
+      index.signatures[entry.id] =
+          liveCategorySignature(byGroup[entry.name] ?? const []);
+    }
+    return index;
+  }
+
+  bool _sameCategoryNames(Map<String, String> a, Map<String, String> b) {
+    if (a.length != b.length) return false;
+    for (final entry in a.entries) {
+      if (b[entry.key] != entry.value) return false;
+    }
+    return true;
+  }
+
+  Future<LiveProbeIndex?> _readLiveProbeIndex() async {
+    final raw = await storage
+        .readCacheFile(_cacheName(AppConstants.cacheFileLiveProbeIndex));
+    if (raw == null) return null;
+    return LiveProbeIndex.tryParse(raw);
+  }
+
+  Future<void> _writeLiveProbeIndex(LiveProbeIndex index) async {
+    try {
+      await storage.writeCacheFile(
+          _cacheName(AppConstants.cacheFileLiveProbeIndex), index.encode());
+    } catch (e) {
+      debugPrint('Live probe index write failed: ${e.runtimeType}');
+    }
+  }
+
+  /// Records what a full live sync installed, so the first probe of a category
+  /// compares against reality instead of merging what it just downloaded.
+  ///
+  /// The cursor survives: a rebuild is a fresh set of signatures, not a reason
+  /// to start asking from the first category again. Without this, every launch
+  /// restores the channel cache, rebuilds the index and checks the same first
+  /// category while the rest wait for a session long enough to come round.
+  Future<void> rebuildLiveProbeIndex(
+      List<Channel> channels, List<XtreamCategory> categories) async {
+    if (!supportsLiveProbe || categories.isEmpty) return;
+    final index = _probeIndexOf(channels, categories);
+    final previous = await _readLiveProbeIndex();
+    if (previous != null) index.cursor = previous.cursor % categories.length;
+    await _writeLiveProbeIndex(index);
+  }
+
+  /// Replaces one category's channels, keeping the group's place in the list
+  /// and the viewer stamps ([favoriteIds], [epgIdOverrides]) exactly as a full
+  /// install would.
+  void _mergeProbedCategory(String categoryName, List<Channel> fresh) {
+    final favorites = favoriteIds();
+    for (final channel in fresh) {
+      channel.isFavorite = favorites.contains(channel.id);
+      channel.epgIdOverride = epgIdOverrides[channel.rawId];
+    }
+    final merged = <Channel>[];
+    var placed = false;
+    for (final channel in _liveChannels) {
+      if (channel.group != categoryName) {
+        merged.add(channel);
+      } else if (!placed) {
+        merged.addAll(fresh);
+        placed = true;
+      }
+    }
+    if (!placed) merged.addAll(fresh);
+    liveChannels = merged;
+    lastLoadSummary = {...?lastLoadSummary, 'tv': merged.length};
+  }
+
+  Future<void> _persistLiveChannels() async {
+    try {
+      await storage.writeCacheFile(
+          _cacheName(AppConstants.cacheFileLiveChannels),
+          await compute(_encodeChannels, _liveChannels));
+    } catch (e) {
+      debugPrint('Live probe cache write failed: ${e.runtimeType}');
+    }
   }
 
   /// Imported M3U entries are live unless their IDs/routes explicitly mark
@@ -662,6 +872,7 @@ class PlaylistSession {
         );
       }
       await _installLiveCatalogue(loaded, xtream: true);
+      await rebuildLiveProbeIndex(liveChannels, liveCategories);
       lastLoadSummary = {...?lastLoadSummary, 'tv': liveChannels.length};
     } catch (e) {
       debugPrint(
@@ -884,6 +1095,7 @@ class PlaylistSession {
       // Keep the previous groups with their channels if either request fails.
       liveCategories = loadedCategories;
       await _installLiveCatalogue(loadedLive, xtream: true);
+      await rebuildLiveProbeIndex(loadedLive, loadedCategories);
       await storage.writeCacheFile(
         _cacheName(AppConstants.cacheFileLiveCategories),
         await compute(

@@ -2538,3 +2538,54 @@ second time seconds later. Measured on the emulator against a local M3U with two
 playlists: two downloads at launch before, one after, with a HEAD-only check for
 the playlist that was not due.
 
+
+
+The catalogue probe asks one category, not the whole list
+
+The twenty-minute check had nothing to ask an Xtream panel: no file validators,
+and `get_live_categories` does not move when a stream appears inside an existing
+category. `PlaylistSession.probeLiveCategory` asks the smallest question that
+does see it - `get_live_streams?category_id=` for a single category - and merges
+that category from the answer already in hand, so a channel the provider adds
+during the day costs one category's worth of XML rather than the whole channel
+list. Channels from other categories are left untouched, the group keeps its
+place in the list, and favourites and EPG overrides are stamped exactly as a
+full install stamps them.
+
+One category per check, rotating, keeps the cost bounded and gives every
+category a turn: the cursor and a signature per category live beside each other
+in `xtream_live_probe_<playlistId>`. The signature is a count plus a hash of
+each channel's raw id and name, so a rename counts as a change while the panel's
+listing order does not. A category list that itself moved - a category added,
+removed or renamed - is reported separately and the caller fetches the live list
+the ordinary way, because a category the app does not have cannot be merged into
+channels it does not hold. It goes through the same `lastContentCheck` gate as
+the M3U probe, so resuming ten times in five minutes is still one request.
+
+The honest limit is coverage time, not cost: a panel with forty categories gets
+one checked every twenty minutes, so the last category in the rotation can be
+half a day behind. That is the trade for never downloading a list to find out it
+did not change. If a device pass shows the delay matters, the fix is a budget of
+two or three categories per check rather than a shorter interval, which would
+multiply every panel request instead of spreading it.
+
+
+The interval schedule gets a tick, because a phone never restarts
+
+`refreshStalePlaylists` is called once, from the splash sequence, so "Update
+content every" really meant "next time you start the app". On a TV box that is
+fine - it gets switched off - and on a phone it is the difference between a
+twelve-hour setting and a four-day one. `main.dart` now runs a thirty-minute
+timer while the app is resumed, and `PlaylistManager.refreshLiveChannelsIfDue`
+fetches the channel list of each playlist whose own interval has passed.
+
+Three rules keep the tick harmless. It never walks a movie or series catalogue:
+that stays with the launch pass, because `runFullCatalogSync` marks the session
+as the foreground one and paints the "Updating content" screen. It keeps its own
+timestamp (`nox_last_live_refresh_<id>`) instead of the full-sync one, so a
+channel refresh cannot postpone the catalogue walk the same interval schedules -
+the launch pass stamps both, so it still answers the tick. And it does not run
+while a stream is playing: an account's connection allowance is shared with the
+download, and a channel list is not worth dropping a picture for. Coming back
+from the background checks as well, which is when a phone that sat in a pocket
+overnight is most likely to be overdue.

@@ -2475,9 +2475,66 @@ class PlaylistManager extends ChangeNotifier {
         if (after != null) {
           await _storage.setContentSignature(profile.id, after);
         }
+        // The tick asks the same question the launch pass just answered.
+        await _storage.setLastLiveRefreshAt(profile.id, DateTime.now());
       } catch (e) {
         debugPrint('Scheduled playlist update failed: ${e.runtimeType}');
       }
+    }
+  }
+
+  // --- Mid-session channel refresh ---------------------------------------
+
+  bool _refreshingChannels = false;
+
+  /// Fetches one playlist's channel list without taking the screen.
+  ///
+  /// Deliberately not [loadPlaylist]: that marks the session as the foreground
+  /// one, which paints the "Updating content" overlay. A refresh the viewer did
+  /// not ask for must never interrupt what is on screen.
+  Future<bool> refreshChannelsInBackground(PlaylistProfile profile) async {
+    final session = _sessionFor(profile.id);
+    if (session == null || session.isLoading) return false;
+    try {
+      if (session.hasCatalog) {
+        await session.loadFromCatalog();
+      } else {
+        final url = session.profile.m3uUrl;
+        if (url == null || url.isEmpty) return false;
+        await session.loadFromUrl(url);
+      }
+      notifyListeners();
+      await _storage.setLastLiveRefreshAt(profile.id, DateTime.now());
+      return true;
+    } catch (e) {
+      debugPrint('Channel refresh failed: ${e.runtimeType}');
+      return false;
+    }
+  }
+
+  /// Refreshes the channels of each playlist whose own interval has come due,
+  /// while the app stays open.
+  ///
+  /// [refreshStalePlaylists] runs at launch only, so an app that is never
+  /// closed never re-syncs — the interval quietly means "next time you
+  /// restart", which on a phone is days. This is the other half, and it never
+  /// walks a movie or series catalogue: that stays with the launch pass, so a
+  /// background tick cannot turn into the blocking update screen.
+  Future<void> refreshLiveChannelsIfDue() async {
+    if (_refreshingChannels) return;
+    _refreshingChannels = true;
+    try {
+      final now = DateTime.now();
+      for (final profile in _storage.getPlaylists()) {
+        if (!profile.enabled) continue;
+        final last = _storage.getLastLiveRefreshAt(profile.id);
+        if (last != null && now.difference(last) < profile.syncFrequency) {
+          continue;
+        }
+        await refreshChannelsInBackground(profile);
+      }
+    } finally {
+      _refreshingChannels = false;
     }
   }
 
@@ -2531,6 +2588,13 @@ class PlaylistManager extends ChangeNotifier {
         // Recorded before asking, so a provider that is slow to answer cannot
         // be asked again on every resume.
         await _storage.setLastContentCheck(profile.id, now);
+        // A catalogue playlist has no file to HEAD. Its own session asks one
+        // category instead, which is the cheapest question that can see a
+        // channel the provider added during the day.
+        if (profile.hasCatalog) {
+          await probeCataloguePlaylist(profile);
+          continue;
+        }
         final fingerprint = await probeFingerprint(profile);
         if (fingerprint == null) continue;
         final known = _storage.getContentSignature(profile.id);
@@ -2561,6 +2625,32 @@ class PlaylistManager extends ChangeNotifier {
       }
     } finally {
       _probing = false;
+    }
+  }
+
+  /// One catalogue playlist's cheap check.
+  ///
+  /// M3U asks HTTP for the file's size; a panel has no such answer, so the
+  /// session asks it about a single live category instead (see
+  /// [PlaylistSession.probeLiveCategory]). A category list that moved — a
+  /// category added, removed or renamed — is not something one category's
+  /// channels can fix, so that case fetches the live list the ordinary way.
+  /// Returns whether the app's channels changed.
+  @visibleForTesting
+  Future<bool> probeCataloguePlaylist(PlaylistProfile profile) async {
+    final session = _sessionFor(profile.id);
+    if (session == null || !session.hasCatalog) return false;
+    try {
+      final result = await session.probeLiveCategory();
+      if (result == null) return false;
+      if (result.categoriesChanged) {
+        await loadPlaylist(profile.id);
+        return true;
+      }
+      return result.changed;
+    } catch (e) {
+      debugPrint('Catalogue probe failed: ${e.runtimeType}');
+      return false;
     }
   }
 

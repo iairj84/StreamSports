@@ -223,6 +223,16 @@ class AppConstants {
   static const String keyLastContentCheck = 'nox_last_content_check';
   static const String keyContentSignature = 'nox_content_signature';
 
+  /// When the mid-session tick last refreshed this playlist's channel list.
+  /// Kept apart from the full-sync stamp on purpose: a channel refresh must
+  /// not postpone the catalogue walk that the same interval schedules.
+  static const String keyLastLiveRefresh = 'nox_last_live_refresh';
+
+  /// How often a running app looks for a playlist whose channel list has come
+  /// due. The look itself is a stored timestamp per playlist; only a due one
+  /// downloads anything.
+  static const Duration playlistRefreshTick = Duration(minutes: 30);
+
   /// LEGACY global scalar — "how often" for the above. Per-playlist now,
   /// as `PlaylistProfile.syncFrequencyHours`; this bare key is only read
   /// once, during migration. `defaultSyncFrequencyHours`/
@@ -557,6 +567,10 @@ class AppConstants {
   static const String cacheFileM3uChannels = 'm3u_channels';
   static const String cacheFileLiveChannels = 'xtream_live_channels';
   static const String cacheFileLiveCategories = 'xtream_live_categories';
+  /// The scoped Xtream probe's own state: which live category to ask
+  /// next, and the last signature and display name of each category it
+  /// has seen. One short line per category, per playlist.
+  static const String cacheFileLiveProbeIndex = 'xtream_live_probe';
   static const String cacheFileVodCategories = 'xtream_vod_categories';
   static const String cacheFileSeriesCategories = 'xtream_series_categories';
   // Per-category VOD/series *items* (not just the category list above) live

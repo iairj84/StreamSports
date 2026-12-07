@@ -16,11 +16,18 @@ class _ProbePlaylist extends PlaylistManager {
   String? fingerprint;
   int probes = 0;
   final refreshed = <String>[];
+  final catalogueProbes = <String>[];
 
   @override
   Future<String?> probeFingerprint(PlaylistProfile profile) async {
     probes++;
     return fingerprint;
+  }
+
+  @override
+  Future<bool> probeCataloguePlaylist(PlaylistProfile profile) async {
+    catalogueProbes.add(profile.id);
+    return false;
   }
 
   @override
@@ -41,6 +48,17 @@ PlaylistProfile _m3u(String id,
         name: id,
         mode: 'm3u',
         m3uUrl: 'https://example.invalid/$id',
+        enabled: enabled,
+        sortOrder: sort,
+        syncFrequencyHours: frequencyHours,
+        createdAt: DateTime(2026));
+
+PlaylistProfile _xtream(String id,
+        {bool enabled = true, int frequencyHours = 24, int sort = 0}) =>
+    PlaylistProfile(
+        id: id,
+        name: id,
+        mode: 'xtream',
         enabled: enabled,
         sortOrder: sort,
         syncFrequencyHours: frequencyHours,
@@ -170,6 +188,49 @@ void main() {
 
     expect(playlist.probes, 0);
     expect(playlist.refreshed, isEmpty);
+
+    playlist.dispose();
+  });
+
+  test('a catalogue playlist is asked about one category, not its file',
+      () async {
+    final store = await storage([_xtream('panel')]);
+    final playlist = _ProbePlaylist(store, CatalogDatabase());
+
+    await letTheIntervalPass(store, 'panel');
+    await playlist.probeForContentChanges();
+
+    expect(playlist.catalogueProbes, ['panel']);
+    expect(playlist.probes, 0,
+        reason: 'A panel has no file validators; its session asks a category');
+    expect(playlist.refreshed, isEmpty);
+
+    playlist.dispose();
+  });
+
+  test('a catalogue playlist the schedule is about to fetch is left alone',
+      () async {
+    final store = await storage([_xtream('panel', frequencyHours: 12)]);
+    await store.setLastFullSyncAt(
+        'panel', DateTime.now().subtract(const Duration(hours: 20)));
+    final playlist = _ProbePlaylist(store, CatalogDatabase());
+
+    await playlist.probeForContentChanges();
+
+    expect(playlist.catalogueProbes, isEmpty,
+        reason: 'The schedule is about to download it anyway');
+
+    playlist.dispose();
+  });
+
+  test('a disabled catalogue playlist is never asked', () async {
+    final store = await storage([_xtream('panel', enabled: false)]);
+    final playlist = _ProbePlaylist(store, CatalogDatabase());
+
+    await letTheIntervalPass(store, 'panel');
+    await playlist.probeForContentChanges();
+
+    expect(playlist.catalogueProbes, isEmpty);
 
     playlist.dispose();
   });
