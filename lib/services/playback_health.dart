@@ -190,9 +190,11 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
   /// The same check for sound, and the one that catches the commonest dead
   /// feed of all: a provider placeholder that keeps decoding a black slide
   /// (the picture counters climb, so nothing there ever looks wrong) while
-  /// sending nothing audible. Grace is longer because a real broadcast does go
-  /// quiet for a moment — a goal, a held breath, an ad break's silent card.
-  final _silence = PictureWatchdog(grace: const Duration(seconds: 20));
+  /// sending nothing audible. Ten seconds, the same as the picture rule: a
+  /// placeholder is silent from its first frame, so there is nothing to wait
+  /// for, and the master switch is the way out if a genuinely quiet passage
+  /// is ever read this way.
+  final _silence = PictureWatchdog(grace: const Duration(seconds: 10));
 
   /// Whether the verdict in hand rests on silence rather than a missing
   /// picture, so the card names the fault that was actually found.

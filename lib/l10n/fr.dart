@@ -1395,8 +1395,8 @@ const Map<String, String> kFr = {
       "Une chaîne musicale ou radio diffuse de l'audio sans image : elle peut donc passer pour une chaîne morte. Activé : ces chaînes continuent et ne sont jamais signalées « sans image ». Désactivé : elles sont traitées comme toute autre chaîne. Ne s'applique que lorsque le signalement des chaînes sans image est activé.",
   'Report channels that play nothing':
       "Signaler les chaînes qui ne diffusent rien",
-  'On: a feed that has played for ten seconds without drawing a frame, or twenty seconds without a sound, is named on the player, and with channel links automatic failover it moves to the linked backup. Off: the player never judges a feed by its picture or its sound.':
-      "Activé : un flux qui joue dix secondes sans image, ou vingt secondes sans son, est signalé dans le lecteur et, avec le basculement automatique des liens, passe sur le flux de secours. Désactivé : le lecteur ne juge jamais un flux sur son image ni sur son son.",
+  'On: a feed that has played for ten seconds without drawing a frame, or ten seconds without a sound, is named on the player, and with channel links automatic failover it moves to the linked backup. Off: the player never judges a feed by its picture or its sound.':
+      "Activé : un flux qui joue dix secondes sans image, ou dix secondes sans son, est signalé dans le lecteur et, avec le basculement automatique des liens, passe sur le flux de secours. Désactivé : le lecteur ne juge jamais un flux sur son image ni sur son son.",
   'No sound from this feed':
       "Pas de son sur ce flux",
   'The stream is playing but sending silence. The provider may be serving a placeholder — try another feed.':

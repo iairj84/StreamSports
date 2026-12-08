@@ -1286,8 +1286,8 @@ const Map<String, String> kIt = {
       'Un canale musicale o radio trasmette audio senza immagine, quindi può sembrare un canale morto. Attivo: quei canali continuano e non vengono mai segnalati «senza immagine». Disattivo: sono trattati come qualsiasi altro canale. Si applica solo mentre la segnalazione dei canali senza immagine è attiva.',
   'Report channels that play nothing':
       "Segnala i canali che non trasmettono nulla",
-  'On: a feed that has played for ten seconds without drawing a frame, or twenty seconds without a sound, is named on the player, and with channel links automatic failover it moves to the linked backup. Off: the player never judges a feed by its picture or its sound.':
-      "Attivo: un flusso che va avanti per dieci secondi senza immagine, o venti senza audio, viene indicato nel player e, con il passaggio automatico dei canali collegati, passa al flusso di riserva. Disattivo: il player non giudica mai un flusso dalla sua immagine né dal suo audio.",
+  'On: a feed that has played for ten seconds without drawing a frame, or ten seconds without a sound, is named on the player, and with channel links automatic failover it moves to the linked backup. Off: the player never judges a feed by its picture or its sound.':
+      "Attivo: un flusso che va avanti per dieci secondi senza immagine, o dieci senza audio, viene indicato nel player e, con il passaggio automatico dei canali collegati, passa al flusso di riserva. Disattivo: il player non giudica mai un flusso dalla sua immagine né dal suo audio.",
   'No sound from this feed':
       "Nessun audio da questo flusso",
   'The stream is playing but sending silence. The provider may be serving a placeholder — try another feed.':

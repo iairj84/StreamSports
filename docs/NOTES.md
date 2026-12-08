@@ -2670,8 +2670,8 @@ duplicate for its peak. `playbackHealth()` gains `hasAudio`, `audioPcm`,
 `audioSilentMs` and `audioPeak`.
 
 `audioIsSilent` in `lib/services/playback_health.dart` and a second
-`PictureWatchdog` (twenty seconds) turn that into a verdict under the same
-master switch: a stream that has been playing for twenty seconds with nothing
+`PictureWatchdog` (ten seconds) turn that into a verdict under the same
+master switch: a stream that has been playing for ten seconds with nothing
 above -45 dBFS becomes `noPicture` with `noSound: true`, so the card says "No
 sound from this feed" and the info panel says "No sound" — the fault that was
 actually found, not the one the phase is named after. Sound is judged only when
@@ -2686,9 +2686,13 @@ app never holds a frame it could inspect. Audio still passes through
 ExoPlayer's sink before it is tunneled, which makes it the one place the
 difference is visible without giving up HDR passthrough or 4K bitstreams.
 
-Twenty seconds, not ten: a real broadcast goes quiet for a moment — a goal, a
-held breath, an ad break's silent card — and a wrong "no sound" card costs more
-than ten extra seconds on a placeholder.
+Ten seconds, the same grace the picture rule uses. Twenty was the first
+attempt, on the argument that a real broadcast goes quiet for a moment and a
+wrong "no sound" card costs more than ten extra seconds on a placeholder. The
+viewer's answer was that ten seconds is already long enough to be sitting in
+front of a dead channel, and it is the right call: the placeholder is silent
+from its first frame, so nothing is gained by waiting. A quiet passage that
+reads as silent is what the master switch is for.
 
 ## The music channel that is meant to be blank
 

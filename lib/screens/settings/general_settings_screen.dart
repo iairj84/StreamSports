@@ -294,7 +294,7 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
                   TvSwitchListTile(
                     title: Text(tr('Report channels that play nothing')),
                     subtitle: Text(tr(
-                        'On: a feed that has played for ten seconds without drawing a frame, or twenty seconds without a sound, is named on the player, and with channel links automatic failover it moves to the linked backup. Off: the player never judges a feed by its picture or its sound.')),
+                        'On: a feed that has played for ten seconds without drawing a frame, or ten seconds without a sound, is named on the player, and with channel links automatic failover it moves to the linked backup. Off: the player never judges a feed by its picture or its sound.')),
                     value: _detectDeadFeeds,
                     onChanged: (v) {
                       setState(() => _detectDeadFeeds = v);
