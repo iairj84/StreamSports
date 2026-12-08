@@ -1288,4 +1288,6 @@ const Map<String, String> kEs = {
       "Esta señal no tiene sonido",
   'The stream is playing but sending silence. The provider may be serving a placeholder — try another feed.':
       "La señal se reproduce pero envía silencio. Puede que el proveedor esté sirviendo un relleno: prueba otra señal.",
+  "{from} has no sound — switched to {to}.":
+      "{from} no tiene sonido: cambiado a {to}.",
 };

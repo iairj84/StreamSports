@@ -62,6 +62,7 @@ import '../services/playlist_manager.dart';
 import '../services/sports_channel_matcher.dart';
 import '../services/sports_match_inputs.dart';
 import '../services/sports_channel_attempts.dart';
+import '../services/sports_feed_queue.dart';
 import '../services/sports_supplement_service.dart';
 import '../services/sports_follows.dart';
 import '../services/sports_service.dart';
@@ -2631,6 +2632,14 @@ class _SportsScreenState extends State<SportsScreen>
       {bool waitReady = true}) {
     if (game != null && channel != null) {
       SportsChannelAttempts.shared.record(game, channel.id);
+      // Keep this game's own ranking, so a feed that turns out dead can fall
+      // through to the next recommended one instead of dead-ending on the
+      // card. PlaybackService tries a configured backup first, then this.
+      final rows = _rowsFor(game);
+      SportsFeedQueue.shared.set(
+          rows == null ? const <Channel>[] : [for (final row in rows) row.channel]);
+    } else {
+      SportsFeedQueue.shared.clear();
     }
     if (widget.onChooseChannel != null) {
       return channel == null

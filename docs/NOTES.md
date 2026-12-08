@@ -2669,16 +2669,31 @@ PCM the audio sink is fed, measured by `AudioLevelMeter`
 duplicate for its peak. `playbackHealth()` gains `hasAudio`, `audioPcm`,
 `audioSilentMs` and `audioPeak`.
 
-`audioIsSilent` in `lib/services/playback_health.dart` and a second
-`PictureWatchdog` (ten seconds) turn that into a verdict under the same
-master switch: a stream that has been playing for ten seconds with nothing
-above -45 dBFS becomes `noPicture` with `noSound: true`, so the card says "No
-sound from this feed" and the info panel says "No sound" — the fault that was
+`silentTooLong` in `lib/services/playback_health.dart` turns that into a
+verdict under the same master switch: a stream that has been playing with
+nothing above -45 dBFS for `kSilenceGrace` (ten seconds) becomes `noPicture`
+with `noSound: true`, so the card says "No sound from this feed" and the info panel says "No sound" — the fault that was
 actually found, not the one the phase is named after. Sound is judged only when
 PCM was measured: a passthrough bitstream (AC3, E-AC3) never reaches an audio
 processor and a stream with no audio track sends no buffers, so both report
 `audioSilentMs: -1` and such a feed is never called silent. Silence counts
 from the first measured sample, not from boot.
+
+One grace, one clock. The first version asked "is it quiet right now?" with a
+two-second floor and then started a ten-second watchdog, which put the card at
+about twelve seconds. The meter's `audioSilentMs` already is the clock — time
+since the last sample above the floor — so the rule is now a single comparison
+against `kSilenceGrace`, pinned by `test/audio_silence_test.dart` on both sides
+of the boundary (9999 ms no, 10000 ms yes).
+
+A dead feed is not a dead end on the sports hub either: the hub records the
+ranked feeds for the game it started (`SportsFeedQueue`) and `PlaybackService`
+appends them after the configured backup (channel link, then another
+playlist's copy) when it looks for a target. A hub feed with no backup
+configured therefore moves to the next recommended feed for that game instead
+of stopping on the card, and the queue is only ever consulted for a channel
+that is itself in it, so a Live TV channel is never retuned into a sports
+feed.
 
 Sound rather than pixels because of tunneling: on that box the decoder runs
 with `android._tunneled=1`, frames going straight to the TV's pipeline, so the

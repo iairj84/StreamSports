@@ -62,17 +62,28 @@ class StallCounter {
 /// own evidence in the health fields, so neither is counted here.
 bool isStallPhase(StreamPhase phase) => phase == StreamPhase.buffering;
 
-/// Whether the player measured PCM and has heard nothing above the noise floor
-/// for [minSilentMs].
+/// How long a playing stream may go with measured silence before it counts as a
+/// dead feed. One grace and one clock: the verdict lands this many milliseconds
+/// after the last audible sample, with no "is it quiet right now?" threshold in
+/// front of it adding its own delay.
+const Duration kSilenceGrace = Duration(seconds: 10);
+
+/// Whether a playing stream has had measured silence for the whole of [grace].
 ///
-/// False whenever there is no evidence: a passthrough bitstream (AC3, E-AC3)
-/// never reaches an audio processor, a stream with no audio track produces no
-/// samples, and a player build without the meter reports no `audioPcm` at all.
-/// A channel that cannot be measured must never be called silent.
-bool audioIsSilent(Map<String, dynamic>? native, {int minSilentMs = 2000}) {
+/// The native meter reports how long it has been since it last saw a sample
+/// above the noise floor, so this needs no second clock. False whenever there
+/// is no evidence: a passthrough bitstream (AC3, E-AC3) never reaches an audio
+/// processor, a stream with no audio track produces no samples, and a player
+/// build without the meter reports no `audioPcm` at all. A channel that cannot
+/// be measured must never be called silent.
+bool silentTooLong(
+    {required bool playing,
+    required Map<String, dynamic>? native,
+    Duration grace = kSilenceGrace}) {
+  if (!playing) return false;
   if (native == null || native['audioPcm'] != true) return false;
   final silent = native['audioSilentMs'];
-  return silent is num && silent >= minSilentMs;
+  return silent is num && silent >= grace.inMilliseconds;
 }
 
 @immutable
@@ -187,15 +198,6 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
   /// Positive-evidence check for a feed that plays without a picture.
   final _picture = PictureWatchdog();
 
-  /// The same check for sound, and the one that catches the commonest dead
-  /// feed of all: a provider placeholder that keeps decoding a black slide
-  /// (the picture counters climb, so nothing there ever looks wrong) while
-  /// sending nothing audible. Ten seconds, the same as the picture rule: a
-  /// placeholder is silent from its first frame, so there is nothing to wait
-  /// for, and the master switch is the way out if a genuinely quiet passage
-  /// is ever read this way.
-  final _silence = PictureWatchdog(grace: const Duration(seconds: 10));
-
   /// Whether the verdict in hand rests on silence rather than a missing
   /// picture, so the card names the fault that was actually found.
   bool _silentOnly = false;
@@ -210,7 +212,6 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
     if (value == _noPictureEnabled) return;
     _noPictureEnabled = value;
     _picture.reset();
-    _silence.reset();
     _publish();
   }
 
@@ -225,7 +226,6 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
     if (value == _pictureExempt) return;
     _pictureExempt = value;
     _picture.reset();
-    _silence.reset();
     _publish();
   }
   int get stallCount => _stalls.count;
@@ -355,10 +355,7 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
           playing: playing, picture: _hasPicture, atMs: now)) {
         phase = StreamPhase.noPicture;
         _silentOnly = false;
-      } else if (_silence.observe(
-          playing: playing,
-          picture: !audioIsSilent(native),
-          atMs: now)) {
+      } else if (silentTooLong(playing: playing, native: native)) {
         // Nothing to watch is the same dead feed whether the gap is pixels or
         // sound; only the wording on the card differs.
         phase = StreamPhase.noPicture;

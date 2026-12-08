@@ -1401,4 +1401,6 @@ const Map<String, String> kFr = {
       "Pas de son sur ce flux",
   'The stream is playing but sending silence. The provider may be serving a placeholder — try another feed.':
       "Le flux se lit mais envoie du silence. Le fournisseur sert peut-être un flux de remplacement — essayez-en un autre.",
+  "{from} has no sound — switched to {to}.":
+      "{from} n'a pas de son — basculé sur {to}.",
 };

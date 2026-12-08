@@ -11,6 +11,7 @@ import '../models/playlist_profile.dart';
 import '../utils/constants.dart';
 import '../utils/music_channels.dart';
 import 'playlist_manager.dart';
+import 'sports_feed_queue.dart';
 import 'storage_service.dart';
 import 'playlist_http_client.dart';
 
@@ -92,7 +93,10 @@ class PlaybackService extends ChangeNotifier {
     // works. No waiting for a second stall — the first ten seconds already
     // proved there is nothing to watch.
     if (state.phase == StreamPhase.noPicture) {
-      _switchToBackup(channel, noPicture: true);
+      // The verdict may rest on the picture or on the sound; the notice says
+      // which, so it never claims a black screen on a silent one.
+      _switchToBackup(channel,
+          noPicture: !state.noSound, noSound: state.noSound);
       return;
     }
     _failoverWatcher.watch(channel.id);
@@ -107,9 +111,17 @@ class PlaybackService extends ChangeNotifier {
   /// already failed here, and tells the player so it can offer Undo. A
   /// restored link or station member can outlive the playlist it points at;
   /// play() would refuse that target, which must not be announced as a switch.
-  void _switchToBackup(Channel channel, {required bool noPicture}) {
+  void _switchToBackup(Channel channel,
+      {required bool noPicture, bool noSound = false}) {
+    // A configured backup wins: the channel link, then another playlist's copy
+    // of the same station. The sports hub's remaining recommended feeds follow
+    // those, so a dead hub feed with no backup configured still moves the
+    // viewer to the next feed on the list instead of stopping at the card.
     final target = _failures.nextTarget(
-      candidates: _playlistManager.failoverTargetsFor(channel),
+      candidates: [
+        ..._playlistManager.failoverTargetsFor(channel),
+        ...SportsFeedQueue.shared.after(channel),
+      ],
       current: channel,
       usable: (candidate) =>
           _playlistManager.isPlaylistEnabled(candidate.playlistId),
@@ -119,7 +131,10 @@ class PlaybackService extends ChangeNotifier {
     _failoverWatcher.reset();
     unawaited(play(target));
     onAutoFailover?.call(AutoFailoverNotice(
-        from: channel, to: target, noPicture: noPicture));
+        from: channel,
+        to: target,
+        noPicture: noPicture,
+        noSound: noSound));
   }
 
   Future<void> _releaseController(VideoPlayerHdrController? c) {
@@ -983,13 +998,20 @@ class PlaybackService extends ChangeNotifier {
 @immutable
 class AutoFailoverNotice {
   const AutoFailoverNotice(
-      {required this.from, required this.to, this.noPicture = false});
+      {required this.from,
+      required this.to,
+      this.noPicture = false,
+      this.noSound = false});
 
   final Channel from, to;
 
   /// True when the switch was caused by a feed with no picture rather than by
   /// repeated buffering, so the notice can say what actually happened.
   final bool noPicture;
+
+  /// True when the dead feed was measured silent rather than undrawn; the
+  /// notice words it as "no sound" instead.
+  final bool noSound;
 }
 
 /// True for the one failure class that's about this device rather than

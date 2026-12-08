@@ -409,9 +409,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(tr(
-            notice.noPicture
-                ? '{from} has no picture — switched to {to}.'
-                : '{from} kept buffering — switched to {to}.',
+            notice.noSound
+                ? '{from} has no sound — switched to {to}.'
+                : notice.noPicture
+                    ? '{from} has no picture — switched to {to}.'
+                    : '{from} kept buffering — switched to {to}.',
             {'from': notice.from.name, 'to': notice.to.name})),
         duration: const Duration(seconds: 8),
         action: SnackBarAction(

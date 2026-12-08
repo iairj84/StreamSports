@@ -1292,4 +1292,6 @@ const Map<String, String> kIt = {
       "Nessun audio da questo flusso",
   'The stream is playing but sending silence. The provider may be serving a placeholder — try another feed.':
       "Il flusso è in riproduzione ma invia silenzio. Il fornitore potrebbe servire un segnaposto: prova un altro flusso.",
+  "{from} has no sound — switched to {to}.":
+      "{from} non ha audio: passato a {to}.",
 };
