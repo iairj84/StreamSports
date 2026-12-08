@@ -1262,4 +1262,18 @@ const Map<String, String> kEs = {
   'The server could not be reached.': 'No se pudo contactar con el servidor.',
   'The request failed.': 'La solicitud falló.',
   'The request to {host} failed.': 'La solicitud a {host} falló.',
+
+  // ── Dead feeds ───────────────────────────────────────────────────────
+  'No picture from this feed': 'Esta señal no tiene imagen',
+  'No picture': 'Sin imagen',
+  'The stream is playing but sending no video. The provider may be serving a placeholder — try another feed.':
+      'La señal se reproduce pero no envía vídeo. El proveedor puede estar sirviendo un relleno: prueba otra señal.',
+  '{from} has no picture — switched to {to}.':
+      '{from} no tiene imagen: cambiado a {to}.',
+
+  // ── Music channels ───────────────────────────────────────────────────
+  'Treat music channels as playing':
+      'Tratar los canales de música como si se reprodujeran',
+  'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed.':
+      'Un canal de música o radio lleva audio sin imagen, así que puede parecer una señal muerta. Activado: esos canales siguen sonando y nunca se marcan como «sin imagen». Desactivado: se tratan como cualquier otra señal.',
 };

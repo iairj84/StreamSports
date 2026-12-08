@@ -2628,3 +2628,60 @@ same action in a star at the far end of every row - on a TV that star sits
 off-screen until the row is focused and scrolled. Starring from a table still
 works and is still what the hub's tables do; the settings door simply should
 not be the one place where following requires knowing that.
+
+## Black screen is not "working": a feed that never draws a frame
+
+Strong-style panels sell channels whose playlist entry is real and whose player
+reaches READY while nothing is ever drawn — an audio-only stub, or a video track
+whose decoder outputs no frame. Every existing signal says "fine": no error, no
+stall, the clock moves, the buffering counter stays at zero. The viewer sees
+black and the app has nothing to react to.
+
+`PictureWatchdog` (`lib/services/picture_watchdog.dart`) turns the decoder's own
+evidence into a verdict. The native health payload now carries `hasVideo`,
+`videoWidth`/`videoHeight` and `videoFrames` (rendered output buffers, from
+`getVideoDecoderCounters()`), which the Flutter value object never had. A stream
+that has been *playing* for ten seconds with no video format, or with zero
+rendered frames, is a dead feed: `StreamPhase.noPicture` shows "No picture from
+this feed" with Retry and Switch channel, and — when the channel-links
+automatic failover is on — the player walks to the linked backup, exactly as it
+does for repeated stalls, with the notice saying why. Ten seconds is a slow
+first keyframe with room to spare, and only the playing phase is judged:
+buffering, connecting and paused have their own reasons already.
+
+The limit is deliberate and stated in the class: a provider that sends a real
+black (or "no signal") video loop renders frames like any other stream, and no
+counter can tell that from a dark scene. Only pixel inspection of the decoder
+output could, and this player draws into a Flutter texture that exposes none.
+When no native sample has arrived yet the watchdog assumes the picture is
+there — a feed is called dead on positive proof, never on a missing answer.
+
+## The music channel that is meant to be blank
+
+That verdict has one honest false positive: a music or radio channel draws
+nothing because there was never a picture to draw. Radio feeds in particular
+are sold in the same playlist as picture channels, so the same black screen
+the watchdog is right to call a dead feed on a sports channel is the correct
+output for one.
+
+Settings > Playback & preferences > Playback therefore gains **Treat music
+channels as playing**, off by default. Off is the shipped state because the
+exemption is a claim about the viewer's own playlist — a provider that serves a
+blank stub on a channel labelled "Music" is still serving nothing, and the app
+must not decide on its own that this one is fine.
+
+When it is on, a channel whose name, category, or provider name (kept across a
+rename) contains *music*, *radio*, *hits*, or a standalone *FM* is exempt. The
+rule is `isMusicOrRadioChannel` in `lib/utils/music_channels.dart`, a pure
+label test with no opinion about the stream: the labels are the only evidence
+that a feed was sold as audio. `PlaybackService` sets
+`PlaybackHealthMonitor.pictureExempt` before attaching each controller, so the
+watchdog is held back rather than overridden after the fact, and the channel
+stays in `StreamPhase.playing` with no card and no failover. Flipping the
+switch calls `refreshPictureExemption`, so a music feed already playing is
+re-judged immediately instead of on the next channel change.
+
+The limit: a music channel with an ordinary name that is genuinely dead stays
+undetected while the switch is on, and a picture channel named "Radio
+Something" is exempted while it is on. Both are the viewer's own choice, made
+in one switch that says which trade it is making.

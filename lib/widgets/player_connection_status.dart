@@ -54,8 +54,12 @@ class PlayerStatusCard extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final failed = h.phase == StreamPhase.failed;
+    // A dead feed gets the same actions as a failure: there is nothing to wait
+    // for, and the answer is another retry or another channel.
+    final actionable = failed || h.phase == StreamPhase.noPicture;
     final title = switch (h.phase) {
       StreamPhase.failed => playbackIssueTitle(h.error ?? ''),
+      StreamPhase.noPicture => 'No picture from this feed',
       StreamPhase.recovering => h.attempt > 0
           ? 'Reconnecting · ${h.attempt}/${h.maxAttempts}'
           : 'Reconnecting',
@@ -68,6 +72,8 @@ class PlayerStatusCard extends StatelessWidget {
       StreamPhase.failed => h.error?.contains('[HTTP ') == true
           ? playbackErrorMessage(h.error!).split('\n').skip(1).join(' ')
           : playbackErrorMessage(h.error ?? ''),
+      StreamPhase.noPicture =>
+        'The stream is playing but sending no video. The provider may be serving a placeholder — try another feed.',
       StreamPhase.recovering => h.retrySeconds > 0
           ? '${playbackRecoveryReason(h.detail)} · retry in ${h.retrySeconds}s'
           : h.refilling
@@ -102,7 +108,10 @@ class PlayerStatusCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Row(children: [
-                            if (failed || h.phase == StreamPhase.suppressed)
+                            if (h.phase == StreamPhase.noPicture)
+                              const Icon(Icons.videocam_off_rounded,
+                                  size: 16, color: Color(0xFFE0C07A))
+                            else if (failed || h.phase == StreamPhase.suppressed)
                               Icon(
                                   failed
                                       ? Icons.error_outline_rounded
@@ -142,7 +151,7 @@ class PlayerStatusCard extends StatelessWidget {
                                   fontSize: 10,
                                   height: 1.3,
                                   color: playerMuted)),
-                          if (failed)
+                          if (actionable)
                             Shortcuts(
                                 shortcuts: const {
                                   SingleActivator(LogicalKeyboardKey.enter):

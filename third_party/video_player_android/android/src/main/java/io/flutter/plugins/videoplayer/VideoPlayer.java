@@ -203,6 +203,21 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
     data.put("playing", exoPlayer.isPlaying());
     data.put("suppression", exoPlayer.getPlaybackSuppressionReason());
     data.put("bufferedMs", Math.max(0, exoPlayer.getBufferedPosition() - exoPlayer.getCurrentPosition()));
+    // Picture evidence for the host side's dead-feed check. A provider can sell
+    // a channel whose entry resolves and whose player reports READY while
+    // nothing is ever drawn: an audio-only stub, or a video track whose decoder
+    // outputs no frame. The Flutter value object only knows size and position,
+    // so these two facts are the only place the difference is visible.
+    Format pictureFormat = exoPlayer.getVideoFormat();
+    data.put("hasVideo", pictureFormat != null);
+    data.put("videoWidth", pictureFormat == null ? 0 : pictureFormat.width);
+    data.put("videoHeight", pictureFormat == null ? 0 : pictureFormat.height);
+    androidx.media3.exoplayer.DecoderCounters pictureCounters =
+        exoPlayer.getVideoDecoderCounters();
+    if (pictureCounters != null) {
+      pictureCounters.ensureUpdated();
+      data.put("videoFrames", pictureCounters.renderedOutputBufferCount);
+    }
     if (exoPlayerEventListener != null) data.putAll(exoPlayerEventListener.recoverySnapshot());
     // Explicit ADB opt-in only. No URLs, credentials or per-frame callbacks.
     long now = android.os.SystemClock.elapsedRealtime();

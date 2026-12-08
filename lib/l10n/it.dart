@@ -1266,4 +1266,18 @@ const Map<String, String> kIt = {
   'The server could not be reached.': 'Impossibile raggiungere il server.',
   'The request failed.': 'La richiesta non è riuscita.',
   'The request to {host} failed.': 'La richiesta a {host} non è riuscita.',
+
+  // ── Flussi morti ─────────────────────────────────────────────────────
+  'No picture from this feed': 'Nessuna immagine da questo flusso',
+  'No picture': 'Nessuna immagine',
+  'The stream is playing but sending no video. The provider may be serving a placeholder — try another feed.':
+      "Il flusso riproduce ma non invia video. Il provider potrebbe servire un segnaposto: prova un altro flusso.",
+  '{from} has no picture — switched to {to}.':
+      '{from} non ha immagine: passato a {to}.',
+
+  // ── Music channels ───────────────────────────────────────────────────
+  'Treat music channels as playing':
+      'Tratta i canali musicali come in riproduzione',
+  'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed.':
+      'Un canale musicale o radio trasmette audio senza immagine, quindi può sembrare un canale morto. Attivo: quei canali continuano e non vengono mai segnalati «senza immagine». Disattivo: sono trattati come qualsiasi altro canale.',
 };

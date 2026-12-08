@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:video_player_hdr/video_player_hdr.dart';
+import 'picture_watchdog.dart';
 import 'playback_timeline.dart';
 import 'subtitle_tracks.dart';
 
@@ -12,7 +13,11 @@ enum StreamPhase {
   playing,
   paused,
   suppressed,
-  failed
+  failed,
+
+  /// Playing — the clock moves and audio may be fine — but nothing is being
+  /// drawn. See [PictureWatchdog]: the provider's black-screen placeholder.
+  noPicture
 }
 
 /// How many times the picture stopped while the stream was meant to be
@@ -158,6 +163,22 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
   /// Session stall evidence, fed from every published phase so it covers the
   /// whole run rather than the seconds the info panel happens to be open.
   final StallCounter _stalls = StallCounter();
+
+  /// Positive-evidence check for a feed that plays without a picture.
+  final _picture = PictureWatchdog();
+
+  /// Set while the stream in hand is a music or radio feed the viewer asked
+  /// to keep playing despite drawing nothing (Settings > Playback). The
+  /// watchdog is then held back entirely, so the phase stays [StreamPhase.playing]
+  /// and no failover is offered for a channel that works as intended.
+  bool get pictureExempt => _pictureExempt;
+  bool _pictureExempt = false;
+  set pictureExempt(bool value) {
+    if (value == _pictureExempt) return;
+    _pictureExempt = value;
+    _picture.reset();
+    _publish();
+  }
   int get stallCount => _stalls.count;
   int get stallMillis => _stalls.totalMsAt(_clock.elapsedMilliseconds);
   void resetStalls() => _stalls.reset();
@@ -168,6 +189,7 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
     _generation++;
     _controller = controller;
     _live = live;
+    _picture.reset();
     _native = null;
     _configured = false;
     _flags = null;
@@ -225,6 +247,20 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
     _publish();
   }
 
+  /// Whether the decoder has put a frame on screen for the current stream.
+  ///
+  /// True when there is no evidence either way: [native] is null before the
+  /// first sample, and a plugin build without these fields must not turn a
+  /// healthy channel into a dead one. An audio-only stream reports no video
+  /// format, and a video track whose decoder never outputs a frame reports
+  /// zero rendered frames — both are the black screen with nothing behind it.
+  bool get _hasPicture {
+    final native = _native;
+    if (native == null) return true;
+    if (native['hasVideo'] != true) return false;
+    return ((native['videoFrames'] as num?) ?? 0) > 0;
+  }
+
   void _publish() {
     if (_disposed) return;
     final v = _controller?.value;
@@ -234,7 +270,8 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
         (native?['failed'] == true
             ? (native?['lastFailure'] as String?)
             : null);
-    final StreamPhase phase;
+    final now = _clock.elapsedMilliseconds;
+    var phase = StreamPhase.idle;
     if (error != null) {
       phase = StreamPhase.failed;
     } else if (_reconnecting != null) {
@@ -258,17 +295,30 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
     } else {
       phase = StreamPhase.paused;
     }
-    if (phase != value.phase) _phaseAt = _clock.elapsedMilliseconds;
+    // A feed can report READY and "playing" while nothing is ever drawn, which
+    // is the black screen that sells as a working channel. Only when playing —
+    // a buffering or paused stream is missing its picture for a reason the
+    // other phases already name — and only on native evidence, so an older
+    // plugin build or a failed health read never invents a dead feed.
+    if (!_pictureExempt &&
+        _picture.observe(
+            playing: phase == StreamPhase.playing,
+            picture: _hasPicture,
+            atMs: now)) {
+      phase = StreamPhase.noPicture;
+    }
+    if (phase != value.phase) _phaseAt = now;
     // A stall is the picture stopping while the stream was meant to play, so
     // only the buffering phase counts — connecting is a first start, and a
     // recovery has its own evidence in the health fields.
-    final now = _clock.elapsedMilliseconds;
     _stalls.observe(stalled: isStallPhase(phase), atMs: now);
     final waiting = phase == StreamPhase.connecting ||
         phase == StreamPhase.buffering ||
         phase == StreamPhase.recovering;
+    // How long the viewer has been looking at this, for the status card.
+    final held = waiting || phase == StreamPhase.noPicture;
     final candidate = StreamHealth(phase,
-        seconds: waiting ? (now - _phaseAt) ~/ 1000 : 0,
+        seconds: held ? (now - _phaseAt) ~/ 1000 : 0,
         bufferSeconds:
             waiting ? ((native?['bufferedMs'] as num? ?? 0) / 1000).floor() : 0,
         attempt: phase == StreamPhase.recovering

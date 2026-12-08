@@ -265,6 +265,7 @@ class _PlayerStreamInfoState extends State<PlayerStreamInfo> {
     final rawError = playback.error ?? value?.errorDescription ?? health.error;
     final reconnecting = health.phase == StreamPhase.recovering;
     final state = switch (health.phase) {
+      StreamPhase.noPicture => 'No picture',
       StreamPhase.recovering => 'Reconnecting',
       StreamPhase.failed => 'Connection problem',
       StreamPhase.connecting => 'Connecting',

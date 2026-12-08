@@ -305,6 +305,13 @@ class AppConstants {
   static const String keyAutoFailoverBuffering =
       'vesper_auto_failover_buffering';
 
+  /// Settings > Playback: a music or radio channel is audio with nothing
+  /// drawn, which the no-picture watchdog would otherwise call a dead feed.
+  /// Off by default — a feed that never draws is still reported as down
+  /// unless the viewer says these channels are working.
+  static const String keyTreatMusicAsPlaying =
+      'vesper_treat_music_as_playing';
+
   /// Sports tab, per viewer: leagues shown (ordered ids), spoiler mode, and
   /// the user's own game -> channel picks (JSON, see `SportsChannelPicks`).
   static const String keySportsLeagues = 'vesper_sports_leagues';

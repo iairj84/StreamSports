@@ -9,6 +9,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 import '../models/channel.dart';
 import '../models/playlist_profile.dart';
 import '../utils/constants.dart';
+import '../utils/music_channels.dart';
 import 'playlist_manager.dart';
 import 'storage_service.dart';
 import 'playlist_http_client.dart';
@@ -86,13 +87,27 @@ class PlaybackService extends ChangeNotifier {
     if (channel == null || !Channel.isLiveId(channel.rawId)) return;
     if (!isFullscreenActive || !_storage.getAutoFailoverBuffering()) return;
     final state = health.value;
+    // A feed that never draws a frame is as dead as one that fails outright:
+    // the viewer is looking at black while the provider insists the channel
+    // works. No waiting for a second stall — the first ten seconds already
+    // proved there is nothing to watch.
+    if (state.phase == StreamPhase.noPicture) {
+      _switchToBackup(channel, noPicture: true);
+      return;
+    }
     _failoverWatcher.watch(channel.id);
     if (!_failoverWatcher.observe(
         phase: state.phase, seconds: state.seconds, now: DateTime.now())) {
       return;
     }
-    // A restored link or station member can outlive the playlist it points at;
-    // play() would refuse that target, which must not be announced as a switch.
+    _switchToBackup(channel, noPicture: false);
+  }
+
+  /// Plays the linked backup instead of [channel], skipping anything that
+  /// already failed here, and tells the player so it can offer Undo. A
+  /// restored link or station member can outlive the playlist it points at;
+  /// play() would refuse that target, which must not be announced as a switch.
+  void _switchToBackup(Channel channel, {required bool noPicture}) {
     final target = _failures.nextTarget(
       candidates: _playlistManager.failoverTargetsFor(channel),
       current: channel,
@@ -102,9 +117,9 @@ class PlaybackService extends ChangeNotifier {
     if (target == null) return;
     _failures.demote(channel.id);
     _failoverWatcher.reset();
-    final notice = AutoFailoverNotice(from: channel, to: target);
     unawaited(play(target));
-    onAutoFailover?.call(notice);
+    onAutoFailover?.call(AutoFailoverNotice(
+        from: channel, to: target, noPicture: noPicture));
   }
 
   Future<void> _releaseController(VideoPlayerHdrController? c) {
@@ -210,6 +225,7 @@ class PlaybackService extends ChangeNotifier {
     // to the attempt that just ended, never to the replacement.
     if (value == null) _failoverWatcher.reset();
     if (!_disposed) {
+      refreshPictureExemption();
       health.attach(value,
           live: currentChannel != null &&
               Channel.isLiveId(currentChannel!.rawId));
@@ -218,6 +234,15 @@ class PlaybackService extends ChangeNotifier {
         title: currentChannel?.name,
         allowBackgroundAudio:
             currentChannel != null && Channel.isLiveId(currentChannel!.rawId));
+  }
+
+  /// Re-reads Settings > Playback's music-channel switch for the channel in
+  /// hand. Called for every new controller, and again when the viewer flips
+  /// the switch, so a music feed already playing stops (or starts) being
+  /// judged without waiting for the next channel.
+  void refreshPictureExemption() {
+    health.pictureExempt = _storage.getTreatMusicAsPlaying() &&
+        isMusicOrRadioChannel(currentChannel);
   }
 
   Future<void>? initFuture;
@@ -948,12 +973,18 @@ class PlaybackService extends ChangeNotifier {
 }
 
 /// One automatic failover the player should tell the viewer about: the
-/// channel that kept stalling and the linked backup that replaced it.
+/// channel that kept stalling (or never drew a picture) and the linked backup
+/// that replaced it.
 @immutable
 class AutoFailoverNotice {
-  const AutoFailoverNotice({required this.from, required this.to});
+  const AutoFailoverNotice(
+      {required this.from, required this.to, this.noPicture = false});
 
   final Channel from, to;
+
+  /// True when the switch was caused by a feed with no picture rather than by
+  /// repeated buffering, so the notice can say what actually happened.
+  final bool noPicture;
 }
 
 /// True for the one failure class that's about this device rather than

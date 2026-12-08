@@ -39,6 +39,7 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
   late bool _pipOnHome = _storage.getPictureInPictureOnHome();
   late String _buffer = _storage.getPlaybackBuffer();
   late int _liveBufferMs = _storage.getLiveBufferMs();
+  late bool _musicIsPlaying = _storage.getTreatMusicAsPlaying();
 
   /// Cancel is focused by default so a stray Select can't wipe anything.
   Future<bool> _confirm(String title, String message) async {
@@ -288,6 +289,17 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: Theme.of(context).colorScheme.onSurfaceVariant),
                     ),
+                  ),
+                  TvSwitchListTile(
+                    title: Text(tr('Treat music channels as playing')),
+                    subtitle: Text(tr(
+                        'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed.')),
+                    value: _musicIsPlaying,
+                    onChanged: (v) {
+                      setState(() => _musicIsPlaying = v);
+                      _storage.setTreatMusicAsPlaying(v);
+                      context.read<PlaybackService>().refreshPictureExemption();
+                    },
                   ),
                   const Divider(height: 24),
                   SectionLabel(tr('Startup')),

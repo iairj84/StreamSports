@@ -350,8 +350,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
   /// [_handleUp]/[_handleDown], which don't run during a build themselves.
   bool _hasLinkedChannel = false;
   bool get _hasSwitchButton =>
-      _playback.health.value.phase == StreamPhase.failed &&
-      (_hasLinkedChannel ||
+      (_playback.health.value.phase == StreamPhase.failed ||
+              _playback.health.value.phase == StreamPhase.noPicture) &&
+          (_hasLinkedChannel ||
           (_playback.currentChannel != null &&
               Channel.isLiveId(_playback.currentChannel!.rawId)));
 
@@ -407,7 +408,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(tr('{from} kept buffering — switched to {to}.',
+        content: Text(tr(
+            notice.noPicture
+                ? '{from} has no picture — switched to {to}.'
+                : '{from} kept buffering — switched to {to}.',
             {'from': notice.from.name, 'to': notice.to.name})),
         duration: const Duration(seconds: 8),
         action: SnackBarAction(

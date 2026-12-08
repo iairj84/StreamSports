@@ -1375,4 +1375,18 @@ const Map<String, String> kFr = {
   'The server could not be reached.': 'Le serveur est injoignable.',
   'The request failed.': 'La requête a échoué.',
   'The request to {host} failed.': 'La requête vers {host} a échoué.',
+
+  // ── Flux morts ───────────────────────────────────────────────────────
+  'No picture from this feed': 'Aucune image sur ce flux',
+  'No picture': 'Aucune image',
+  'The stream is playing but sending no video. The provider may be serving a placeholder — try another feed.':
+      "Le flux se lit mais n'envoie aucune vidéo. Le fournisseur diffuse peut-être un flux de remplissage — essayez un autre flux.",
+  '{from} has no picture — switched to {to}.':
+      "{from} n'a pas d'image — basculé sur {to}.",
+
+  // ── Music channels ───────────────────────────────────────────────────
+  'Treat music channels as playing':
+      'Traiter les chaînes musicales comme en lecture',
+  'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed.':
+      "Une chaîne musicale ou radio diffuse de l'audio sans image : elle peut donc passer pour une chaîne morte. Activé : ces chaînes continuent et ne sont jamais signalées « sans image ». Désactivé : elles sont traitées comme toute autre chaîne.",
 };

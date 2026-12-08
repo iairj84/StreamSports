@@ -358,6 +358,16 @@ class StorageService {
   Future<void> setLiveBufferMs(int ms) =>
       _prefs.setInt(AppConstants.keyLiveBufferMs, ms);
 
+  /// Settings > Playback: music and radio channels carry audio with nothing
+  /// drawn, so they trip the no-picture check meant for dead feeds. On: those
+  /// channels are never reported as having no picture. Off by default — a
+  /// channel that never draws still counts as down until the viewer says its
+  /// silence about pictures is the point.
+  bool getTreatMusicAsPlaying() =>
+      _prefs.getBool(AppConstants.keyTreatMusicAsPlaying) ?? false;
+  Future<void> setTreatMusicAsPlaying(bool value) =>
+      _prefs.setBool(AppConstants.keyTreatMusicAsPlaying, value);
+
   /// Settings > General: Home enters picture-in-picture while something
   /// plays. Off unless asked for; the in-app mini-player button still works.
   bool getPictureInPictureOnHome() =>
