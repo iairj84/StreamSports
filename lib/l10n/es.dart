@@ -1278,6 +1278,6 @@ const Map<String, String> kEs = {
       'Activado: una señal que lleva diez segundos reproduciéndose sin dibujar un fotograma se señala en el reproductor y, con el cambio automático de enlaces de canales, pasa a la señal de respaldo. Desactivado: el reproductor nunca juzga una señal por su imagen.',
   'Treat music channels as playing':
       'Tratar los canales de música como si se reprodujeran',
-  'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed.':
+  'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed. Only applies while dead-channel reporting is on.':
       'Un canal de música o radio lleva audio sin imagen, así que puede parecer una señal muerta. Activado: esos canales siguen sonando y nunca se marcan como «sin imagen». Desactivado: se tratan como cualquier otra señal. Solo se aplica mientras el aviso de canales sin imagen está activado.',
 };

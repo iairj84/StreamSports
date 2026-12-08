@@ -1391,6 +1391,6 @@ const Map<String, String> kFr = {
       "Activé : un flux qui joue dix secondes sans dessiner une image est signalé dans le lecteur et, avec le basculement automatique des liens de chaînes, passe sur le flux de secours. Désactivé : le lecteur ne juge jamais un flux sur son image.",
   'Treat music channels as playing':
       'Traiter les chaînes musicales comme en lecture',
-  'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed.':
+  'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed. Only applies while dead-channel reporting is on.':
       "Une chaîne musicale ou radio diffuse de l'audio sans image : elle peut donc passer pour une chaîne morte. Activé : ces chaînes continuent et ne sont jamais signalées « sans image ». Désactivé : elles sont traitées comme toute autre chaîne. Ne s'applique que lorsque le signalement des chaînes sans image est activé.",
 };

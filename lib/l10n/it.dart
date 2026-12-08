@@ -1282,6 +1282,6 @@ const Map<String, String> kIt = {
       'Attivo: un flusso che riproduce per dieci secondi senza disegnare un fotogramma viene segnalato nel player e, con il passaggio automatico dei canali collegati, passa al flusso di riserva. Disattivo: il player non giudica mai un flusso dalla sua immagine.',
   'Treat music channels as playing':
       'Tratta i canali musicali come in riproduzione',
-  'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed.':
+  'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed. Only applies while dead-channel reporting is on.':
       'Un canale musicale o radio trasmette audio senza immagine, quindi può sembrare un canale morto. Attivo: quei canali continuano e non vengono mai segnalati «senza immagine». Disattivo: sono trattati come qualsiasi altro canale. Si applica solo mentre la segnalazione dei canali senza immagine è attiva.',
 };

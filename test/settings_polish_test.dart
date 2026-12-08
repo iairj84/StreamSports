@@ -172,6 +172,11 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
+    // The row is far enough down the Playback list to be unbuilt at 720, so
+    // reaching it is part of opening the screen; the assertion below is still
+    // that this screen, and not another, was the one that opened.
+    await revealTile(
+        tester, find.text('Playback at startup'), const Size(1280, 720));
     expect(find.text('Playback at startup'), findsOneWidget);
   });
   testWidgets(
