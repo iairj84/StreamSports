@@ -11,12 +11,14 @@ import androidx.annotation.Nullable;
 import androidx.annotation.RestrictTo;
 import androidx.annotation.VisibleForTesting;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import io.flutter.plugins.videoplayer.AudioLevelMeter;
 import io.flutter.plugins.videoplayer.ExoPlayerEventListener;
 import io.flutter.plugins.videoplayer.VideoAsset;
 import io.flutter.plugins.videoplayer.VideoPlayer;
@@ -117,6 +119,9 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
           // stock, Context-aware AudioSink and no FFmpeg-decoder
           // preference, silently reintroducing both bugs this was written
           // to avoid.
+          // Measures the PCM the sink is fed, so the host side can tell a feed
+          // that plays from one that plays silence — see AudioLevelMeter.
+          final AudioLevelMeter audioMeter = new AudioLevelMeter();
           DefaultRenderersFactory renderersFactory =
               new DefaultRenderersFactory(context) {
                 @Nullable
@@ -129,6 +134,7 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
                   return new DefaultAudioSink.Builder()
                       .setEnableFloatOutput(enableFloatOutput)
                       .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                      .setAudioProcessors(new AudioProcessor[] {audioMeter})
                       .build();
                 }
               };
@@ -147,7 +153,9 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
               .setTrackSelector(trackSelector)
               .setMediaSourceFactory(asset.getMediaSourceFactory(context))
               .setRenderersFactory(renderersFactory);
-          return builder.build();
+          ExoPlayer builtPlayer = builder.build();
+          AudioLevelMeter.bind(builtPlayer, audioMeter);
+          return builtPlayer;
         });
   }
 

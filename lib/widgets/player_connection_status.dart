@@ -59,7 +59,8 @@ class PlayerStatusCard extends StatelessWidget {
     final actionable = failed || h.phase == StreamPhase.noPicture;
     final title = switch (h.phase) {
       StreamPhase.failed => playbackIssueTitle(h.error ?? ''),
-      StreamPhase.noPicture => 'No picture from this feed',
+      StreamPhase.noPicture =>
+        h.noSound ? 'No sound from this feed' : 'No picture from this feed',
       StreamPhase.recovering => h.attempt > 0
           ? 'Reconnecting · ${h.attempt}/${h.maxAttempts}'
           : 'Reconnecting',
@@ -72,8 +73,9 @@ class PlayerStatusCard extends StatelessWidget {
       StreamPhase.failed => h.error?.contains('[HTTP ') == true
           ? playbackErrorMessage(h.error!).split('\n').skip(1).join(' ')
           : playbackErrorMessage(h.error ?? ''),
-      StreamPhase.noPicture =>
-        'The stream is playing but sending no video. The provider may be serving a placeholder — try another feed.',
+      StreamPhase.noPicture => h.noSound
+          ? 'The stream is playing but sending silence. The provider may be serving a placeholder — try another feed.'
+          : 'The stream is playing but sending no video. The provider may be serving a placeholder — try another feed.',
       StreamPhase.recovering => h.retrySeconds > 0
           ? '${playbackRecoveryReason(h.detail)} · retry in ${h.retrySeconds}s'
           : h.refilling

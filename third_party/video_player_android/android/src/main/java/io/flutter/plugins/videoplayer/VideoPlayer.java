@@ -218,6 +218,17 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
       pictureCounters.ensureUpdated();
       data.put("videoFrames", pictureCounters.renderedOutputBufferCount);
     }
+    // Sound is the other half of the same evidence. A provider placeholder often
+    // keeps decoding a black slide — the picture counters above climb normally —
+    // while sending nothing audible, so only the PCM the sink was fed shows it.
+    // Deliberately "not judged" (audioPcm false) for a passthrough bitstream or
+    // a stream with no audio track: a channel that cannot be measured must never
+    // be called silent.
+    AudioLevelMeter audioMeter = AudioLevelMeter.of(exoPlayer);
+    data.put("hasAudio", exoPlayer.getAudioFormat() != null);
+    data.put("audioPcm", audioMeter != null && audioMeter.sawPcm());
+    data.put("audioSilentMs", audioMeter == null ? -1 : audioMeter.silentMs());
+    data.put("audioPeak", audioMeter == null ? -1 : audioMeter.peakMilli());
     if (exoPlayerEventListener != null) data.putAll(exoPlayerEventListener.recoverySnapshot());
     // Explicit ADB opt-in only. No URLs, credentials or per-frame callbacks.
     long now = android.os.SystemClock.elapsedRealtime();
@@ -241,6 +252,9 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
             + " decoderInit=" + c.decoderInitCount
             + " decoderRelease=" + c.decoderReleaseCount
             + " rendered=" + c.renderedOutputBufferCount
+            + " audioPcm=" + data.get("audioPcm")
+            + " audioSilentMs=" + data.get("audioSilentMs")
+            + " audioPeak=" + data.get("audioPeak")
             + " dropped=" + c.droppedBufferCount
             + " skipped=" + c.skippedOutputBufferCount
             + " processingOffset=" + c.totalVideoFrameProcessingOffsetUs

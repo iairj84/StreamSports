@@ -2656,6 +2656,40 @@ output could, and this player draws into a Flutter texture that exposes none.
 When no native sample has arrived yet the watchdog assumes the picture is
 there — a feed is called dead on positive proof, never on a missing answer.
 
+## The dead feed that renders frames
+
+That limit is not academic. On an onn. 4K Pro the MLS Direct Kick placeholders
+decoded 1920x1080 at 30 fps the whole time they drew nothing, so
+`renderedOutputBufferCount` climbed normally and the picture check was right to
+stay quiet (measured with the `IPTVPlayback` log described lower down). What
+those feeds never do is make a sound, so the second piece of evidence is the
+PCM the audio sink is fed, measured by `AudioLevelMeter`
+(`third_party/video_player_android/.../AudioLevelMeter.java`): a passthrough
+`BaseAudioProcessor` that copies every buffer unchanged and only reads a
+duplicate for its peak. `playbackHealth()` gains `hasAudio`, `audioPcm`,
+`audioSilentMs` and `audioPeak`.
+
+`audioIsSilent` in `lib/services/playback_health.dart` and a second
+`PictureWatchdog` (twenty seconds) turn that into a verdict under the same
+master switch: a stream that has been playing for twenty seconds with nothing
+above -45 dBFS becomes `noPicture` with `noSound: true`, so the card says "No
+sound from this feed" and the info panel says "No sound" — the fault that was
+actually found, not the one the phase is named after. Sound is judged only when
+PCM was measured: a passthrough bitstream (AC3, E-AC3) never reaches an audio
+processor and a stream with no audio track sends no buffers, so both report
+`audioSilentMs: -1` and such a feed is never called silent. Silence counts
+from the first measured sample, not from boot.
+
+Sound rather than pixels because of tunneling: on that box the decoder runs
+with `android._tunneled=1`, frames going straight to the TV's pipeline, so the
+app never holds a frame it could inspect. Audio still passes through
+ExoPlayer's sink before it is tunneled, which makes it the one place the
+difference is visible without giving up HDR passthrough or 4K bitstreams.
+
+Twenty seconds, not ten: a real broadcast goes quiet for a moment — a goal, a
+held breath, an ad break's silent card — and a wrong "no sound" card costs more
+than ten extra seconds on a placeholder.
+
 ## The music channel that is meant to be blank
 
 That verdict has one honest false positive: a music or radio channel draws
@@ -2665,7 +2699,7 @@ the watchdog is right to call a dead feed on a sports channel is the correct
 output for one.
 
 Two switches sit in Settings > Playback & preferences > Playback. **Report
-channels that never draw a picture** is the master, and it ships off. A check
+channels that play nothing** is the master, and it ships off. A check
 that calls a working feed dead has no per-channel remedy once the viewer is
 looking at the card, so the way out of a bad verdict is to stop the verdict,
 and that has to be the state a fresh install can reach without knowing the

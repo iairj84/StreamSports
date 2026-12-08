@@ -9,12 +9,14 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import io.flutter.plugins.videoplayer.AudioLevelMeter;
 import io.flutter.plugins.videoplayer.ExoPlayerEventListener;
 import io.flutter.plugins.videoplayer.LiveBufferLoadControl;
 import io.flutter.plugins.videoplayer.VideoAsset;
@@ -139,6 +141,9 @@ public class PlatformViewVideoPlayer extends VideoPlayer {
           // FFmpeg extension below as fallback) instead of ever being
           // passed through as a raw bitstream — which keeps setVolume()
           // reliable regardless of how many instances are playing at once.
+          // Measures the PCM the sink is fed, so the host side can tell a feed
+          // that plays from one that plays silence — see AudioLevelMeter.
+          final AudioLevelMeter audioMeter = new AudioLevelMeter();
           DefaultRenderersFactory renderersFactory =
               new DefaultRenderersFactory(context) {
                 @Nullable
@@ -151,6 +156,7 @@ public class PlatformViewVideoPlayer extends VideoPlayer {
                   return new DefaultAudioSink.Builder()
                       .setEnableFloatOutput(enableFloatOutput)
                       .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                      .setAudioProcessors(new AudioProcessor[] {audioMeter})
                       .build();
                 }
               };
@@ -179,7 +185,9 @@ public class PlatformViewVideoPlayer extends VideoPlayer {
               .setTrackSelector(trackSelector)
               .setMediaSourceFactory(asset.getMediaSourceFactory(context))
               .setRenderersFactory(renderersFactory);
-          return builder.build();
+          ExoPlayer builtPlayer = builder.build();
+          AudioLevelMeter.bind(builtPlayer, audioMeter);
+          return builtPlayer;
         });
     player.setLoadControl(liveLoadControl[0]);
     return player;

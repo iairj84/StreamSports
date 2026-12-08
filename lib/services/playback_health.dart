@@ -62,6 +62,19 @@ class StallCounter {
 /// own evidence in the health fields, so neither is counted here.
 bool isStallPhase(StreamPhase phase) => phase == StreamPhase.buffering;
 
+/// Whether the player measured PCM and has heard nothing above the noise floor
+/// for [minSilentMs].
+///
+/// False whenever there is no evidence: a passthrough bitstream (AC3, E-AC3)
+/// never reaches an audio processor, a stream with no audio track produces no
+/// samples, and a player build without the meter reports no `audioPcm` at all.
+/// A channel that cannot be measured must never be called silent.
+bool audioIsSilent(Map<String, dynamic>? native, {int minSilentMs = 2000}) {
+  if (native == null || native['audioPcm'] != true) return false;
+  final silent = native['audioSilentMs'];
+  return silent is num && silent >= minSilentMs;
+}
+
 @immutable
 class StreamHealth {
   const StreamHealth(this.phase,
@@ -74,7 +87,8 @@ class StreamHealth {
       this.stalls = 0,
       this.stallSeconds = 0,
       this.error,
-      this.detail});
+      this.detail,
+      this.noSound = false});
   final StreamPhase phase;
   final bool refilling;
   final int seconds, bufferSeconds, attempt, maxAttempts, retrySeconds;
@@ -83,6 +97,10 @@ class StreamHealth {
   /// buffering" is a complaint about the evening, not about one channel.
   final int stalls, stallSeconds;
   final String? error, detail;
+
+  /// True when the feed was judged dead for sending silence rather than for
+  /// drawing nothing, so the card can say "no sound" instead of "no picture".
+  final bool noSound;
   @override
   bool operator ==(Object other) =>
       other is StreamHealth &&
@@ -96,10 +114,12 @@ class StreamHealth {
       other.stalls == stalls &&
       other.stallSeconds == stallSeconds &&
       other.error == error &&
-      other.detail == detail;
+      other.detail == detail &&
+      other.noSound == noSound;
   @override
   int get hashCode => Object.hash(phase, seconds, bufferSeconds, attempt,
-      maxAttempts, retrySeconds, refilling, stalls, stallSeconds, error, detail);
+      maxAttempts, retrySeconds, refilling, stalls, stallSeconds, error, detail,
+      noSound);
 }
 
 class PlaybackHealthBridge {
@@ -167,6 +187,17 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
   /// Positive-evidence check for a feed that plays without a picture.
   final _picture = PictureWatchdog();
 
+  /// The same check for sound, and the one that catches the commonest dead
+  /// feed of all: a provider placeholder that keeps decoding a black slide
+  /// (the picture counters climb, so nothing there ever looks wrong) while
+  /// sending nothing audible. Grace is longer because a real broadcast does go
+  /// quiet for a moment — a goal, a held breath, an ad break's silent card.
+  final _silence = PictureWatchdog(grace: const Duration(seconds: 20));
+
+  /// Whether the verdict in hand rests on silence rather than a missing
+  /// picture, so the card names the fault that was actually found.
+  bool _silentOnly = false;
+
   /// Whether the no-picture verdict may be reached at all — Settings >
   /// Playback's master switch, off by default so a viewer whose feed it reads
   /// wrongly can stop it for every channel at once. While false the watchdog
@@ -177,6 +208,7 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
     if (value == _noPictureEnabled) return;
     _noPictureEnabled = value;
     _picture.reset();
+    _silence.reset();
     _publish();
   }
 
@@ -191,6 +223,7 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
     if (value == _pictureExempt) return;
     _pictureExempt = value;
     _picture.reset();
+    _silence.reset();
     _publish();
   }
   int get stallCount => _stalls.count;
@@ -314,13 +347,21 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
     // a buffering or paused stream is missing its picture for a reason the
     // other phases already name — and only on native evidence, so an older
     // plugin build or a failed health read never invents a dead feed.
-    if (_noPictureEnabled &&
-        !_pictureExempt &&
-        _picture.observe(
-            playing: phase == StreamPhase.playing,
-            picture: _hasPicture,
-            atMs: now)) {
-      phase = StreamPhase.noPicture;
+    if (_noPictureEnabled && !_pictureExempt) {
+      final playing = phase == StreamPhase.playing;
+      if (_picture.observe(
+          playing: playing, picture: _hasPicture, atMs: now)) {
+        phase = StreamPhase.noPicture;
+        _silentOnly = false;
+      } else if (_silence.observe(
+          playing: playing,
+          picture: !audioIsSilent(native),
+          atMs: now)) {
+        // Nothing to watch is the same dead feed whether the gap is pixels or
+        // sound; only the wording on the card differs.
+        phase = StreamPhase.noPicture;
+        _silentOnly = true;
+      }
     }
     if (phase != value.phase) _phaseAt = now;
     // A stall is the picture stopping while the stream was meant to play, so
@@ -346,7 +387,8 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
         stalls: _stalls.count,
         stallSeconds: _stalls.totalMsAt(now) ~/ 1000,
         error: error,
-        detail: _reconnecting ?? (native?['lastFailure'] as String?));
+        detail: _reconnecting ?? (native?['lastFailure'] as String?),
+        noSound: phase == StreamPhase.noPicture && _silentOnly);
     if (candidate != value) value = candidate;
   }
 
