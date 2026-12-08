@@ -39,6 +39,7 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
   late bool _pipOnHome = _storage.getPictureInPictureOnHome();
   late String _buffer = _storage.getPlaybackBuffer();
   late int _liveBufferMs = _storage.getLiveBufferMs();
+  late bool _detectDeadFeeds = _storage.getDetectDeadFeeds();
   late bool _musicIsPlaying = _storage.getTreatMusicAsPlaying();
 
   /// Cancel is focused by default so a stray Select can't wipe anything.
@@ -291,15 +292,30 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
                     ),
                   ),
                   TvSwitchListTile(
+                    title: Text(tr('Report channels that never draw a picture')),
+                    subtitle: Text(tr(
+                        'On: a feed that has played for ten seconds without drawing a frame is named on the player, and with channel links automatic failover it moves to the linked backup. Off: the player never judges a feed by its picture.')),
+                    value: _detectDeadFeeds,
+                    onChanged: (v) {
+                      setState(() => _detectDeadFeeds = v);
+                      _storage.setDetectDeadFeeds(v);
+                      context.read<PlaybackService>().refreshNoPictureSettings();
+                    },
+                  ),
+                  TvSwitchListTile(
                     title: Text(tr('Treat music channels as playing')),
                     subtitle: Text(tr(
-                        'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed.')),
+                        'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed. Only applies while dead-channel reporting is on.')),
                     value: _musicIsPlaying,
-                    onChanged: (v) {
-                      setState(() => _musicIsPlaying = v);
-                      _storage.setTreatMusicAsPlaying(v);
-                      context.read<PlaybackService>().refreshPictureExemption();
-                    },
+                    onChanged: _detectDeadFeeds
+                        ? (v) {
+                            setState(() => _musicIsPlaying = v);
+                            _storage.setTreatMusicAsPlaying(v);
+                            context
+                                .read<PlaybackService>()
+                                .refreshNoPictureSettings();
+                          }
+                        : null,
                   ),
                   const Divider(height: 24),
                   SectionLabel(tr('Startup')),

@@ -1271,9 +1271,13 @@ const Map<String, String> kEs = {
   '{from} has no picture — switched to {to}.':
       '{from} no tiene imagen: cambiado a {to}.',
 
-  // ── Music channels ───────────────────────────────────────────────────
+  // ── Dead feeds and music channels ────────────────────────────────────
+  'Report channels that never draw a picture':
+      'Avisar de los canales que nunca muestran imagen',
+  'On: a feed that has played for ten seconds without drawing a frame is named on the player, and with channel links automatic failover it moves to the linked backup. Off: the player never judges a feed by its picture.':
+      'Activado: una señal que lleva diez segundos reproduciéndose sin dibujar un fotograma se señala en el reproductor y, con el cambio automático de enlaces de canales, pasa a la señal de respaldo. Desactivado: el reproductor nunca juzga una señal por su imagen.',
   'Treat music channels as playing':
       'Tratar los canales de música como si se reprodujeran',
   'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed.':
-      'Un canal de música o radio lleva audio sin imagen, así que puede parecer una señal muerta. Activado: esos canales siguen sonando y nunca se marcan como «sin imagen». Desactivado: se tratan como cualquier otra señal.',
+      'Un canal de música o radio lleva audio sin imagen, así que puede parecer una señal muerta. Activado: esos canales siguen sonando y nunca se marcan como «sin imagen». Desactivado: se tratan como cualquier otra señal. Solo se aplica mientras el aviso de canales sin imagen está activado.',
 };

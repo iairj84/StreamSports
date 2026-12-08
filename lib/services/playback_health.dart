@@ -167,10 +167,24 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
   /// Positive-evidence check for a feed that plays without a picture.
   final _picture = PictureWatchdog();
 
+  /// Whether the no-picture verdict may be reached at all — Settings >
+  /// Playback's master switch, off by default so a viewer whose feed it reads
+  /// wrongly can stop it for every channel at once. While false the watchdog
+  /// never runs and the phase stays whatever the stream is really doing.
+  bool get noPictureEnabled => _noPictureEnabled;
+  bool _noPictureEnabled = false;
+  set noPictureEnabled(bool value) {
+    if (value == _noPictureEnabled) return;
+    _noPictureEnabled = value;
+    _picture.reset();
+    _publish();
+  }
+
   /// Set while the stream in hand is a music or radio feed the viewer asked
-  /// to keep playing despite drawing nothing (Settings > Playback). The
-  /// watchdog is then held back entirely, so the phase stays [StreamPhase.playing]
-  /// and no failover is offered for a channel that works as intended.
+  /// to keep playing despite drawing nothing (Settings > Playback, and only
+  /// while [noPictureEnabled]). The watchdog is then held back entirely, so
+  /// the phase stays [StreamPhase.playing] and no failover is offered for a
+  /// channel that works as intended.
   bool get pictureExempt => _pictureExempt;
   bool _pictureExempt = false;
   set pictureExempt(bool value) {
@@ -300,7 +314,8 @@ class PlaybackHealthMonitor extends ValueNotifier<StreamHealth> {
     // a buffering or paused stream is missing its picture for a reason the
     // other phases already name — and only on native evidence, so an older
     // plugin build or a failed health read never invents a dead feed.
-    if (!_pictureExempt &&
+    if (_noPictureEnabled &&
+        !_pictureExempt &&
         _picture.observe(
             playing: phase == StreamPhase.playing,
             picture: _hasPicture,

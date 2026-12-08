@@ -2664,11 +2664,15 @@ are sold in the same playlist as picture channels, so the same black screen
 the watchdog is right to call a dead feed on a sports channel is the correct
 output for one.
 
-Settings > Playback & preferences > Playback therefore gains **Treat music
-channels as playing**, off by default. Off is the shipped state because the
-exemption is a claim about the viewer's own playlist — a provider that serves a
-blank stub on a channel labelled "Music" is still serving nothing, and the app
-must not decide on its own that this one is fine.
+Two switches sit in Settings > Playback & preferences > Playback. **Report
+channels that never draw a picture** is the master, and it ships off. A check
+that calls a working feed dead has no per-channel remedy once the viewer is
+looking at the card, so the way out of a bad verdict is to stop the verdict,
+and that has to be the state a fresh install can reach without knowing the
+feature exists. **Treat music channels as playing** only means anything while
+the master is on: the exemption is a claim about the viewer's own playlist,
+because a provider that serves a blank stub on a channel labelled "Music" is
+still serving nothing.
 
 When it is on, a channel whose name, category, or provider name (kept across a
 rename) contains *music*, *radio*, *hits*, or a standalone *FM* is exempt. The
@@ -2678,8 +2682,10 @@ that a feed was sold as audio. `PlaybackService` sets
 `PlaybackHealthMonitor.pictureExempt` before attaching each controller, so the
 watchdog is held back rather than overridden after the fact, and the channel
 stays in `StreamPhase.playing` with no card and no failover. Flipping the
-switch calls `refreshPictureExemption`, so a music feed already playing is
-re-judged immediately instead of on the next channel change.
+switch calls `refreshNoPictureSettings`, so a feed already playing is
+re-judged immediately instead of on the next channel change — an escape hatch
+that only works after a channel change is not one. The master switch clears the
+watchdog as it turns off, so a card already on screen goes away on the spot.
 
 The limit: a music channel with an ordinary name that is genuinely dead stays
 undetected while the switch is on, and a picture channel named "Radio

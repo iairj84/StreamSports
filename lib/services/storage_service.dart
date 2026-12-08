@@ -358,6 +358,15 @@ class StorageService {
   Future<void> setLiveBufferMs(int ms) =>
       _prefs.setInt(AppConstants.keyLiveBufferMs, ms);
 
+  /// Settings > Playback: the master switch for the no-picture verdict. Off
+  /// by default, so a feed the check reads wrongly can be silenced for the
+  /// whole app instead of channel by channel. The music exemption only
+  /// applies while this is on.
+  bool getDetectDeadFeeds() =>
+      _prefs.getBool(AppConstants.keyDetectDeadFeeds) ?? false;
+  Future<void> setDetectDeadFeeds(bool value) =>
+      _prefs.setBool(AppConstants.keyDetectDeadFeeds, value);
+
   /// Settings > Playback: music and radio channels carry audio with nothing
   /// drawn, so they trip the no-picture check meant for dead feeds. On: those
   /// channels are never reported as having no picture. Off by default — a

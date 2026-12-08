@@ -305,6 +305,12 @@ class AppConstants {
   static const String keyAutoFailoverBuffering =
       'vesper_auto_failover_buffering';
 
+  /// Settings > Playback: the master switch for the no-picture verdict
+  /// itself. Off by default — the check names feeds the provider sells as
+  /// working, and a viewer whose feed it reads wrongly must be able to stop
+  /// it entirely rather than per channel.
+  static const String keyDetectDeadFeeds = 'vesper_detect_dead_feeds';
+
   /// Settings > Playback: a music or radio channel is audio with nothing
   /// drawn, which the no-picture watchdog would otherwise call a dead feed.
   /// Off by default — a feed that never draws is still reported as down

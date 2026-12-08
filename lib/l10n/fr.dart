@@ -1384,9 +1384,13 @@ const Map<String, String> kFr = {
   '{from} has no picture — switched to {to}.':
       "{from} n'a pas d'image — basculé sur {to}.",
 
-  // ── Music channels ───────────────────────────────────────────────────
+  // ── Dead feeds and music channels ────────────────────────────────────
+  'Report channels that never draw a picture':
+      "Signaler les chaînes qui n'affichent aucune image",
+  'On: a feed that has played for ten seconds without drawing a frame is named on the player, and with channel links automatic failover it moves to the linked backup. Off: the player never judges a feed by its picture.':
+      "Activé : un flux qui joue dix secondes sans dessiner une image est signalé dans le lecteur et, avec le basculement automatique des liens de chaînes, passe sur le flux de secours. Désactivé : le lecteur ne juge jamais un flux sur son image.",
   'Treat music channels as playing':
       'Traiter les chaînes musicales comme en lecture',
   'A music or radio feed is audio with nothing drawn, so it can look like a dead channel. On: those channels keep playing and are never reported as having no picture. Off: they are treated like any other feed.':
-      "Une chaîne musicale ou radio diffuse de l'audio sans image : elle peut donc passer pour une chaîne morte. Activé : ces chaînes continuent et ne sont jamais signalées « sans image ». Désactivé : elles sont traitées comme toute autre chaîne.",
+      "Une chaîne musicale ou radio diffuse de l'audio sans image : elle peut donc passer pour une chaîne morte. Activé : ces chaînes continuent et ne sont jamais signalées « sans image ». Désactivé : elles sont traitées comme toute autre chaîne. Ne s'applique que lorsque le signalement des chaînes sans image est activé.",
 };

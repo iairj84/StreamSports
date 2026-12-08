@@ -225,7 +225,7 @@ class PlaybackService extends ChangeNotifier {
     // to the attempt that just ended, never to the replacement.
     if (value == null) _failoverWatcher.reset();
     if (!_disposed) {
-      refreshPictureExemption();
+      refreshNoPictureSettings();
       health.attach(value,
           live: currentChannel != null &&
               Channel.isLiveId(currentChannel!.rawId));
@@ -236,12 +236,17 @@ class PlaybackService extends ChangeNotifier {
             currentChannel != null && Channel.isLiveId(currentChannel!.rawId));
   }
 
-  /// Re-reads Settings > Playback's music-channel switch for the channel in
-  /// hand. Called for every new controller, and again when the viewer flips
-  /// the switch, so a music feed already playing stops (or starts) being
-  /// judged without waiting for the next channel.
-  void refreshPictureExemption() {
-    health.pictureExempt = _storage.getTreatMusicAsPlaying() &&
+  /// Re-reads Settings > Playback's two picture switches for the channel in
+  /// hand: the master switch for the verdict itself, and the music exemption
+  /// that only means anything while that is on. Called for every new
+  /// controller, and again when the viewer flips either switch, so a feed
+  /// already playing stops (or starts) being judged without waiting for the
+  /// next channel — the point of the master switch is that it takes effect
+  /// the moment it is used.
+  void refreshNoPictureSettings() {
+    health.noPictureEnabled = _storage.getDetectDeadFeeds();
+    health.pictureExempt = health.noPictureEnabled &&
+        _storage.getTreatMusicAsPlaying() &&
         isMusicOrRadioChannel(currentChannel);
   }
 
