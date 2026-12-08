@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.175 — 8 December 2026
+
+- Settings → Playback & preferences → Playback now has "Report channels that never draw a picture", off by default: the dead-channel card, its ten-second rule and the automatic switch to a linked backup stop entirely while it is off, for every channel at once.
+- "Treat music channels as playing" now only applies while that switch is on, and flipping either one re-judges the channel already playing, so nothing waits for the next channel change.
+
 ## 0.2.174 — 8 December 2026
 
 - A channel that reports itself as playing but never draws a picture is now named on the player ("No picture from this feed") instead of leaving you on black, with Retry and Switch channel; with channel-links automatic failover on, the player moves to the linked backup after ten seconds instead of waiting for a stall.
