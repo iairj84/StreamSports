@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.176 — 8 December 2026
+
+- Settings → Playback & preferences → Playback now has "Report channels that never draw a picture", off by default: the dead-channel card, its ten-second rule and the automatic switch to a linked backup stop entirely while it is off, for every channel at once.
+- "Treat music channels as playing" now only applies while that switch is on; flipping either one re-judges the channel already playing, so nothing waits for the next channel change.
+- Spanish, French and Italian carry the new settings text, and the Playback list scrolls to the rest of its rows.
+
 ## 0.2.175 — 8 December 2026
 
 - Settings → Playback & preferences → Playback now has "Report channels that never draw a picture", off by default: the dead-channel card, its ten-second rule and the automatic switch to a linked backup stop entirely while it is off, for every channel at once.
