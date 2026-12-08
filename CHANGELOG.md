@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.177 — 8 December 2026
+
+- Channels that draw a black screen and send no sound are now caught as well. The dead-channel check reads the audio the player is actually fed, so a provider placeholder that renders frames while playing silence is named on the player — "No sound from this feed" — instead of sitting there looking healthy. Twenty seconds is the threshold, and a feed whose audio cannot be measured (a passthrough bitstream, or no audio track at all) is never called silent.
+- "Report channels that never draw a picture" is now "Report channels that play nothing", since it covers both kinds of dead feed. It still ships off, and the music exemption still only applies while it is on.
+- Spanish, French and Italian carry the new text.
+
 ## 0.2.176 — 8 December 2026
 
 - Settings → Playback & preferences → Playback now has "Report channels that never draw a picture", off by default: the dead-channel card, its ten-second rule and the automatic switch to a linked backup stop entirely while it is off, for every channel at once.
