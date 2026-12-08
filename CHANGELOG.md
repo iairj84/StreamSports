@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.178 — 8 December 2026
+
+- The "no sound" dead-channel check now names a silent feed after ten seconds instead of twenty, the same grace the picture check uses — a placeholder is silent from its first frame, so there was nothing to wait for. The settings text, the notes and the Spanish, French and Italian translations say ten seconds too.
+
 ## 0.2.177 — 8 December 2026
 
 - Channels that draw a black screen and send no sound are now caught as well. The dead-channel check reads the audio the player is actually fed, so a provider placeholder that renders frames while playing silence is named on the player — "No sound from this feed" — instead of sitting there looking healthy. Twenty seconds is the threshold, and a feed whose audio cannot be measured (a passthrough bitstream, or no audio track at all) is never called silent.
