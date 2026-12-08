@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.174 — 8 December 2026
+
+- A channel that reports itself as playing but never draws a picture is now named on the player ("No picture from this feed") instead of leaving you on black, with Retry and Switch channel; with channel-links automatic failover on, the player moves to the linked backup after ten seconds instead of waiting for a stall.
+- Settings → Playback & preferences → Playback has "Treat music channels as playing", off by default: music, radio, hits and FM channels are kept out of that no-picture verdict so a channel that is audio by design is not reported as down.
+
 ## 0.2.173 — 7 December 2026
 
 - Settings, Themes no longer claims "eight palettes": the screen holds thirteen, the team colour sets included. The row now says what the page is - palettes and surfaces, from true black to light - instead of counting them.
