@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.179 — 8 December 2026
+
+- The "no sound" card now lands ten seconds after the sound stops, not twelve: the extra two-second "is it quiet right now?" check is gone, so one ten-second grace decides it. The boundary is pinned by a test on both sides (9999 ms no, 10000 ms yes).
+- On the sports hub, a feed that gets that card now moves to the next recommended feed for the game when no backup channel is configured for it — a configured backup still wins, and the undrawn-picture case takes the same route. The notice says which happened: "no sound" or "no picture".
+
 ## 0.2.178 — 8 December 2026
 
 - The "no sound" dead-channel check now names a silent feed after ten seconds instead of twenty, the same grace the picture check uses — a placeholder is silent from its first frame, so there was nothing to wait for. The settings text, the notes and the Spanish, French and Italian translations say ten seconds too.
