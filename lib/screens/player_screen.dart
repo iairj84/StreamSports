@@ -33,6 +33,11 @@ import 'multiview_screen.dart';
 import 'search_screen.dart';
 import '../l10n/l10n.dart';
 
+/// How long the "switched to …" notice stays on screen before it clears
+/// itself. Short on purpose: it reports something that already happened, and
+/// on a TV remote there is nothing to tap to get rid of it.
+const failoverNoticeDuration = Duration(seconds: 5);
+
 /// Fullscreen playback shares the preview's [PlaybackService] controller.
 /// Phone orientation and picture cropping are independent settings; TV layouts
 /// leave orientation alone. Explicit remote navigation connects the side panel
@@ -401,26 +406,34 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
   }
 
-  /// Announces an automatic buffering failover with Undo. Registered on the
-  /// service for as long as this screen is up, so there is no notice to
-  /// store, poll or clear.
+  /// Announces an automatic failover with Undo. Shown inside the player (not a
+  /// SnackBar: a SnackBar with an action never times out while accessibility
+  /// navigation is on, and a TV remote has no way to swipe it away) and cleared
+  /// by its own timer. Registered on the service for as long as this screen is
+  /// up, so there is no notice to store, poll or clear.
   void _announceAutoFailover(AutoFailoverNotice notice) {
+    if (!mounted) return;
+    _failoverTimer?.cancel();
+    setState(() => _failoverNotice = notice);
+    _failoverTimer = Timer(failoverNoticeDuration, _dismissFailoverNotice);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(tr(
-            notice.noSound
-                ? '{from} has no sound — switched to {to}.'
-                : notice.noPicture
-                    ? '{from} has no picture — switched to {to}.'
-                    : '{from} kept buffering — switched to {to}.',
-            {'from': notice.from.name, 'to': notice.to.name})),
-        duration: const Duration(seconds: 8),
-        action: SnackBarAction(
-            label: tr('Undo'),
-            onPressed: () => unawaited(_playback.play(notice.from))),
-      ));
+      if (mounted &&
+          _failoverNotice != null &&
+          (ModalRoute.isCurrentOf(context) ?? true)) {
+        _undoFocus.requestFocus();
+      }
     });
+  }
+
+  void _dismissFailoverNotice() {
+    _failoverTimer?.cancel();
+    _failoverTimer = null;
+    if (!mounted || _failoverNotice == null) return;
+    final hadFocus = _undoFocus.hasFocus;
+    setState(() => _failoverNotice = null);
+    // Focus would otherwise be lost with the removed button; the root node
+    // keeps Back/OK working until the bars take it back.
+    if (hadFocus) _rootFocus.requestFocus();
   }
 
   void _onBarFocusChange() {
@@ -460,6 +473,16 @@ class _PlayerScreenState extends State<PlayerScreen> {
   }
 
   int _heldPointers = 0;
+
+  /// The failover the player is currently reporting, if any — see
+  /// [_announceAutoFailover].
+  AutoFailoverNotice? _failoverNotice;
+  Timer? _failoverTimer;
+
+  /// Undo on the failover notice. Given focus as soon as the notice appears:
+  /// it sits outside the top/bottom focus scopes, so a remote's OK press never
+  /// reached it (the old SnackBar action was not focusable at all).
+  final FocusNode _undoFocus = FocusNode(debugLabel: 'player-failover-undo');
 
   void _resetHideTimer() {
     _hideTimer?.cancel();
@@ -725,6 +748,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
+    _failoverTimer?.cancel();
+    _undoFocus.dispose();
     // Only drop the callback if this screen still owns the slot — the next
     // player may already have replaced it.
     if (_playback.onAutoFailover == _announceAutoFailover) {
@@ -1097,6 +1122,28 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                     onPlay: (game) =>
                                         unawaited(_playScoreGame(game)))),
 
+                          // Automatic failover, cleared by its own timer
+                          // (see failoverNoticeDuration).
+                          if (_failoverNotice != null)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: (_bottomVisible
+                                      ? _controlsHeight + 8
+                                      : 24) +
+                                  MediaQuery.paddingOf(context).bottom,
+                              child: _FailoverNoticeBanner(
+                                notice: _failoverNotice!,
+                                undoFocusNode: _undoFocus,
+                                onUndo: () {
+                                  final from = _failoverNotice!.from;
+                                  _dismissFailoverNotice();
+                                  unawaited(_playback.play(from));
+                                },
+                                onDismiss: _dismissFailoverNotice,
+                              ),
+                            ),
+
                           // Always Positioned (see the Stack comment above).
                           // Use portrait width for readable channel and programme names.
                           Positioned(
@@ -1131,6 +1178,79 @@ class _PlayerScreenState extends State<PlayerScreen> {
               ),
             )),
         preserveSubtree: true);
+  }
+}
+
+/// Reports an automatic failover: what happened, where it went, a way back
+/// and a way to close it. Sits above the bottom bar and never takes focus
+/// away from the controls.
+class _FailoverNoticeBanner extends StatelessWidget {
+  const _FailoverNoticeBanner(
+      {required this.notice,
+      required this.undoFocusNode,
+      required this.onUndo,
+      required this.onDismiss});
+
+  final AutoFailoverNotice notice;
+  final FocusNode undoFocusNode;
+  final VoidCallback onUndo;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    final message = tr(
+        notice.noSound
+            ? '{from} has no sound — switched to {to}.'
+            : notice.noPicture
+                ? '{from} has no picture — switched to {to}.'
+                : '{from} kept buffering — switched to {to}.',
+        {'from': notice.from.name, 'to': notice.to.name});
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Material(
+            color: const Color(0xF01A1C22),
+            borderRadius: BorderRadius.circular(10),
+            elevation: 6,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 6, 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.swap_horiz,
+                      size: 18, color: Color(0xFFB8C0CC)),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(message,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            color: Color(0xFFE8ECF2), fontSize: 14)),
+                  ),
+                  TextButton(
+                      focusNode: undoFocusNode,
+                      onPressed: onUndo,
+                      child: Text(tr('Undo'),
+                          style: const TextStyle(fontSize: 13))),
+                  // Touch-only convenience: a remote has nothing to point at it
+                  // with, and the notice clears itself anyway.
+                  ExcludeFocus(
+                    child: IconButton(
+                      onPressed: onDismiss,
+                      iconSize: 18,
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close, color: Color(0xFFB8C0CC)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
