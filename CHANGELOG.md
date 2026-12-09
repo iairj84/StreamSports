@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.180 — 9 December 2026
+
+- The "switched to …" notice on the player now clears itself after five seconds; press OK on the remote to take the Undo, or tap the notice to close it on a phone.
+
 ## 0.2.179 — 8 December 2026
 
 - The "no sound" card now lands ten seconds after the sound stops, not twelve: the extra two-second "is it quiet right now?" check is gone, so one ten-second grace decides it. The boundary is pinned by a test on both sides (9999 ms no, 10000 ms yes).
