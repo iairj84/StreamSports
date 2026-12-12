@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.186 — 12 December 2026
+
+- The ECHL, WHL, AHL and SPHL now work in the League manager and the team picker exactly like every other league. Add one and you get its games; follow a club and it is a favourite in My Teams; turn it off and it stays off.
+- Removed the special rules made for these leagues in the last two betas: a followed club no longer puts its league back on, and there is no longer a separate "off" state, a Remove league command or a hidden row list that only these leagues had.
+
 ## 0.2.185 — 12 December 2026
 
 - Turning a league off now sticks. Before this, a club you follow could put its league back on the Sports screen, so ECHL and WHL could not be turned off.
