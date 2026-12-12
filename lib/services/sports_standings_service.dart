@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import '../models/sports.dart';
 import '../models/standings.dart';
+import 'hockeytech.dart';
 import 'motogp_standings_source.dart';
 import 'ncaa_field_hockey_rankings.dart';
 import 'ncaa_soccer_rankings.dart';
@@ -28,6 +29,9 @@ class _StandingsUnavailable implements Exception {
 // one-line adapter the standings feeds use.
 LeagueStandings _statsApiDirectoryTask((Uint8List, SportsLeague, int) input) =>
     parseStatsApiTeamDirectory(input.$1, input.$2, input.$3);
+
+LeagueStandings _hockeyTechDirectoryTask((Uint8List, SportsLeague) input) =>
+    parseHockeyTechTeams(input.$1, input.$2);
 
 /// Created only when Standings is opened. No timers, startup hooks, score polling
 /// or matching work. Coalesced requests and a bounded cache isolate optional data.
@@ -78,6 +82,7 @@ class SportsStandingsService {
     // A conference pick must never inherit its sport's whole directory: every
     // known college team is the opposite of the list its viewer asked for.
     if (statsApiScopeFor(league) == null &&
+        hockeyTechScopeFor(league) == null &&
         (league.source != 'ESPN' ||
             league.kind != SportsKind.team ||
             league.espnGroup != null)) {
@@ -110,10 +115,13 @@ class SportsStandingsService {
       final year = _clock().year;
       // The MLB StatsAPI lists a level's clubs directly, so a standings shape
       // this build cannot read never leaves the picker empty.
-      result = statsApiScopeFor(league) != null
-          ? await compute(_statsApiDirectoryTask,
-              (await _read(statsApiTeamsUri(league, year)), league, year))
-          : await compute(parseLeagueStandings, (
+      result = hockeyTechScopeFor(league) != null
+          ? await compute(_hockeyTechDirectoryTask,
+              (await _read(hockeyTechTeamsUri(league)), league))
+          : statsApiScopeFor(league) != null
+              ? await compute(_statsApiDirectoryTask,
+                  (await _read(statsApiTeamsUri(league, year)), league, year))
+              : await compute(parseLeagueStandings, (
               await _read(Uri.https(
                   'site.api.espn.com',
                   '/apis/site/v2/sports/${league.espnPath}/teams',

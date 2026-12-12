@@ -443,6 +443,7 @@ void main() {
             'www.bleague.jp' =>
               "B.LEAGUE var year = '${request.url.queryParameters['year']}'; var mon = '${request.url.queryParameters['mon']}'; var day = '${request.url.queryParameters['day']}'; <ul id=\"schedule-b1\"></ul>",
             'statsapi.mlb.com' => '{"dates":[]}',
+            'lscluster.hockeytech.com' => '{"SiteKit":{"Schedule":[]}}',
             _ => '{"events":[]}',
           },
           200);
@@ -467,7 +468,8 @@ void main() {
                 3 +
             leagues
                 .where((l) =>
-                    const {'K League', 'EASL', 'NPB'}.contains(l.source))
+                    const {'K League', 'EASL', 'NPB', 'HockeyTech'}
+                        .contains(l.source))
                 .length +
             // The ABL publishes a season at a time, so a window of several days
             // costs it one request; a minor level publishes a day at a time.
@@ -492,7 +494,8 @@ void main() {
                 3 +
             leagues
                 .where((l) =>
-                    const {'K League', 'EASL', 'NPB'}.contains(l.source))
+                    const {'K League', 'EASL', 'NPB', 'HockeyTech'}
+                        .contains(l.source))
                 .length +
             // The ABL publishes a season at a time, so a window of several days
             // costs it one request; a minor level publishes a day at a time.

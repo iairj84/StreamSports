@@ -2,6 +2,7 @@ import '../models/sports.dart';
 import 'b_league.dart';
 import 'easl_scoreboard.dart';
 import 'espn_scoreboard.dart';
+import 'hockeytech.dart';
 import 'k_league_scoreboard.dart';
 import 'regional_baseball.dart';
 
@@ -202,6 +203,16 @@ final Map<String, ScoreboardFeed> kScoreboardFeeds = {
     }),
     boundedResponse: true,
     utf8Body: true,
+  ),
+  // The minor professional and major-junior hockey leagues publish through
+  // HockeyTech: one reply holds a calendar month of its season, and every
+  // game carries its venue's own UTC offset.
+  'HockeyTech': const ScoreboardFeed(
+    source: 'HockeyTech',
+    parse: parseHockeyTechScoreboard,
+    uri: hockeyTechScheduleUri,
+    window: FeedWindow.month,
+    boundedResponse: true,
   ),
   'RaceTV Guide': const ScoreboardFeed(
     source: 'RaceTV Guide',

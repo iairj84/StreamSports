@@ -28,8 +28,18 @@ void main() {
   test('no two requested feeds share an address for the same day', () {
     final seen = <String, String>{};
     for (final entry in kScoreboardFeeds.entries) {
-      final uri = entry.value.uri?.call(day, league);
-      if (uri == null) continue;
+      if (entry.value.uri == null || entry.value.calendarOnly) continue;
+      // A feed is only ever asked for a league it serves, so the sample is one
+      // of its own catalogue leagues rather than an unrelated one.
+      SportsLeague? sample;
+      for (final l in [...kSportsLeagues, ...kSportsLeagueBank]) {
+        if (l.source == entry.key) {
+          sample = l;
+          break;
+        }
+      }
+      if (sample == null) continue;
+      final uri = entry.value.uri!.call(day, sample);
       final address = '${uri.host}${uri.path}';
       expect(seen[address], isNull,
           reason: '${entry.key} and ${seen[address]} both request $address');

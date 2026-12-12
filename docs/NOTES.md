@@ -2806,3 +2806,26 @@ guide league added now declares `enabledByDefault: false`, and the automatic
 append honours it: a league joins the list on its own only when it is on by
 default or the viewer selected it. The guide leagues that shipped earlier keep
 joining automatically, and an existing selection is otherwise untouched.
+
+## HockeyTech: ECHL, WHL, AHL and SPHL
+
+These four were guide-only because ESPN answers 400 for `hockey/echl` and
+`hockey/whl`. They publish their own games through HockeyTech (LeagueStat), the
+platform behind their own sites, so each is a scored league with a scope in
+`lib/services/hockeytech.dart`: the client code, the public key its own stat
+page loads, and the id prefix. Nothing polls. A month of fixtures is one
+request, cached for the month; the table is one request, cached for 30 minutes;
+the team panel reads the season's club list once and caches it for six hours.
+
+- AHL `ahl` (key 50c2cd9b5e18e390), WHL `whl` (f1aa699db3d81487), ECHL `echl`
+  (2c2b89ea7345cae8) and SPHL `sphl` (8fa10d218c49ec96). The keys were read from
+  each league's own stat page, not guessed.
+- Their ids stay `guide.ahl`, `guide.whl`, `guide.echl` and `guide.sphl`, so a
+  saved selection still matches. The AHL still ships on; the other three stay
+  off until a viewer adds them.
+- Every kickoff carries the venue's own UTC offset, so a game is stored in UTC.
+  A stamp with no offset is dropped rather than guessed.
+- Published state: 1 not started, 2 in progress, 3 or 4 finished. The venue is
+  kept on the fixture.
+- A guide title for these leagues is still a guide card, but it keeps the
+  competition's id, so its coverage attaches to the real fixtures.

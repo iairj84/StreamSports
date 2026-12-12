@@ -117,6 +117,30 @@ class SportsLeague {
 
   bool get isBase => region == null;
 
+  /// The same competition as a channel-guide card.
+  ///
+  /// A competition that publishes scores can still be discovered from the
+  /// guide: the card names the programme it found, not two placeholder clubs.
+  /// It keeps its id, which is what attaches the programme to the
+  /// competition's own fixtures.
+  SportsLeague withGuideCard() => SportsLeague(
+        id: id,
+        espnPath: espnPath,
+        name: name,
+        shortName: shortName,
+        logoUrl: logoUrl,
+        soccer: soccer,
+        region: region,
+        hasStandings: false,
+        kind: SportsKind.broadcast,
+        seriesPhrases: seriesPhrases,
+        source: 'Channel guide',
+        allowSportOnlySuggestions: allowSportOnlySuggestions,
+        enabledByDefault: enabledByDefault,
+        espnGroup: espnGroup,
+        rankedOnly: rankedOnly,
+      );
+
   /// The same competition with a different card logo — used when the
   /// provider's own channel artwork is a better picture of what a card opens
   /// than the league's mark.
@@ -139,6 +163,46 @@ class SportsLeague {
       );
 }
 
+/// Minor professional and major-junior hockey.
+///
+/// The leagues publish their games, clubs and tables through HockeyTech
+/// (LeagueStat), the platform behind their own sites, so they are scored
+/// competitions rather than channel guide entries. Their ids are the ones
+/// these leagues had as guide entries, so a saved selection still matches.
+const List<SportsLeague> kHockeyTechLeagues = [
+  SportsLeague(
+      id: 'guide.ahl',
+      espnPath: 'hockey/guide',
+      name: 'American Hockey League',
+      shortName: 'AHL',
+      logoUrl: '',
+      source: 'HockeyTech'),
+  SportsLeague(
+      id: 'guide.whl',
+      espnPath: 'hockey/guide',
+      name: 'Western Hockey League',
+      shortName: 'WHL',
+      logoUrl: '',
+      source: 'HockeyTech',
+      enabledByDefault: false),
+  SportsLeague(
+      id: 'guide.echl',
+      espnPath: 'hockey/guide',
+      name: 'ECHL',
+      shortName: 'ECHL',
+      logoUrl: '',
+      source: 'HockeyTech',
+      enabledByDefault: false),
+  SportsLeague(
+      id: 'guide.sphl',
+      espnPath: 'hockey/guide',
+      name: 'Southern Professional Hockey League',
+      shortName: 'SPHL',
+      logoUrl: '',
+      source: 'HockeyTech',
+      enabledByDefault: false),
+];
+
 /// Known guide competitions stay visible even when no broadcast is airing.
 /// They read the existing EPG snapshot and never query a scoreboard.
 const List<SportsLeague> kGuideSportsLeagues = [
@@ -160,48 +224,9 @@ const List<SportsLeague> kGuideSportsLeagues = [
       kind: SportsKind.broadcast,
       hasStandings: false,
       source: 'Channel guide'),
-  SportsLeague(
-      id: 'guide.ahl',
-      espnPath: 'hockey/guide',
-      name: 'American Hockey League on TV',
-      shortName: 'AHL',
-      logoUrl: '',
-      kind: SportsKind.broadcast,
-      hasStandings: false,
-      source: 'Channel guide'),
   // A competition added after a viewer already has the app stays off until
-  // they add it: only the guide leagues below that predate them join a list on
-  // their own.
-  SportsLeague(
-      id: 'guide.whl',
-      espnPath: 'hockey/guide',
-      name: 'Western Hockey League on TV',
-      shortName: 'WHL',
-      logoUrl: '',
-      kind: SportsKind.broadcast,
-      hasStandings: false,
-      enabledByDefault: false,
-      source: 'Channel guide'),
-  SportsLeague(
-      id: 'guide.echl',
-      espnPath: 'hockey/guide',
-      name: 'ECHL on TV',
-      shortName: 'ECHL',
-      logoUrl: '',
-      kind: SportsKind.broadcast,
-      hasStandings: false,
-      enabledByDefault: false,
-      source: 'Channel guide'),
-  SportsLeague(
-      id: 'guide.sphl',
-      espnPath: 'hockey/guide',
-      name: 'Southern Professional Hockey League on TV',
-      shortName: 'SPHL',
-      logoUrl: '',
-      kind: SportsKind.broadcast,
-      hasStandings: false,
-      enabledByDefault: false,
-      source: 'Channel guide'),
+  // they add it: only the guide leagues that predate them join a list on its
+  // own.
   SportsLeague(
       id: 'guide.world-juniors',
       espnPath: 'hockey/guide',
@@ -793,6 +818,7 @@ const List<SportsLeague> kSportsLeagues = [
       shortName: 'L1',
       logoUrl: 'https://a.espncdn.com/i/leaguelogos/soccer/500/9.png',
       soccer: true),
+  ...kHockeyTechLeagues,
   ...kAutomaticSportsLeagues,
 ];
 
@@ -2542,6 +2568,7 @@ class SportsGame {
     this.situation,
     this.odds,
     this.source = 'ESPN',
+    this.venue,
     this.onlineBroadcasts = const [],
     this.guideProgrammes = const [],
   });
@@ -2560,6 +2587,10 @@ class SportsGame {
   final String id;
   final SportsLeague league;
   final DateTime start;
+
+  /// Arena or stadium the provider published for this fixture, when it
+  /// publishes one (the HockeyTech leagues do).
+  final String? venue;
 
   /// Golf: the tournament's last day (ESPN's US-Eastern midnight). The
   /// event shows on every day from [start] to here.

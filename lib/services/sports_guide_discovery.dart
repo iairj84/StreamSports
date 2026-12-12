@@ -384,8 +384,12 @@ List<SportsGame> _guideGamesFromGroups(
           'muay-thai' => 'Muay Thai & kickboxing',
           _ => _guideSportNames[sport]!
         });
-    final league = knownLeague ??
-        SportsLeague(
+    // A competition that publishes scores still appears from the guide, but as
+    // a guide card: its programme title is the event, not a pair of placeholder
+    // clubs. The id stays the competition's, so the coverage can attach to its
+    // real fixtures.
+    final league = knownLeague == null
+        ? SportsLeague(
             id: 'guide.$leagueKey',
             espnPath: '$sport/guide',
             name: '$name on TV',
@@ -393,7 +397,10 @@ List<SportsGame> _guideGamesFromGroups(
             logoUrl: '',
             kind: SportsKind.broadcast,
             hasStandings: false,
-            source: 'Channel guide');
+            source: 'Channel guide')
+        : knownLeague.isField
+            ? knownLeague
+            : knownLeague.withGuideCard();
     final team =
         SportsTeam(id: '', name: p.title, shortName: p.title, abbreviation: '');
     games.add(SportsGame(

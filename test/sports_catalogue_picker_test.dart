@@ -92,16 +92,21 @@ void main() {
       expect(savedSportsLeagues(storage).map((l) => l.id), isNot(contains(id)),
           reason: id);
     }
-    // The guide leagues that shipped before them still join the list.
+    // The guide leagues that shipped before them still join the list, and the
+    // AHL does because it ships on: it is a scored league now, so it is a
+    // default of its own rather than an automatic guide card.
     for (final id in ['guide.ahl', 'guide.euroleague']) {
       expect(savedSportsLeagues(storage).map((l) => l.id), contains(id),
           reason: id);
     }
-    // Choosing one keeps it and leaves every other choice alone.
+    expect(kDefaultSportsLeagueIds, contains('guide.ahl'));
+    // Choosing one keeps it and leaves every other choice alone. An explicit
+    // selection holds only what was chosen.
     await storage.setSportsLeagues(['nhl', 'guide.whl']);
     final after = savedSportsLeagues(storage).map((l) => l.id).toSet();
-    expect(after, containsAll(['nhl', 'guide.whl', 'guide.ahl']));
+    expect(after, containsAll(['nhl', 'guide.whl']));
     expect(after, isNot(contains('guide.echl')));
+    expect(after, isNot(contains('guide.ahl')));
   });
 
   test('disabled guide sports stay disabled after saving and reopening',

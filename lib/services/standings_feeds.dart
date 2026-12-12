@@ -4,6 +4,7 @@ import '../models/sports.dart';
 import '../models/standings.dart';
 import 'b_league.dart';
 import 'easl_standings.dart';
+import 'hockeytech.dart';
 import 'k_league_standings.dart';
 import 'regional_baseball.dart';
 
@@ -90,6 +91,9 @@ LeagueStandings _ablTask((Uint8List, StandingsRequest) input) =>
 LeagueStandings _statsApiTask((Uint8List, StandingsRequest) input) =>
     parseStatsApiStandings(input.$1, input.$2.league, input.$2.year);
 
+LeagueStandings _hockeyTechTask((Uint8List, StandingsRequest) input) =>
+    parseHockeyTechStandings(input.$1, input.$2.league);
+
 LeagueStandings _easlTask((Uint8List, StandingsRequest) input) =>
     parseEaslStandings(input.$1);
 
@@ -147,6 +151,19 @@ final Map<String, StandingsFeed> kStandingsFeeds = {
       uri: _statsApiStandingsUri,
       parse: _statsApiTask,
     ),
+  // One feed serves the four HockeyTech competitions; the league carries its
+  // own client code and key.
+  for (final id in const [
+    'guide.ahl',
+    'guide.whl',
+    'guide.echl',
+    'guide.sphl'
+  ])
+    id: const StandingsFeed(
+      source: 'HockeyTech',
+      uri: _hockeyTechStandingsUri,
+      parse: _hockeyTechTask,
+    ),
   'basketball.easl': StandingsFeed(
     source: 'EASL',
     uri: (request) =>
@@ -180,6 +197,9 @@ Uri _statsApiStandingsUri(StandingsRequest request) {
     'hydrate': 'division,league,team',
   });
 }
+
+Uri _hockeyTechStandingsUri(StandingsRequest request) =>
+    hockeyTechStandingsUri(request.league);
 
 /// K League filters by query even though the request is a POST.
 Uri _kLeagueUri(StandingsRequest request) =>
