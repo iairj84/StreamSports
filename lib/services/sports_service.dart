@@ -31,6 +31,8 @@ final sportsBrowseLeagues = List<SportsLeague>.unmodifiable({
 /// preferences retain their keys and selection; browsing never rewrites them.
 List<SportsLeague> savedSportsLeagues(StorageService storage) {
   final hiddenGuide = storage.getHiddenGuideLeagues().toSet();
+  // A league the viewer turned off stays off, whatever clubs they follow.
+  final switchedOff = storage.getSportsOffLeagues().toSet();
   final selected = storage.getSportsLeagues();
   final all = storage.getSportsAllLeagues() || selected == null;
   final ids = all
@@ -44,19 +46,24 @@ List<SportsLeague> savedSportsLeagues(StorageService storage) {
   final leagues = [
     for (final id in ids)
       if (sportsLeagueById(id) case final l?)
-        if (l.source != 'Channel guide' && l.id != 'rugby.live') l,
+        if (l.source != 'Channel guide' &&
+            l.id != 'rugby.live' &&
+            !switchedOff.contains(l.id))
+          l,
     // Automatic guide leagues join the list on their own only when they are on
     // by default or this viewer added them: a competition that ships after
     // their install must not appear in their Sports list unasked.
     for (final league in kAutomaticSportsLeagues)
       if (!hiddenGuide.contains(league.id) &&
+          !switchedOff.contains(league.id) &&
           (league.enabledByDefault ||
               (selected?.contains(league.id) ?? false)))
         league,
   ];
-  // A followed club keeps its competition on the shelf even when the league
-  // itself is off: the viewer asked for that club, and its games arrive with
-  // the league's feed. A league they hid stays hidden.
+  // A followed club adds its competition to the shelf only while the viewer
+  // has not turned that league off. Once the switch says off it wins: the
+  // card, the games and the followed rows of that league all go, and the club
+  // itself stays saved for the day the league comes back.
   final followed = {for (final league in leagues) league.id};
   for (final raw in storage.getSportsFollowedTeams()) {
     final team = FollowedTeam.parse(raw);
@@ -64,6 +71,7 @@ List<SportsLeague> savedSportsLeagues(StorageService storage) {
     if (league == null ||
         followed.contains(league.id) ||
         hiddenGuide.contains(league.id) ||
+        switchedOff.contains(league.id) ||
         league.id == 'rugby.live') {
       continue;
     }
@@ -75,8 +83,9 @@ List<SportsLeague> savedSportsLeagues(StorageService storage) {
   final shownIds = {for (final league in leagues) league.id};
   final resolved = [
     for (final league in leagues)
-      if (league.parentLeagueId == null ||
-          !shownIds.contains(league.parentLeagueId))
+      if ((league.parentLeagueId == null ||
+              !shownIds.contains(league.parentLeagueId)) &&
+          !switchedOff.contains(league.id))
         league
   ];
   return resolved.isNotEmpty

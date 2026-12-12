@@ -69,7 +69,8 @@ void main() {
     }
   });
 
-  test('a followed club keeps its league on when the league is off', () async {
+  test('a followed club joins its league only while that league is on',
+      () async {
     SharedPreferences.setMockInitialValues({});
     final storage = StorageService();
     await storage.init();
@@ -77,14 +78,15 @@ void main() {
     expect(savedSportsLeagues(storage).map((l) => l.id),
         isNot(contains('guide.echl')));
     // Following a club is a request for that club's games, so its competition
-    // joins the shelf even though the league toggle is off.
+    // joins the shelf while the viewer has not turned that league off.
     await storage.setSportsFollowedTeams(['guide.echl|echl:5']);
-    final shown = savedSportsLeagues(storage).map((l) => l.id);
-    expect(shown, contains('guide.echl'));
-    // Turning the league away hides it again: the toggle still means no.
-    await storage.setHiddenGuideLeagues(['guide.echl']);
+    expect(savedSportsLeagues(storage).map((l) => l.id),
+        contains('guide.echl'));
+    // Turning the league off is the last word: the club cannot bring it back.
+    await storage.setSportsOffLeagues(['guide.echl']);
     expect(savedSportsLeagues(storage).map((l) => l.id),
         isNot(contains('guide.echl')));
+    expect(storage.getSportsFollowedTeams(), ['guide.echl|echl:5']);
   });
 
   test('the four leagues are scored competitions, off until added', () {

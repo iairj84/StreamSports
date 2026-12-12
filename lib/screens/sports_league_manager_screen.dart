@@ -40,8 +40,10 @@ class _SportsLeagueManagerScreenState extends State<SportsLeagueManagerScreen> {
   late final _standings = widget.standings ?? SportsStandingsService.instance;
   late final SportsFollows _follows = widget.follows ?? SportsFollows.load(_storage);
   late Set<String> _shown;
+  late Set<String> _off = _storage.getSportsOffLeagues().toSet();
   late String? _opening = _storage.getSportsFavoriteLeague();
   late Set<String> _savedShown;
+  late Set<String> _savedOff = Set.of(_off);
   String? _savedOpening;
   bool _changed = false, _saving = false;
   Future<void>? _pendingSave;
@@ -231,8 +233,15 @@ class _SportsLeagueManagerScreenState extends State<SportsLeagueManagerScreen> {
       ? _visibleLeagues
       : [for (final sport in _expanded) ...?_bySport[sport]];
 
-  Future<void> _persist(Set<String> shown, String? opening) async {
+  /// The leagues the viewer turned off, written apart from the shown list so a
+  /// followed club cannot bring one back.
+  Future<void> _persist(
+      Set<String> shown, String? opening, Set<String> off) async {
     await _storage.setSportsLeagues(shown.toList());
+    await _storage.setSportsOffLeagues([
+      for (final id in off)
+        if (_availableIds.contains(id) && !shown.contains(id)) id,
+    ]);
     await _storage.setHiddenGuideLeagues([
       for (final l in kAutomaticSportsLeagues)
         if (!shown.contains(l.id)) l.id,
@@ -241,11 +250,15 @@ class _SportsLeagueManagerScreenState extends State<SportsLeagueManagerScreen> {
     await _storage.setSportsAllLeagues(_availableIds.every(shown.contains));
   }
 
-  Future<void> _apply(Set<String> shown, String? opening) async {
+  Future<void> _apply(Set<String> shown, String? opening,
+      {Set<String>? off}) async {
     if (_saving || _closing) return;
+    final nextOff = off ?? _off;
     final unchanged = shown.length == _shown.length &&
         shown.containsAll(_shown) &&
-        opening == _opening;
+        opening == _opening &&
+        nextOff.length == _off.length &&
+        nextOff.containsAll(_off);
     if (unchanged) return;
     if (shown.isEmpty) {
       // Empty is an editing step, never a persisted selection: the loader
@@ -253,33 +266,38 @@ class _SportsLeagueManagerScreenState extends State<SportsLeagueManagerScreen> {
       setState(() {
         _shown = shown;
         _opening = opening;
+        _off = nextOff;
         _filter();
       });
       return;
     }
     final previous = Set<String>.of(_shown), previousOpening = _opening;
+    final previousOff = Set<String>.of(_off);
     setState(() {
       _saving = true;
       _shown = shown;
       _opening = opening;
+      _off = nextOff;
       _filter();
     });
     final complete = Completer<void>();
     _pendingSave = complete.future;
     try {
-      await _persist(shown, opening);
+      await _persist(shown, opening, nextOff);
       _savedShown = Set.of(shown);
+      _savedOff = Set.of(nextOff);
       _savedOpening = opening;
       _changed = true;
     } catch (_) {
       // Restore both the local view and any preference writes completed before failure.
       try {
-        await _persist(_savedShown, _savedOpening);
+        await _persist(_savedShown, _savedOpening, _savedOff);
       } catch (_) {}
       if (mounted) {
         setState(() {
           _shown = previous;
           _opening = previousOpening;
+          _off = previousOff;
           _filter();
         });
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -297,18 +315,33 @@ class _SportsLeagueManagerScreenState extends State<SportsLeagueManagerScreen> {
     final showing = !next.remove(league.id);
     if (showing) next.add(league.id);
     final settled = _settle(next, favour: showing ? league.id : null);
-    _apply(settled, settled.contains(_opening) ? _opening : null);
+    // Off is recorded, not merely implied: a followed club of this league must
+    // not lift the switch.
+    final off = Set<String>.of(_off);
+    if (showing) {
+      off.remove(league.id);
+    } else {
+      off.add(league.id);
+    }
+    _apply(settled, settled.contains(_opening) ? _opening : null, off: off);
   }
 
   void _bulk(bool show) {
     final ids = _listedLeagues.map((l) => l.id).toSet();
     final next = _settle(show ? {..._shown, ...ids} : _shown.difference(ids));
-    _apply(next, next.contains(_opening) ? _opening : null);
+    final off = Set<String>.of(_off);
+    if (show) {
+      off.removeAll(ids);
+    } else {
+      off.addAll(ids.where((id) => !_shown.contains(id)));
+    }
+    _apply(next, next.contains(_opening) ? _opening : null, off: off);
   }
 
   void _restoreSelection() => setState(() {
         _shown = Set.of(_savedShown);
         _opening = _savedOpening;
+        _off = Set.of(_savedOff);
         _filter();
       });
 
@@ -330,6 +363,7 @@ class _SportsLeagueManagerScreenState extends State<SportsLeagueManagerScreen> {
 
   Future<void> _openMenu(SportsLeague league) async {
     final opening = _opening == league.id;
+    final clubs = _follows.teams.where((t) => t.leagueId == league.id).length;
     final action = await showSportsChoices<String>(context,
         title: league.name,
         selected: '',
@@ -342,9 +376,70 @@ class _SportsLeagueManagerScreenState extends State<SportsLeagueManagerScreen> {
                   ? ''
                   : 'Preferred starting league for Standings and Schedule. Events keeps its own filters.',
               icon: Icons.push_pin_outlined),
+          SportsChoice(
+              'remove',
+              'Remove league',
+              clubs == 0
+                  ? 'Turn it off and leave the list. Add it again from this list at any time.'
+                  : 'Turn it off and stop following its $clubs '
+                      '${clubs == 1 ? 'team' : 'teams'}. Nothing of it is left behind.',
+              icon: Icons.delete_outline,
+              key: const ValueKey('remove-league')),
         ]);
     if (!mounted || action == null) return;
-    await _apply({..._shown, league.id}, opening ? null : league.id);
+    if (action == 'opening') {
+      await _apply({..._shown, league.id}, opening ? null : league.id);
+      return;
+    }
+    await _removeLeague(league, clubs);
+  }
+
+  /// One clear way out for a league added by mistake: the league goes off and
+  /// its followed clubs go with it.
+  Future<void> _removeLeague(SportsLeague league, int clubs) async {
+    final confirmed = await showSportsChoices<bool>(context,
+        title: 'Remove ${league.name}?',
+        selected: true,
+        showSelection: false,
+        description: clubs == 0
+            ? 'The league leaves Sports. Its clubs are not followed.'
+            : 'The league leaves Sports and its $clubs '
+                '${clubs == 1 ? 'team stops' : 'teams stop'} being followed.',
+        choices: [
+          SportsChoice(
+              true,
+              'Remove',
+              clubs == 0 ? '' : 'Also stops following $clubs teams',
+              icon: Icons.delete_outline,
+              key: const ValueKey('confirm-remove-league')),
+          const SportsChoice(false, 'Cancel', '', icon: Icons.close),
+        ]);
+    if (!mounted || confirmed != true) return;
+    final next = Set<String>.of(_shown)..remove(league.id);
+    if (next.isEmpty) {
+      // Keep the screen usable: the league switch can never save nothing.
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Keep at least one league shown.')));
+      return;
+    }
+    await _apply(next, _opening == league.id ? null : _opening,
+        off: {..._off, league.id});
+    var dropped = 0;
+    try {
+      dropped = await _follows.unfollowLeague(league.id);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            content: Text('Could not save those teams. Please try again.')));
+      }
+    }
+    if (!mounted) return;
+    setState(() {});
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(dropped == 0
+            ? 'Removed ${league.name}'
+            : 'Removed ${league.name} and $dropped '
+                '${dropped == 1 ? 'team' : 'teams'}')));
   }
 
   Future<void> _removeTeam(FollowedTeam entry) async {
@@ -631,7 +726,9 @@ class _SportsLeagueManagerScreenState extends State<SportsLeagueManagerScreen> {
                       ? _restoreSelection
                       : _saving || _allShown
                           ? null
-                          : () => _apply({..._shown, ..._availableIds}, _opening),
+                          : () => _apply(
+                              {..._shown, ..._availableIds}, _opening,
+                              off: const {}),
                   child: Text(_shown.isEmpty
                       ? 'Restore selection'
                       : _allShown
@@ -757,7 +854,14 @@ class _SportsLeagueManagerScreenState extends State<SportsLeagueManagerScreen> {
 
   Widget _teamsBody(BuildContext context, {required ButtonStyle bulkStyle}) {
     final colors = Theme.of(context).colorScheme;
-    final teams = _follows.teams;
+    // A league that is off takes its followed rows with it. The clubs stay
+    // saved: turning the league on again brings them back.
+    final offLeagues = {..._off, ..._storage.getHiddenGuideLeagues()};
+    final teams = [
+      for (final entry in _follows.teams)
+        if (!offLeagues.contains(entry.leagueId)) entry
+    ];
+    final hidden = _follows.teams.length - teams.length;
     final choices = [
       for (final entry in teams)
         CompactChoice(
@@ -819,8 +923,12 @@ class _SportsLeagueManagerScreenState extends State<SportsLeagueManagerScreen> {
           padding: const EdgeInsets.only(top: 4),
           child: Text(
               teams.isEmpty
-                  ? 'Followed teams feed My Teams and the Favorites filter.'
-                  : 'Tap a team to stop following it',
+                  ? hidden == 0
+                      ? 'Followed teams feed My Teams and the Favorites filter.'
+                      : '$hidden hidden · their league is off'
+                  : hidden == 0
+                      ? 'Tap a team to stop following it'
+                      : 'Tap a team to stop following it · $hidden hidden, their league is off',
               style: TextStyle(fontSize: 10, color: colors.onSurfaceVariant))),
     ]);
   }

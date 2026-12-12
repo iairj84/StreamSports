@@ -27,7 +27,7 @@ class SportsFollows {
   late final List<FollowedTeam> _view = UnmodifiableListView(_teams);
   String? nameOf(FollowedTeam team) => _names[team.key];
   Future<void>? _pending;
-  Future<void> _write(Future<void> Function() action) {
+  Future<T> _write<T>(Future<T> Function() action) {
     final result = _pending?.then((_) => action()) ?? action();
     late final Future<void> tail;
     void settled() {
@@ -173,6 +173,42 @@ class SportsFollows {
         try {
           await _storage.removeSportsTeamIdentity(t.key);
         } catch (_) {}
+      });
+
+  /// Every club of [leagueId] stops being followed, in one save: removing a
+  /// league the viewer added by mistake must leave nothing of it behind.
+  /// Returns how many clubs it dropped.
+  Future<int> unfollowLeague(String leagueId) => _write(() async {
+        final dropped = [
+          for (final t in _teams)
+            if (t.leagueId == leagueId) t
+        ];
+        if (dropped.isEmpty) return 0;
+        final previous = List<FollowedTeam>.of(_teams);
+        _teams.removeWhere((t) => t.leagueId == leagueId);
+        for (final t in dropped) {
+          _index.remove(t);
+        }
+        try {
+          await _save();
+        } catch (_) {
+          _teams
+            ..clear()
+            ..addAll(previous);
+          _index.addAll(dropped);
+          rethrow;
+        }
+        _revision++;
+        for (final t in dropped) {
+          _names.remove(t.key);
+          _logos.remove(t.key);
+        }
+        try {
+          await _storage.removeSportsTeamIdentities([
+            for (final t in dropped) t.key,
+          ]);
+        } catch (_) {}
+        return dropped.length;
       });
 
   Future<void> _save() =>

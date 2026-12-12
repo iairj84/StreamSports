@@ -2845,6 +2845,29 @@ sides is in the picker, so a league that can be watched can also be followed.
 A followed club also had no effect on the league list. `savedSportsLeagues` built
 the viewer's shelf from the league toggles alone, so a club followed in a league
 that is off by default never had its games requested. A followed club now adds
-its competition to the shelf: the viewer asked for that club, and its games come
-from the league's feed. A league the viewer hid with the guide toggle stays
-hidden, so the toggle still means no.
+its competition to the shelf while that league has not been switched off (see
+the next section: the switch always wins).
+
+## Why a league switch that said off did not stick
+
+0.2.184 let a followed club add its league to the shelf, but the shelf was built
+from the toggles and the followed clubs in the same pass. So a viewer who turned
+ECHL or WHL off still had clubs followed in them, the club loop put the league
+back, and the switch looked broken: it could be turned off for a moment and came
+back on the next load. That rule read "a followed club keeps its league" with no
+mention of an off switch, which is not what a switch means.
+
+The league switch is now the last word. The manager writes the leagues the
+viewer turned off to their own preference (`vesper_sports_off_leagues`), apart
+from the shown list, and `savedSportsLeagues` drops any league on that list: no
+card, no games, no rows. A followed club still adds its league, but only while
+that league is not on the off list, so a club cannot lift a switch. The clubs are
+never deleted by a switch, so turning the league on again brings them back
+without asking anything of the viewer.
+
+Unfollowing the last club of a league does not turn the league off: the two
+choices are separate, and only the switch or Remove league changes the league.
+`Remove league` is in a league row's hold menu: it turns the league off and stops
+following every club of it, in one save, so a league added by mistake leaves
+nothing behind. The Teams tab hides the rows of an off league and says how many
+are hidden, because those clubs still exist under the league they belong to.
