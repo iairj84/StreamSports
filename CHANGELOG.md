@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.181 — 12 December 2026
+
+- New guide-only leagues: WHL, ECHL, SPHL, World Juniors, IIHF World Championship and the CFL. A broadcast named for one of them is now its own card and finds its own guide slot instead of being labelled AHL.
+- Olympic hockey, men's and women's, is a score league in the League manager. It is off by default because it only has games in an Olympic February.
+- USL League One is a score league and is on by default.
+- Triple-A, Double-A, High-A and Single-A baseball: each day's fixtures and its standings, one table per division, read from the MLB StatsAPI. All four levels are off by default like the other regional feeds; turn them on in the League manager.
+- The Australian Baseball League reads the same feed and works as before.
+
 ## 0.2.180 — 9 December 2026
 
 - The "switched to …" notice on the player now clears itself after five seconds; press OK on the remote to take the Undo, or tap the notice to close it on a phone.
