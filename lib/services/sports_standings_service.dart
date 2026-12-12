@@ -12,6 +12,7 @@ import 'motogp_standings_source.dart';
 import 'ncaa_field_hockey_rankings.dart';
 import 'ncaa_soccer_rankings.dart';
 import 'npc_standings.dart';
+import 'regional_baseball.dart';
 import 'rugby_pass_standings.dart';
 import 'standings_feeds.dart';
 
@@ -22,6 +23,11 @@ export '../models/standings.dart';
 class _StandingsUnavailable implements Exception {
   const _StandingsUnavailable();
 }
+
+// `compute` takes one argument, so the level directory parser gets the same
+// one-line adapter the standings feeds use.
+LeagueStandings _statsApiDirectoryTask((Uint8List, SportsLeague, int) input) =>
+    parseStatsApiTeamDirectory(input.$1, input.$2, input.$3);
 
 /// Created only when Standings is opened. No timers, startup hooks, score polling
 /// or matching work. Coalesced requests and a bounded cache isolate optional data.
@@ -71,9 +77,10 @@ class SportsStandingsService {
       {bool refresh = false}) {
     // A conference pick must never inherit its sport's whole directory: every
     // known college team is the opposite of the list its viewer asked for.
-    if (league.source != 'ESPN' ||
-        league.kind != SportsKind.team ||
-        league.espnGroup != null) {
+    if (statsApiScopeFor(league) == null &&
+        (league.source != 'ESPN' ||
+            league.kind != SportsKind.team ||
+            league.espnGroup != null)) {
       return Future.value(const LeagueStandings(directory: true));
     }
     final key = 'directory:${league.id}';
@@ -100,15 +107,21 @@ class SportsStandingsService {
     await _acquire();
     LeagueStandings result;
     try {
-      result = await compute(parseLeagueStandings, (
-        await _read(Uri.https(
-            'site.api.espn.com',
-            '/apis/site/v2/sports/${league.espnPath}/teams',
-            {'limit': '1000'})),
-        league,
-        _clock(),
-        true,
-      ));
+      final year = _clock().year;
+      // The MLB StatsAPI lists a level's clubs directly, so a standings shape
+      // this build cannot read never leaves the picker empty.
+      result = statsApiScopeFor(league) != null
+          ? await compute(_statsApiDirectoryTask,
+              (await _read(statsApiTeamsUri(league, year)), league, year))
+          : await compute(parseLeagueStandings, (
+              await _read(Uri.https(
+                  'site.api.espn.com',
+                  '/apis/site/v2/sports/${league.espnPath}/teams',
+                  {'limit': '1000'})),
+              league,
+              _clock(),
+              true,
+            ));
     } catch (_) {
       result = (_cache[key]?.$1 ?? const LeagueStandings(directory: true))
           .withRefreshFailure();

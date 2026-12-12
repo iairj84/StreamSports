@@ -2785,3 +2785,24 @@ league has one division. The team filter is the scope's, not a hard-coded
 league id: a row from another league, a TBD start or a postponed game is
 dropped rather than shown as a fixture. All four levels are off by default with
 the other regional feeds, so nothing is requested until a viewer enables them.
+
+## Two bugs in 0.2.181
+
+The High-A team panel was empty because the picker builds its list from the
+league table, and one High-A league publishes a table with no division at all:
+the Northwest League is a single table, so its rows carry `leagueRank` and
+`leagueGamesBack` and no `divisionRank` or `divisionGamesBack`. The row builder
+required the division columns, threw on the first row, and the panel fell
+through to a team directory that only ESPN answered, so it showed nothing. A row
+now falls back to the league column when the division column is absent, and the
+picker's directory fallback reads `/api/v1/teams?sportId=` for these levels:
+that answers with all 30 clubs of every level whatever shape its table takes.
+
+The WHL, ECHL, SPHL, World Juniors, IIHF Worlds and CFL appeared in Matt's list
+without him adding them. `savedSportsLeagues` appends every league in
+`kAutomaticSportsLeagues` so a guide-only sport always has a card, and the new
+competitions were in that list, so an existing install gained them on update. A
+guide league added now declares `enabledByDefault: false`, and the automatic
+append honours it: a league joins the list on its own only when it is on by
+default or the viewer selected it. The guide leagues that shipped earlier keep
+joining automatically, and an existing selection is otherwise untouched.

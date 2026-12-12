@@ -51,8 +51,18 @@ void main() {
       // Cricket and rugby intentionally require score-backed live matches.
       if (sport == 'cricket' || sport == 'rugby') continue;
       expect(sports, contains(sport), reason: sport);
-      final choices = sportsLeagueOptions(leagues, {},
-          sport: sport, favoriteCount: leagues.length);
+      // A guide competition added later is off by default, so it reaches the
+      // picker once the viewer enables it rather than on their behalf.
+      final guide = [
+        for (final league in [...kSportsLeagues, ...kSportsLeagueBank])
+          if (league.source == 'Channel guide' &&
+              league.espnPath.split('/').first == sport)
+            league
+      ];
+      expect(guide, isNotEmpty, reason: sport);
+      final offered = [...leagues, ...guide];
+      final choices = sportsLeagueOptions(offered, {},
+          sport: sport, favoriteCount: offered.length);
       expect(choices.any((o) => o.id.startsWith('guide.')), isTrue,
           reason: sport);
     }
@@ -65,6 +75,33 @@ void main() {
       expect(sportsLeagueById(id)!.soccer, isTrue);
       expect(supportsSportsScoreboard(sportsLeagueById(id)!), isTrue);
     }
+  });
+
+  test('a guide competition added later stays off until it is selected',
+      () async {
+    for (final id in [
+      'guide.whl',
+      'guide.echl',
+      'guide.sphl',
+      'guide.world-juniors',
+      'guide.iihf',
+      'guide.cfl'
+    ]) {
+      expect(sportsLeagueById(id)!.enabledByDefault, isFalse, reason: id);
+      expect(kDefaultSportsLeagueIds, isNot(contains(id)), reason: id);
+      expect(savedSportsLeagues(storage).map((l) => l.id), isNot(contains(id)),
+          reason: id);
+    }
+    // The guide leagues that shipped before them still join the list.
+    for (final id in ['guide.ahl', 'guide.euroleague']) {
+      expect(savedSportsLeagues(storage).map((l) => l.id), contains(id),
+          reason: id);
+    }
+    // Choosing one keeps it and leaves every other choice alone.
+    await storage.setSportsLeagues(['nhl', 'guide.whl']);
+    final after = savedSportsLeagues(storage).map((l) => l.id).toSet();
+    expect(after, containsAll(['nhl', 'guide.whl', 'guide.ahl']));
+    expect(after, isNot(contains('guide.echl')));
   });
 
   test('disabled guide sports stay disabled after saving and reopening',

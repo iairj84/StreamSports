@@ -181,6 +181,60 @@ String minorsStandings() => jsonEncode({
       ]
     });
 
+/// One club of any minor level: its sport is the level, its league one of the
+/// leagues that level publishes.
+Map<String, dynamic> levelTeam(int id, int league, int sport) => {
+      'id': id,
+      'name': 'Club $id',
+      'shortName': 'Club $id',
+      'abbreviation': 'C$id',
+      'league': {'id': league},
+      'sport': {'id': sport}
+    };
+
+/// A level's table, in both shapes the provider publishes: one row per
+/// division with the division columns, and the division-less shape the
+/// Northwest League returns (no division, no division rank).
+String levelStandings(int sport, int league, {bool division = true}) =>
+    jsonEncode({
+      'records': [
+        {
+          'league': {'id': league, 'name': 'League $league'},
+          'sport': {'id': sport},
+          if (division)
+            'division': {'id': league + 1, 'name': 'League $league East'},
+          'teamRecords': [
+            for (var rank = 1; rank <= 4; rank++)
+              {
+                'season': '2026',
+                'team': levelTeam(sport * 100 + rank, league, sport),
+                if (division) 'divisionRank': '$rank',
+                'leagueRank': '$rank',
+                'gamesPlayed': 12,
+                if (division)
+                  'divisionGamesBack': rank == 1 ? '-' : '${rank - 1}.0',
+                'leagueGamesBack': rank == 1 ? '-' : '${rank - 1}.0',
+                'leagueRecord': {
+                  'wins': 8,
+                  'losses': 3,
+                  'ties': 1,
+                  'pct': '.727'
+                }
+              }
+          ]
+        }
+      ]
+    });
+
+/// A level's own team list, plus one club of another competition (the
+/// Australian league, 595), which the level's scope must drop.
+String levelDirectory(int sport, int league) => jsonEncode({
+      'teams': [
+        for (var i = 1; i <= 4; i++) levelTeam(sport * 100 + i, league, sport),
+        levelTeam(9, 595, sport)
+      ]
+    });
+
 void main() {
   final npb = sportsLeagueById('baseball.npb')!,
       kbo = sportsLeagueById('baseball.kbo')!,
@@ -435,6 +489,56 @@ void main() {
           previous: false
         )).queryParameters['leagueId'],
         '595');
+  });
+  test('every minor level lists its teams from its table or its directory',
+      () {
+    for (final (id, sport, league) in [
+      ('baseball.aaa', 11, 117),
+      ('baseball.aa', 12, 113),
+      ('baseball.aplus', 13, 126),
+      ('baseball.a', 14, 110),
+    ]) {
+      final level = sportsLeagueById(id)!;
+      for (final division in [true, false]) {
+        final table = parseStatsApiStandings(
+            bytes(levelStandings(sport, league, division: division)),
+            level,
+            2026);
+        final rows = table.tables.expand((t) => t.rows).toList();
+        expect(rows, hasLength(4), reason: '$id division=$division');
+        expect(rows.first.position, 1, reason: '$id division=$division');
+        expect(table.tables.single.name,
+            division ? 'League $league East' : 'League $league',
+            reason: '$id division=$division');
+      }
+      expect(statsApiTeamsUri(level, 2026).queryParameters['sportId'], '$sport',
+          reason: id);
+      final directory = parseStatsApiTeamDirectory(
+          bytes(levelDirectory(sport, league)), level, 2026);
+      expect(directory.directory, isTrue, reason: id);
+      expect(directory.tables.single.rows, hasLength(4), reason: id);
+    }
+  });
+  test(
+      'the team picker falls back to the level directory when a table is empty',
+      () async {
+    final requested = <Uri>[];
+    final service = SportsStandingsService(
+        clock: () => DateTime(2026, 11, 2),
+        client: MockClient((r) async {
+          requested.add(r.url);
+          if (r.url.path.endsWith('/standings')) {
+            return http.Response('{"records":[]}', 200);
+          }
+          return http.Response(levelDirectory(13, 126), 200);
+        }));
+    addTearDown(service.close);
+    final level = sportsLeagueById('baseball.aplus')!;
+    expect((await service.load(level)).hasRows, isFalse);
+    final directory = await service.teamDirectory(level);
+    expect(directory.hasRows, isTrue);
+    expect(directory.tables.single.rows, hasLength(4));
+    expect(requested.last.queryParameters['sportId'], '13');
   });
   test('a minor level makes one fixture request per day of the window',
       () async {

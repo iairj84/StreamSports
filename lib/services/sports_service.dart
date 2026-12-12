@@ -45,8 +45,14 @@ List<SportsLeague> savedSportsLeagues(StorageService storage) {
     for (final id in ids)
       if (sportsLeagueById(id) case final l?)
         if (l.source != 'Channel guide' && l.id != 'rugby.live') l,
+    // Automatic guide leagues join the list on their own only when they are on
+    // by default or this viewer added them: a competition that ships after
+    // their install must not appear in their Sports list unasked.
     for (final league in kAutomaticSportsLeagues)
-      if (!hiddenGuide.contains(league.id)) league,
+      if (!hiddenGuide.contains(league.id) &&
+          (league.enabledByDefault ||
+              (selected?.contains(league.id) ?? false)))
+        league,
   ];
   // A pick next to its full list would fetch the same games twice and mean
   // nothing to the viewer, so the full list wins.

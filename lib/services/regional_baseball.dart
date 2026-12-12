@@ -450,8 +450,10 @@ StandingTeam _statsApiRow(Map row, StatsApiScope scope, int year,
   if ('${row['season']}' != '$year') {
     throw const FormatException('Unexpected statsapi season');
   }
+  // A league with a single table publishes no division columns (the Northwest
+  // League is one), so its own league rank and games back are the table's.
   final team = _statsApiTeam(row['team'], scope),
-      position = int.tryParse('${row[rank]}'),
+      position = int.tryParse('${row[rank] ?? row['leagueRank']}'),
       record = row['leagueRecord'];
   if (team == null ||
       position == null ||
@@ -468,9 +470,47 @@ StandingTeam _statsApiRow(Map row, StatsApiScope scope, int year,
         '${record['losses']}',
         '${record['ties']}',
         '${record['pct']}',
-        '${row[behind]}'
+        '${row[behind] ?? row['leagueGamesBack'] ?? '-'}'
       ]),
       position);
+}
+
+/// The team directory request for [league]: every club of its level.
+Uri statsApiTeamsUri(SportsLeague league, int year) {
+  final scope = statsApiScopeFor(league) ?? _defaultStatsApiScope;
+  return Uri.https('statsapi.mlb.com', '/api/v1/teams', {
+    'sportId': '${scope.sport}',
+    'season': '$year',
+    'hydrate': 'team',
+  });
+}
+
+/// Every club of a level, for the picker's identity recovery.
+///
+/// This is the source that answers for all four levels whatever shape their
+/// standings take: a division without ranks, or a level whose table is not
+/// published yet, still lists the clubs it plays with.
+LeagueStandings parseStatsApiTeamDirectory(
+    Uint8List bytes, SportsLeague league, int year) {
+  final scope = statsApiScopeFor(league);
+  final root = jsonDecode(utf8.decode(bytes));
+  if (scope == null || root is! Map || root['teams'] is! List) {
+    throw const FormatException('Invalid statsapi teams');
+  }
+  final rows = <StandingTeam>[];
+  for (final raw in root['teams']) {
+    final team = _statsApiTeam(raw, scope);
+    if (team != null) rows.add(StandingTeam(team, const {}, null));
+  }
+  if (rows.length < 4 || rows.length > 40) {
+    throw const FormatException('Incomplete statsapi directory');
+  }
+  rows.sort((a, b) => a.team.name.compareTo(b.team.name));
+  return LeagueStandings(
+      tables: [StandingTable('${scope.name} teams', rows)],
+      season: '$year',
+      directory: true,
+      sourceName: '${scope.name} / MLB');
 }
 
 LeagueStandings parseAblStandings((Uint8List, int, bool) input) {

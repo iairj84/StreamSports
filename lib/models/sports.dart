@@ -169,6 +169,9 @@ const List<SportsLeague> kGuideSportsLeagues = [
       kind: SportsKind.broadcast,
       hasStandings: false,
       source: 'Channel guide'),
+  // A competition added after a viewer already has the app stays off until
+  // they add it: only the guide leagues below that predate them join a list on
+  // their own.
   SportsLeague(
       id: 'guide.whl',
       espnPath: 'hockey/guide',
@@ -177,6 +180,7 @@ const List<SportsLeague> kGuideSportsLeagues = [
       logoUrl: '',
       kind: SportsKind.broadcast,
       hasStandings: false,
+      enabledByDefault: false,
       source: 'Channel guide'),
   SportsLeague(
       id: 'guide.echl',
@@ -186,6 +190,7 @@ const List<SportsLeague> kGuideSportsLeagues = [
       logoUrl: '',
       kind: SportsKind.broadcast,
       hasStandings: false,
+      enabledByDefault: false,
       source: 'Channel guide'),
   SportsLeague(
       id: 'guide.sphl',
@@ -195,6 +200,7 @@ const List<SportsLeague> kGuideSportsLeagues = [
       logoUrl: '',
       kind: SportsKind.broadcast,
       hasStandings: false,
+      enabledByDefault: false,
       source: 'Channel guide'),
   SportsLeague(
       id: 'guide.world-juniors',
@@ -204,6 +210,7 @@ const List<SportsLeague> kGuideSportsLeagues = [
       logoUrl: '',
       kind: SportsKind.broadcast,
       hasStandings: false,
+      enabledByDefault: false,
       source: 'Channel guide'),
   SportsLeague(
       id: 'guide.iihf',
@@ -213,6 +220,7 @@ const List<SportsLeague> kGuideSportsLeagues = [
       logoUrl: '',
       kind: SportsKind.broadcast,
       hasStandings: false,
+      enabledByDefault: false,
       source: 'Channel guide'),
   SportsLeague(
       id: 'guide.cfl',
@@ -222,6 +230,7 @@ const List<SportsLeague> kGuideSportsLeagues = [
       logoUrl: '',
       kind: SportsKind.broadcast,
       hasStandings: false,
+      enabledByDefault: false,
       source: 'Channel guide'),
   SportsLeague(
       id: 'guide.aflw',
