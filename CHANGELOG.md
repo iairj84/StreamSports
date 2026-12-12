@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.182 — 12 December 2026
+
+- High-A baseball listed no teams in the team panel. A High-A league publishes one table with no divisions, which the reader rejected; it now reads that table, and the panel falls back to the level's own team list. All four minor levels are covered by the test.
+- The WHL, ECHL, SPHL, World Juniors, IIHF World Championship and CFL were added to Sports lists without being asked for. They now stay off until you add them in the League manager.
+
 ## 0.2.181 — 12 December 2026
 
 - New guide-only leagues: WHL, ECHL, SPHL, World Juniors, IIHF World Championship and the CFL. A broadcast named for one of them is now its own card and finds its own guide slot instead of being labelled AHL.
