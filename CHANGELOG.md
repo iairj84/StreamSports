@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.183 — 12 December 2026
+
+- ECHL, WHL, AHL and SPHL now show real games, with live scores, team lists and league tables, read from the leagues' own stats feed. Tap a team in the table to follow it and get its channels.
+- The ECHL, WHL and SPHL stay off until you add them in the League manager. The AHL stays on.
+
 ## 0.2.182 — 12 December 2026
 
 - High-A baseball listed no teams in the team panel. A High-A league publishes one table with no divisions, which the reader rejected; it now reads that table, and the panel falls back to the level's own team list. All four minor levels are covered by the test.
