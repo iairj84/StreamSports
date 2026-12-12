@@ -11,9 +11,7 @@ import 'package:nox_iptv/services/scoreboard_feeds.dart';
 import 'package:nox_iptv/services/sports_service.dart';
 import 'package:nox_iptv/services/sports_standings_service.dart';
 import 'package:nox_iptv/services/standings_feeds.dart';
-import 'package:nox_iptv/services/storage_service.dart';
 import 'package:nox_iptv/utils/sports_presentation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// Real replies from the leagues' own HockeyTech (LeagueStat) feed, captured on
 /// 12 December 2026. Each schedule file is that day's rows exactly as the feed
@@ -67,26 +65,6 @@ void main() {
       expect(picker, contains(league.id),
           reason: '${league.id} can be watched but Add team cannot list it');
     }
-  });
-
-  test('a followed club joins its league only while that league is on',
-      () async {
-    SharedPreferences.setMockInitialValues({});
-    final storage = StorageService();
-    await storage.init();
-    await storage.setSportsLeagues(['nhl']);
-    expect(savedSportsLeagues(storage).map((l) => l.id),
-        isNot(contains('guide.echl')));
-    // Following a club is a request for that club's games, so its competition
-    // joins the shelf while the viewer has not turned that league off.
-    await storage.setSportsFollowedTeams(['guide.echl|echl:5']);
-    expect(savedSportsLeagues(storage).map((l) => l.id),
-        contains('guide.echl'));
-    // Turning the league off is the last word: the club cannot bring it back.
-    await storage.setSportsOffLeagues(['guide.echl']);
-    expect(savedSportsLeagues(storage).map((l) => l.id),
-        isNot(contains('guide.echl')));
-    expect(storage.getSportsFollowedTeams(), ['guide.echl|echl:5']);
   });
 
   test('the four leagues are scored competitions, off until added', () {

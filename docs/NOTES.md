@@ -2842,32 +2842,24 @@ picker saw them, whatever the catalogue said. The list now names HockeyTech, and
 one test pins the wider promise: every competition with a scoreboard and two
 sides is in the picker, so a league that can be watched can also be followed.
 
-A followed club also had no effect on the league list. `savedSportsLeagues` built
-the viewer's shelf from the league toggles alone, so a club followed in a league
-that is off by default never had its games requested. A followed club now adds
-its competition to the shelf while that league has not been switched off (see
-the next section: the switch always wins).
+## Why these four leagues have no rules of their own
 
-## Why a league switch that said off did not stick
+Two rules were tried for them and both are gone, so the record is here.
 
-0.2.184 let a followed club add its league to the shelf, but the shelf was built
-from the toggles and the followed clubs in the same pass. So a viewer who turned
-ECHL or WHL off still had clubs followed in them, the club loop put the league
-back, and the switch looked broken: it could be turned off for a moment and came
-back on the next load. That rule read "a followed club keeps its league" with no
-mention of an off switch, which is not what a switch means.
+0.2.184 made a followed club put its league on the shelf. 0.2.185 then made the
+league switch win over that club, with the leagues the viewer turned off kept in
+a preference of their own (`vesper_sports_off_leagues`), a `Remove league`
+command that also unfollowed every club, and a Teams tab that hid those clubs.
+Every part of that was a rule the NHL does not have, and it made the switch read
+as broken when a club put the league back. Removing one rule left the other in
+place; removing both was the only stable end state.
 
-The league switch is now the last word. The manager writes the leagues the
-viewer turned off to their own preference (`vesper_sports_off_leagues`), apart
-from the shown list, and `savedSportsLeagues` drops any league on that list: no
-card, no games, no rows. A followed club still adds its league, but only while
-that league is not on the off list, so a club cannot lift a switch. The clubs are
-never deleted by a switch, so turning the league on again brings them back
-without asking anything of the viewer.
-
-Unfollowing the last club of a league does not turn the league off: the two
-choices are separate, and only the switch or Remove league changes the league.
-`Remove league` is in a league row's hold menu: it turns the league off and stops
-following every club of it, in one save, so a league added by mistake leaves
-nothing behind. The Teams tab hides the rows of an off league and says how many
-are hidden, because those clubs still exist under the league they belong to.
+These leagues now use the same three things as every other competition and
+nothing else: the shown-league list from the League manager, a followed-team
+list shared by all sports, and the feeds. A league that is on shows its card and
+its games; a followed club is a My Teams favourite in whatever league it plays;
+a league that is off is off for everyone, whoever is followed in it. The app
+never turns a league on or off because of a club, and there is no per-league
+state beyond the league list. `test/sports_league_parity_test.dart` runs the
+same steps for the NHL and for the ECHL and expects the same answers, so a rule
+added for one of these leagues has to be added for all of them.

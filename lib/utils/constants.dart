@@ -336,10 +336,6 @@ class AppConstants {
   static const String keySportsChannelPicks = 'vesper_sports_channel_picks';
   static const String keySportsFollowedTeams = 'vesper_sports_followed_teams';
 
-  /// Leagues the viewer turned off in the League manager. A followed club of
-  /// such a league must not put it back: the switch is the last word.
-  static const String keySportsOffLeagues = 'vesper_sports_off_leagues';
-
   /// Sports tab, per viewer: how large each game card is drawn —
   /// 'small', 'standard' or 'large'.
   static const String keySportsCardSize = 'vesper_sports_card_size';

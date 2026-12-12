@@ -579,13 +579,6 @@ class StorageService {
   Future<void> setSportsAllLeagues(bool value) =>
       _prefs.setBool(_vk('sports_all_leagues'), value);
 
-  /// Leagues the viewer turned off in the League manager. Kept apart from the
-  /// shown list so a followed club cannot lift a league switch that means off.
-  List<String> getSportsOffLeagues() =>
-      _prefs.getStringList(_vk(AppConstants.keySportsOffLeagues)) ?? const [];
-  Future<void> setSportsOffLeagues(List<String> ids) =>
-      _prefs.setStringList(_vk(AppConstants.keySportsOffLeagues), ids);
-
   /// Separate opt-outs let newly discovered guide leagues appear on upgrades
   /// without rewriting a viewer's scoreboard selections.
   List<String> getHiddenGuideLeagues() =>
@@ -734,17 +727,6 @@ class StorageService {
   Future<void> removeSportsTeamIdentity(String key) async {
     await setSportsTeamNames(getSportsTeamNames()..remove(key));
     await setSportsTeamLogos(getSportsTeamLogos()..remove(key));
-  }
-
-  /// Forgets several teams' names and logos, one write per map: removing a
-  /// league drops every club of it at once.
-  Future<void> removeSportsTeamIdentities(Iterable<String> keys) async {
-    final drop = keys.toSet();
-    if (drop.isEmpty) return;
-    await setSportsTeamNames(
-        getSportsTeamNames()..removeWhere((key, _) => drop.contains(key)));
-    await setSportsTeamLogos(
-        getSportsTeamLogos()..removeWhere((key, _) => drop.contains(key)));
   }
 
   /// Last Multiview layout: true = 4 screens (2x2), false = 2 stacked.
