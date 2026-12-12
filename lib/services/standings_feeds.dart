@@ -87,6 +87,9 @@ LeagueStandings _kboTask((Uint8List, StandingsRequest) input) =>
 LeagueStandings _ablTask((Uint8List, StandingsRequest) input) =>
     parseAblStandings((input.$1, input.$2.year, input.$2.previous));
 
+LeagueStandings _statsApiTask((Uint8List, StandingsRequest) input) =>
+    parseStatsApiStandings(input.$1, input.$2.league, input.$2.year);
+
 LeagueStandings _easlTask((Uint8List, StandingsRequest) input) =>
     parseEaslStandings(input.$1);
 
@@ -119,7 +122,7 @@ final Map<String, StandingsFeed> kStandingsFeeds = {
     parse: _kboTask,
   ),
   'baseball.abl': StandingsFeed(
-    source: 'ABL',
+    source: 'MLB StatsAPI',
     uri: (request) => Uri.https('statsapi.mlb.com', '/api/v1/standings', {
       'leagueId': '595',
       'season': '${request.year}',
@@ -130,6 +133,20 @@ final Map<String, StandingsFeed> kStandingsFeeds = {
     yearOf: _ablYear,
     previousSeasonFallback: true,
   ),
+  // A minor level is several leagues and publishes one table per division; all
+  // of the level's leagues are asked for together because a bare sport id
+  // returns no table. Reading one is the only request it makes.
+  for (final id in const [
+    'baseball.aaa',
+    'baseball.aa',
+    'baseball.aplus',
+    'baseball.a'
+  ])
+    id: const StandingsFeed(
+      source: 'MLB StatsAPI',
+      uri: _statsApiStandingsUri,
+      parse: _statsApiTask,
+    ),
   'basketball.easl': StandingsFeed(
     source: 'EASL',
     uri: (request) =>
@@ -152,6 +169,17 @@ final Map<String, StandingsFeed> kStandingsFeeds = {
     headers: {'Accept-Language': 'en'},
   ),
 };
+
+Uri _statsApiStandingsUri(StandingsRequest request) {
+  final scope = statsApiScopeFor(request.league)!;
+  return Uri.https('statsapi.mlb.com', '/api/v1/standings', {
+    'leagueId': scope.leagues.join(','),
+    'season': '${request.year}',
+    'standingsTypes': 'regularSeason',
+    // Names for the division tables, and the clubs' own names.
+    'hydrate': 'division,league,team',
+  });
+}
 
 /// K League filters by query even though the request is a POST.
 Uri _kLeagueUri(StandingsRequest request) =>

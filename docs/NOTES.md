@@ -2744,3 +2744,44 @@ The limit: a music channel with an ordinary name that is genuinely dead stays
 undetected while the switch is on, and a picture channel named "Radio
 Something" is exempted while it is on. Both are the viewer's own choice, made
 in one switch that says which trade it is making.
+
+## Hockey and football guide leagues, minor-league baseball
+
+Five competitions air on North American channels without a usable score feed:
+the WHL, the ECHL, the SPHL, the World Juniors and the IIHF World Championship.
+They are guide-only leagues like the AHL, and the vocabulary is what keeps them
+apart: before this, every hockey broadcast that reached the guide matcher was
+labelled AHL. `additionalGuideCompetition` now reads the competition from the
+title and the synopsis, most specific first (World Juniors, then IIHF, then WHL,
+ECHL, SPHL), and falls back to the AHL only when nothing names a league. The WHL
+is matched by its abbreviation alone: "western" is a film genre the extended
+filter rejects by design, so "Western Hockey League" never reaches the matcher,
+and adding the full name would have meant loosening that guard for every
+programme with "western" in its title.
+
+The CFL is the opposite case: ESPN answers `football/cfl` and returns nothing,
+so it stays guide-only too. Olympic hockey *is* on ESPN
+(`hockey/olympics-mens-ice-hockey`, `hockey/olympics-womens-ice-hockey`) but has
+no fixtures outside an Olympic February, so both are score leagues that are off
+by default — a viewer adds them for the tournament and they cost nothing the
+rest of the time. USL League One is a normal ESPN score league and stays on,
+because it runs every year.
+
+The four affiliated minor-league levels read the MLB StatsAPI at
+`statsapi.mlb.com/api/v1/`. They are one scoreboard feed with the Australian
+league rather than two: a feed is identified by its source and by its one
+host and path, and both ask `/api/v1/schedule`. Splitting them would have meant
+two catalogue entries for one endpoint, so the competition carries the
+difference instead — `kStatsApiScopes` names each level's sport id, its leagues
+and whether it publishes a season or a day, and `ScoreboardFeed.windowFor`
+reads the cache window from it. The ABL therefore still costs one request per
+season and a level costs one per day.
+
+A level's table needs every league of the level in one request
+(`leagueId=112,117` for Triple-A): asking by `sportId` alone answers with no
+records at all. Divisions arrive as separate record groups, so each becomes its
+own table, named by the division and falling back to the league name where a
+league has one division. The team filter is the scope's, not a hard-coded
+league id: a row from another league, a TBD start or a postponed game is
+dropped rather than shown as a fixture. All four levels are off by default with
+the other regional feeds, so nothing is requested until a viewer enables them.

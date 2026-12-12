@@ -4,7 +4,15 @@ import '../models/sports.dart';
 /// and the team picker so both offer exactly the same leagues.
 final sportsStandingsLeagues = [...kSportsLeagues, ...kSportsLeagueBank]
     .where((l) =>
-        (['ESPN', 'K League', 'EASL', 'NPB', 'KBO', 'ABL', 'B.League']
+        ([
+          'ESPN',
+          'K League',
+          'EASL',
+          'NPB',
+          'KBO',
+          'MLB StatsAPI',
+          'B.League'
+        ]
                 .contains(l.source) ||
             const {'racing.motogp', 'racing.moto2', 'racing.moto3'}
                 .contains(l.id)) &&
@@ -108,7 +116,16 @@ String leagueDescription(SportsLeague league) {
   }
   if (league.source == 'NPB') return 'Japanese baseball';
   if (league.source == 'KBO') return 'Korean baseball';
-  if (league.source == 'ABL') return 'Australian baseball';
+  if (league.source == 'MLB StatsAPI') {
+    return switch (league.id) {
+      'baseball.abl' => 'Australian baseball',
+      'baseball.aaa' => 'Triple-A baseball',
+      'baseball.aa' => 'Double-A baseball',
+      'baseball.aplus' => 'High-A baseball',
+      'baseball.a' => 'Single-A baseball',
+      _ => 'Minor league baseball',
+    };
+  }
   if (league.source == 'B.League') return 'Japanese club basketball';
   if (league.source == 'EASL') return 'East Asian club basketball';
   if (league.source == 'K League') {
@@ -136,6 +153,9 @@ String leagueDescription(SportsLeague league) {
     'wnba' => 'Women’s basketball',
     'basketball.nbl' => 'Australia / NZ basketball',
     'usa.usl.1' => 'US soccer · 2nd tier',
+    'usa.usl.l1' => 'US soccer · 3rd tier',
+    'hockey.olympics-mens' => 'Men’s Olympic hockey',
+    'hockey.olympics-womens' => 'Women’s Olympic hockey',
     'ksa.1' => 'Saudi soccer',
     'afc.cup' => 'Asian club cup · 2nd tier',
     'aus.w.1' => 'Women’s Australia / NZ soccer',

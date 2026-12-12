@@ -467,8 +467,16 @@ void main() {
                 3 +
             leagues
                 .where((l) =>
-                    const {'K League', 'EASL', 'NPB', 'ABL'}.contains(l.source))
-                .length);
+                    const {'K League', 'EASL', 'NPB'}.contains(l.source))
+                .length +
+            // The ABL publishes a season at a time, so a window of several days
+            // costs it one request; a minor level publishes a day at a time.
+            leagues.where((l) => l.id == 'baseball.abl').length +
+            leagues
+                    .where((l) =>
+                        l.source == 'MLB StatsAPI' && l.id != 'baseball.abl')
+                    .length *
+                3);
     expect(service.lastError, isNull);
     await service.gamesForDay(leagues, date);
     expect(
@@ -484,8 +492,16 @@ void main() {
                 3 +
             leagues
                 .where((l) =>
-                    const {'K League', 'EASL', 'NPB', 'ABL'}.contains(l.source))
-                .length);
+                    const {'K League', 'EASL', 'NPB'}.contains(l.source))
+                .length +
+            // The ABL publishes a season at a time, so a window of several days
+            // costs it one request; a minor level publishes a day at a time.
+            leagues.where((l) => l.id == 'baseball.abl').length +
+            leagues
+                    .where((l) =>
+                        l.source == 'MLB StatsAPI' && l.id != 'baseball.abl')
+                    .length *
+                3);
   });
   test(
       'partial failure remains reported even if a successful request finishes last',

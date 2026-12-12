@@ -7,6 +7,7 @@ import 'package:nox_iptv/models/sports.dart';
 import 'package:nox_iptv/services/regional_baseball.dart';
 import 'package:nox_iptv/services/sports_standings_service.dart';
 import 'package:nox_iptv/services/sports_service.dart';
+import 'package:nox_iptv/services/standings_feeds.dart';
 
 Uint8List bytes(String text) => Uint8List.fromList(utf8.encode(text));
 String npbStandings() => '<title>2026 Regular Season | NPB.jp</title>${[
@@ -111,6 +112,72 @@ String ablSchedule(
             }
           ]
         }
+      ]
+    });
+
+/// One Triple-A club: the level's leagues are the International League (117)
+/// and the Pacific Coast League (112).
+Map<String, dynamic> minorsTeam(int id, {int league = 117}) => {
+      'id': id,
+      'name': 'Club $id',
+      'shortName': 'Club $id',
+      'abbreviation': 'C$id',
+      'league': {'id': league},
+      'sport': {'id': 11}
+    };
+String minorsSchedule(
+        {bool tbd = false, int league = 117, String status = 'Final'}) =>
+    jsonEncode({
+      'dates': [
+        {
+          'games': [
+            {
+              'gamePk': 815655,
+              'gameDate': '2026-07-01T22:35:00Z',
+              'doubleHeader': 'N',
+              'status': {
+                'abstractGameState': 'Final',
+                'detailedState': status,
+                'startTimeTBD': tbd
+              },
+              'venue': {'name': 'NBT Bank Stadium'},
+              'teams': {
+                'home': {'score': 3, 'team': minorsTeam(1, league: league)},
+                'away': {'score': 5, 'team': minorsTeam(2)}
+              }
+            }
+          ]
+        }
+      ]
+    });
+String minorsStandings() => jsonEncode({
+      'records': [
+        for (final (i, division) in [
+          'International League East',
+          'International League West'
+        ].indexed)
+          {
+            'league': {'id': 117, 'name': 'International League'},
+            'sport': {'id': 11},
+            'division': {'id': 219 + i, 'name': division},
+            'teamRecords': [
+              for (var rank = 1; rank <= 4; rank++)
+                {
+                  'season': '2026',
+                  'team': minorsTeam(i * 4 + rank),
+                  'divisionRank': '$rank',
+                  'leagueRank': '${i * 4 + rank}',
+                  'gamesPlayed': 12,
+                  'divisionGamesBack': rank == 1 ? '-' : '${rank - 1}.0',
+                  'leagueRecord': {
+                    'wins': 8,
+                    'losses': 3,
+                    'ties': 1,
+                    'pct': '.727'
+                  }
+                }
+            ]
+          }
       ]
     });
 
@@ -303,5 +370,83 @@ void main() {
       await service.gamesForDay([league], day);
       expect(calls, 1);
     }
+  });
+  test('minor-league levels are opt-in and read one day of their own league',
+      () {
+    final aaa = sportsLeagueById('baseball.aaa')!;
+    for (final id in [
+      'baseball.aaa',
+      'baseball.aa',
+      'baseball.aplus',
+      'baseball.a'
+    ]) {
+      final league = sportsLeagueById(id)!;
+      expect(kDefaultSportsLeagueIds, isNot(contains(id)), reason: id);
+      expect(league.source, 'MLB StatsAPI', reason: id);
+      expect(supportsSportsScoreboard(league), isTrue, reason: id);
+      expect(supportsSportsSchedule(league), isTrue, reason: id);
+    }
+    final game = parseStatsApiScoreboard(minorsSchedule(), aaa).single;
+    expect(game.id, 'aaa:815655');
+    expect(game.home.id, 'aaa:1');
+    expect(game.home.score, '3');
+    expect(game.away.score, '5');
+    expect(game.start, DateTime.utc(2026, 7, 1, 22, 35));
+    expect(game.source, 'Triple-A');
+    // Another league's club, a TBD start and a cancelled game are not fixtures.
+    expect(parseStatsApiScoreboard(minorsSchedule(league: 103), aaa), isEmpty);
+    expect(parseStatsApiScoreboard(minorsSchedule(tbd: true), aaa), isEmpty);
+    expect(parseStatsApiScoreboard(minorsSchedule(status: 'Cancelled'), aaa),
+        isEmpty);
+    final day = statsApiScheduleUri(DateTime(2026, 7, 1), aaa);
+    expect(day.queryParameters['date'], '2026-07-01');
+    expect(day.queryParameters['sportId'], '11');
+    expect(
+        statsApiScheduleUri(DateTime(2026, 7, 1), abl)
+            .queryParameters['season'],
+        '2026');
+  });
+  test('a level asks for all its leagues and reads one table per division', () {
+    final aaa = sportsLeagueById('baseball.aaa')!;
+    final request = (
+      league: aaa,
+      now: DateTime(2026, 11, 2),
+      year: 2026,
+      previous: false
+    );
+    final uri = kStandingsFeeds['baseball.aaa']!.uri(request);
+    expect(uri.queryParameters['leagueId'], '112,117');
+    expect(uri.queryParameters['season'], '2026');
+    final table = parseStatsApiStandings(bytes(minorsStandings()), aaa, 2026);
+    expect(table.tables.map((t) => t.name),
+        ['International League East', 'International League West']);
+    expect(table.tables.first.rows.first.team.id, 'aaa:1');
+    expect(table.tables.first.rows.first.position, 1);
+    expect(table.tables.first.rows.first.stats['gamesPlayed'], '12');
+    expect(table.tables.last.rows.length, 4);
+    expect(table.season, '2026');
+    expect(() => parseStatsApiStandings(bytes(minorsStandings()), aaa, 2025),
+        throwsFormatException);
+    expect(
+        kStandingsFeeds['baseball.abl']!.uri((
+          league: abl,
+          now: DateTime(2026, 11, 2),
+          year: 2026,
+          previous: false
+        )).queryParameters['leagueId'],
+        '595');
+  });
+  test('a minor level makes one fixture request per day of the window',
+      () async {
+    var calls = 0;
+    final service = SportsService.withClient(MockClient((r) async {
+      calls++;
+      expect(r.url.queryParameters['sportId'], '11');
+      return http.Response(minorsSchedule(), 200);
+    }), clock: () => DateTime(2026, 7, 1, 12));
+    await service.gamesForDay([sportsLeagueById('baseball.aaa')!],
+        DateTime(2026, 7, 1));
+    // The local day and the two beside it, each asked once.
+    expect(calls, 3);
   });
 }

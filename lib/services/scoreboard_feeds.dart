@@ -71,6 +71,7 @@ class ScoreboardFeed {
     required this.parse,
     required this.uri,
     this.window = FeedWindow.day,
+    this.windowOf,
     this.schedule = FeedSchedule.daily,
     this.postBody,
     this.boundedResponse = false,
@@ -89,6 +90,15 @@ class ScoreboardFeed {
   final Uri Function(DateTime date, SportsLeague league)? uri;
 
   final FeedWindow window;
+
+  /// A feed whose cache window follows the competition it is asked about: the
+  /// MLB StatsAPI publishes the Australian league a season at a time and each
+  /// minor level a day at a time. Null means [window] for every league.
+  final FeedWindow Function(SportsLeague league)? windowOf;
+
+  /// The cache window for [league].
+  FeedWindow windowFor(SportsLeague league) => windowOf?.call(league) ?? window;
+
   final FeedSchedule schedule;
 
   /// JSON body for a POST feed; null means GET.
@@ -168,16 +178,17 @@ final Map<String, ScoreboardFeed> kScoreboardFeeds = {
     boundedResponse: true,
     utf8Body: true,
   ),
-  'ABL': ScoreboardFeed(
-    source: 'ABL',
-    parse: parseAblScoreboard,
-    uri: (date, league) => Uri.https('statsapi.mlb.com', '/api/v1/schedule', {
-      'sportId': '17',
-      'leagueId': '595',
-      'season': '${ablSeasonYear(date)}',
-      'hydrate': 'team,venue(timezone),linescore',
-    }),
-    window: FeedWindow.season,
+  // One host and one path answer for the Australian league and the four minor
+  // levels, so they are one feed: the competition decides the request and the
+  // cache window, because the ABL publishes a season at a time and a minor
+  // level publishes a day at a time.
+  'MLB StatsAPI': ScoreboardFeed(
+    source: 'MLB StatsAPI',
+    parse: parseStatsApiScoreboard,
+    uri: statsApiScheduleUri,
+    windowOf: (league) => (statsApiScopeFor(league)?.seasonWindow ?? true)
+        ? FeedWindow.season
+        : FeedWindow.day,
     boundedResponse: true,
   ),
   'B.League': ScoreboardFeed(

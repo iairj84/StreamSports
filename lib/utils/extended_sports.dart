@@ -33,7 +33,12 @@ final extendedSportsPatterns = <String, RegExp>{
       r'(?:alpine|cross[ -]country|freestyle) skiing|ski jumping|nordic combined|biathlon'),
   'basketball': _rx(
       r'fiba (?:men[’\x27]?s? |women[’\x27]?s? )?3\s*[x×]\s*3|3\s*[x×]\s*3 basketball|euroleague|eurocup'),
-  'hockey': _rx(r'ahl|american hockey league'),
+  // Guide-only hockey: the AHL, its two feeder leagues, the SPHL, and the two
+  // international tournaments that air on north-American channels.
+  'hockey': _rx(
+      r'ahl|american hockey league|whl|echl|east coast hockey league|sphl|southern professional hockey league|world juniors?|world junior championship|iihf'),
+  // The CFL answers on ESPN but publishes nothing, so it is guide-only here.
+  'football': _rx(r'cfl|canadian football league'),
   'australian-football': _rx(r'aflw|afl women[’\x27]?s?'),
   'soccer': _rx(r'ekstraklasa|polish (?:premier league|football league)'),
   'wrestling': _rx(
@@ -270,6 +275,13 @@ const _sportSignalWords = {
   'euroleague',
   'eurocup',
   'ahl',
+  'whl',
+  'echl',
+  'sphl',
+  'iihf',
+  'junior',
+  'juniors',
+  'cfl',
   'aflw',
   'afl',
   'ekstraklasa',
@@ -535,6 +547,13 @@ String? combatGuideLeague(String title, String description) {
 final cyclocrossPattern = _rx(r'cyclo[ -]?cross');
 final _euroleague = _rx(r'euroleague');
 final _eurocup = _rx(r'eurocup');
+// The WHL is named by its abbreviation: "western" is a film genre this filter
+// rejects by design, so the spelled-out name would never reach the matchers.
+final _whl = _rx(r'whl');
+final _echl = _rx(r'echl|east coast hockey league');
+final _sphl = _rx(r'sphl|southern professional hockey league');
+final _worldJuniors = _rx(r'world juniors?|world junior championship');
+final _iihfWorlds = _rx(r'iihf');
 final _threeByThree = _rx(r'3\s*[x×]\s*3');
 final _wwe = _rx(r'wwe');
 final _aew = _rx(r'aew|all elite wrestling');
@@ -552,7 +571,19 @@ final _hockeyMatchup =
 String? additionalGuideCompetition(
     String sport, String title, String description) {
   if (sport == 'soccer') return 'ekstraklasa';
-  if (sport == 'hockey') return 'ahl';
+  if (sport == 'football') return 'cfl';
+  if (sport == 'hockey') {
+    // The most specific competition named wins; a plain hockey broadcast is
+    // still the AHL, which is how this feed has always read.
+    for (final text in [title, description]) {
+      if (_worldJuniors.hasMatch(text)) return 'world-juniors';
+      if (_iihfWorlds.hasMatch(text)) return 'iihf';
+      if (_whl.hasMatch(text)) return 'whl';
+      if (_echl.hasMatch(text)) return 'echl';
+      if (_sphl.hasMatch(text)) return 'sphl';
+    }
+    return 'ahl';
+  }
   if (sport == 'australian-football') return 'aflw';
   if (sport == 'basketball' && _threeByThree.hasMatch(title)) {
     return 'basketball';

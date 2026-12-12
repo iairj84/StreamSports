@@ -357,63 +357,142 @@ List<SportsGame> parseKboScoreboard(String html, SportsLeague league) {
 }
 
 int ablSeasonYear(DateTime date) => date.month < 7 ? date.year - 1 : date.year;
-SportsTeam? _ablTeam(dynamic raw, {String? score}) {
+
+/// What one competition asks the MLB StatsAPI for: the sport (a level, for the
+/// minor leagues), the leagues a reply may name, the prefix its club ids carry,
+/// and whether the provider publishes a season at a time rather than a day.
+typedef StatsApiScope = ({
+  int sport,
+  Set<int> leagues,
+  String prefix,
+  String name,
+  bool seasonWindow,
+});
+
+/// Every competition this app reads from the MLB StatsAPI, by league id.
+///
+/// Triple-A is two leagues (the International League and the Pacific Coast
+/// League), Double-A, High-A and Single-A three each, so a level names all of
+/// its leagues: `standings` asked for a bare sport id returns no table at all.
+const Map<String, StatsApiScope> kStatsApiScopes = {
+  'baseball.abl': (
+    sport: 17,
+    leagues: {595},
+    prefix: 'abl',
+    name: 'ABL',
+    seasonWindow: true
+  ),
+  'baseball.aaa': (
+    sport: 11,
+    leagues: {112, 117},
+    prefix: 'aaa',
+    name: 'Triple-A',
+    seasonWindow: false
+  ),
+  'baseball.aa': (
+    sport: 12,
+    leagues: {109, 111, 113},
+    prefix: 'aa',
+    name: 'Double-A',
+    seasonWindow: false
+  ),
+  'baseball.aplus': (
+    sport: 13,
+    leagues: {116, 118, 126},
+    prefix: 'higha',
+    name: 'High-A',
+    seasonWindow: false
+  ),
+  'baseball.a': (
+    sport: 14,
+    leagues: {110, 122, 123},
+    prefix: 'a',
+    name: 'Single-A',
+    seasonWindow: false
+  ),
+};
+
+/// The scope of [league], or null when this feed does not read it.
+StatsApiScope? statsApiScopeFor(SportsLeague league) =>
+    kStatsApiScopes[league.id];
+
+/// The season form this feed was built around. A league with no scope (a saved
+/// league from a newer build, or a hand-built instance) is still asked the way
+/// the Australian league is.
+StatsApiScope get _defaultStatsApiScope => kStatsApiScopes['baseball.abl']!;
+
+bool _inScope(Map group, StatsApiScope scope) =>
+    scope.leagues.contains(group['league']?['id']) &&
+    group['sport']?['id'] == scope.sport;
+
+SportsTeam? _statsApiTeam(dynamic raw, StatsApiScope scope, {String? score}) {
   if (raw is! Map ||
       raw['id'] is! int ||
-      raw['league']?['id'] != 595 ||
-      raw['sport']?['id'] != 17) {
+      !scope.leagues.contains(raw['league']?['id']) ||
+      raw['sport']?['id'] != scope.sport) {
     return null;
   }
   final name = raw['name'];
   if (name is! String || name.trim().isEmpty) return null;
   return SportsTeam(
-      id: 'abl:${raw['id']}',
+      id: '${scope.prefix}:${raw['id']}',
       name: name,
       shortName: raw['shortName'] is String ? raw['shortName'] : name,
       abbreviation: raw['abbreviation'] is String ? raw['abbreviation'] : '',
       score: score);
 }
 
+/// One row of a published table. [rank] and [behind] name the two columns the
+/// provider fills per table: a division table ranks and measures inside its
+/// division, the Australian league inside its one league.
+StandingTeam _statsApiRow(Map row, StatsApiScope scope, int year,
+    {required String rank, required String behind}) {
+  if ('${row['season']}' != '$year') {
+    throw const FormatException('Unexpected statsapi season');
+  }
+  final team = _statsApiTeam(row['team'], scope),
+      position = int.tryParse('${row[rank]}'),
+      record = row['leagueRecord'];
+  if (team == null ||
+      position == null ||
+      position < 1 ||
+      position > 20 ||
+      record is! Map) {
+    throw const FormatException('Invalid statsapi team');
+  }
+  return StandingTeam(
+      team,
+      _record([
+        '${row['gamesPlayed']}',
+        '${record['wins']}',
+        '${record['losses']}',
+        '${record['ties']}',
+        '${record['pct']}',
+        '${row[behind]}'
+      ]),
+      position);
+}
+
 LeagueStandings parseAblStandings((Uint8List, int, bool) input) {
   final (bytes, year, previous) = input;
   final root = jsonDecode(utf8.decode(bytes));
+  final scope = _defaultStatsApiScope;
   if (root is! Map || root['records'] is! List) {
     throw const FormatException('Invalid ABL standings');
   }
   final rows = <StandingTeam>[], seen = <String>{};
   for (final group in root['records']) {
-    if (group is! Map ||
-        group['league']?['id'] != 595 ||
-        group['sport']?['id'] != 17 ||
-        group['teamRecords'] is! List) {
+    if (group is! Map || !_inScope(group, scope) || group['teamRecords'] is! List) {
       continue;
     }
     for (final row in group['teamRecords']) {
-      if (row is! Map || '${row['season']}' != '$year') {
-        throw const FormatException('Unexpected ABL season');
-      }
-      final team = _ablTeam(row['team']),
-          rank = int.tryParse('${row['leagueRank']}');
-      final record = row['leagueRecord'];
-      if (team == null ||
-          rank == null ||
-          rank < 1 ||
-          rank > 16 ||
-          record is! Map ||
-          !seen.add(team.id)) {
+      if (row is! Map) throw const FormatException('Invalid ABL team');
+      final standing = _statsApiRow(row, scope, year,
+          rank: 'leagueRank', behind: 'leagueGamesBack');
+      if (!seen.add(standing.team.id)) {
         throw const FormatException('Invalid ABL team');
       }
-      rows.add(StandingTeam(
-          team,
-          _record([
-            '${row['gamesPlayed']}',
-            '${record['wins']}',
-            '${record['losses']}',
-            '${record['ties']}',
-            '${record['pct']}',
-            '${row['leagueGamesBack']}'
-          ]),
-          rank));
+      rows.add(standing);
     }
   }
   if (rows.isNotEmpty && (rows.length < 4 || rows.length > 12)) {
@@ -429,10 +508,76 @@ LeagueStandings parseAblStandings((Uint8List, int, bool) input) {
       sourceName: 'ABL / MLB');
 }
 
-List<SportsGame> parseAblScoreboard(String body, SportsLeague league) {
+/// A level's table: the provider publishes one table per division, and the
+/// request carries every league of the level.
+LeagueStandings parseStatsApiStandings(
+    Uint8List bytes, SportsLeague league, int year) {
+  final scope = statsApiScopeFor(league);
+  final root = jsonDecode(utf8.decode(bytes));
+  if (scope == null || root is! Map || root['records'] is! List) {
+    throw const FormatException('Invalid statsapi standings');
+  }
+  final tables = <StandingTable>[], seen = <String>{};
+  for (final group in root['records']) {
+    if (group is! Map ||
+        !_inScope(group, scope) ||
+        group['teamRecords'] is! List) {
+      continue;
+    }
+    // A division names the table; a league with one table names it instead.
+    final name = group['division']?['name'] ?? group['league']?['name'];
+    if (name is! String || name.trim().isEmpty) {
+      throw const FormatException('Unnamed statsapi table');
+    }
+    final rows = <StandingTeam>[];
+    for (final row in group['teamRecords']) {
+      if (row is! Map) throw const FormatException('Invalid statsapi team');
+      final standing = _statsApiRow(row, scope, year,
+          rank: 'divisionRank', behind: 'divisionGamesBack');
+      if (!seen.add(standing.team.id)) {
+        throw const FormatException('Duplicate statsapi team');
+      }
+      rows.add(standing);
+    }
+    if (rows.length < 4 || rows.length > 20) {
+      throw const FormatException('Incomplete statsapi table');
+    }
+    rows.sort((a, b) => a.position!.compareTo(b.position!));
+    tables.add(StandingTable(name, rows));
+  }
+  return LeagueStandings(
+      tables: tables, season: '$year', sourceName: '${scope.name} / MLB');
+}
+
+/// The fixture request for [league]: one day of its level, or the whole season
+/// the Australian league publishes at once.
+Uri statsApiScheduleUri(DateTime date, SportsLeague league) {
+  final scope = statsApiScopeFor(league) ?? _defaultStatsApiScope;
+  if (scope.seasonWindow) {
+    return Uri.https('statsapi.mlb.com', '/api/v1/schedule', {
+      'sportId': '${scope.sport}',
+      'leagueId': '${scope.leagues.first}',
+      'season': '${ablSeasonYear(date)}',
+      'hydrate': 'team,venue(timezone),linescore',
+    });
+  }
+  final day = '${date.year}-${date.month.toString().padLeft(2, '0')}'
+      '-${date.day.toString().padLeft(2, '0')}';
+  return Uri.https('statsapi.mlb.com', '/api/v1/schedule', {
+    'sportId': '${scope.sport}',
+    'date': day,
+    'hydrate': 'team,venue(timezone),linescore',
+  });
+}
+
+/// Fixtures from the MLB StatsAPI. The scope holds every club inside the
+/// competition that asked, so a mixed or stale reply cannot become a fixture.
+List<SportsGame> parseStatsApiScoreboard(String body, SportsLeague league) {
+  final scope = statsApiScopeFor(league);
+  if (scope == null) return const <SportsGame>[];
   final root = jsonDecode(body);
   if (root is! Map || root['dates'] is! List) {
-    throw const FormatException('Invalid ABL schedule');
+    throw const FormatException('Invalid statsapi schedule');
   }
   final games = <SportsGame>[], seen = <String>{};
   for (final day in root['dates']) {
@@ -462,15 +607,15 @@ List<SportsGame> parseAblScoreboard(String body, SportsLeague league) {
       if (state == null || start == null) continue;
       final home = row['teams']?['home'], away = row['teams']?['away'];
       if (home is! Map || away is! Map) continue;
-      final ht = _ablTeam(home['team'],
+      final ht = _statsApiTeam(home['team'], scope,
           score: state != GameState.pre && home['score'] is int
               ? '${home['score']}'
               : null);
-      final at = _ablTeam(away['team'],
+      final at = _statsApiTeam(away['team'], scope,
           score: state != GameState.pre && away['score'] is int
               ? '${away['score']}'
               : null);
-      final id = 'abl:${row['gamePk']}';
+      final id = '${scope.prefix}:${row['gamePk']}';
       if (ht == null || at == null || ht.id == at.id || !seen.add(id)) continue;
       games.add(SportsGame(
           id: id,
@@ -480,8 +625,13 @@ List<SportsGame> parseAblScoreboard(String body, SportsLeague league) {
           statusText: '${status['detailedState']}',
           home: ht,
           away: at,
-          source: 'ABL'));
+          source: scope.name));
     }
   }
   return games;
 }
+
+/// The Australian league's fixtures: the shared parser reads every competition
+/// this feed serves, and its scope holds the clubs to that one league.
+List<SportsGame> parseAblScoreboard(String body, SportsLeague league) =>
+    parseStatsApiScoreboard(body, league);

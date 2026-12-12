@@ -125,8 +125,17 @@ void main() {
     final kbo = kScoreboardFeeds['KBO']!;
     expect(kbo.uri!(day, league).queryParameters['searchDate'], '2026-03-14');
 
-    final abl = kScoreboardFeeds['ABL']!;
-    expect(abl.uri!(day, league).queryParameters['season'], '2025');
+    // One feed serves the Australian league and the four minor levels; a
+    // league without a scope is still asked the season form it started with.
+    final statsapi = kScoreboardFeeds['MLB StatsAPI']!;
+    expect(statsapi.uri!(day, league).queryParameters['season'], '2025');
+    final aaa = sportsLeagueById('baseball.aaa')!;
+    final aaaUri = statsapi.uri!(day, aaa);
+    expect(aaaUri.queryParameters['date'], '2026-03-14');
+    expect(aaaUri.queryParameters['sportId'], '11');
+    expect(statsapi.windowFor(aaa), FeedWindow.day);
+    expect(statsapi.windowFor(sportsLeagueById('baseball.abl')!),
+        FeedWindow.season);
 
     final npb = kScoreboardFeeds['NPB']!;
     expect(npb.uri!(day, league).path, '/games/2026/schedule_03_detail.html');
@@ -136,7 +145,7 @@ void main() {
     expect(bleague.uri!(day, league).queryParameters['day'], '14');
 
     // The regional publishers answer with pages this app reads defensively.
-    for (final source in ['NPB', 'KBO', 'ABL', 'B.League']) {
+    for (final source in ['NPB', 'KBO', 'MLB StatsAPI', 'B.League']) {
       expect(kScoreboardFeeds[source]!.boundedResponse, isTrue, reason: source);
     }
     // K League and EASL answer with bounded JSON; they keep the default read.

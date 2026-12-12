@@ -492,7 +492,7 @@ class SportsService {
   }
 
   static String _scoreboardKey(SportsLeague league, DateTime date) =>
-      '${league.id}|${scoreboardFeedFor(league).window.cacheKey(date)}';
+      '${league.id}|${scoreboardFeedFor(league).windowFor(league).cacheKey(date)}';
 
   /// Every game of [leagues] that starts on the local calendar day [day],
   /// plus — when [day] is today — games from the day before that are still
@@ -838,7 +838,7 @@ class SportsService {
     final fresh = league.id == 'rugby.live'
         ? now.difference(cached.fetchedAt) < const Duration(seconds: 50)
         : !cached.isStale(
-            feed.window.anchor(date, _today()), _today(), now);
+            feed.windowFor(league).anchor(date, _today()), _today(), now);
     return fresh ? cached : null;
   }
 
