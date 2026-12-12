@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.184 — 12 December 2026
+
+- The Add team picker now lists the AHL, ECHL, WHL and SPHL, so you can pick a club from any of them. The clubs carry their logos, as the other hockey clubs do.
+- Following a club now keeps its league's games and card on the Sports screen even when the league itself is off.
+
 ## 0.2.183 — 12 December 2026
 
 - ECHL, WHL, AHL and SPHL now show real games, with live scores, team lists and league tables, read from the leagues' own stats feed. Tap a team in the table to follow it and get its channels.
