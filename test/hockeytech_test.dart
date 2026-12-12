@@ -11,6 +11,9 @@ import 'package:nox_iptv/services/scoreboard_feeds.dart';
 import 'package:nox_iptv/services/sports_service.dart';
 import 'package:nox_iptv/services/sports_standings_service.dart';
 import 'package:nox_iptv/services/standings_feeds.dart';
+import 'package:nox_iptv/services/storage_service.dart';
+import 'package:nox_iptv/utils/sports_presentation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Real replies from the leagues' own HockeyTech (LeagueStat) feed, captured on
 /// 12 December 2026. Each schedule file is that day's rows exactly as the feed
@@ -41,6 +44,49 @@ const leagues = <String, ({String code, int games, int teams, List<String> table
 };
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('the Add team picker offers every league that can be watched', () {
+    final picker = sportsStandingsLeagues.map((l) => l.id).toSet();
+    for (final league in kHockeyTechLeagues) {
+      expect(picker, contains(league.id),
+          reason: '${league.id} can be watched but Add team cannot list it');
+    }
+    // The same promise for every other competition: a league with a scoreboard
+    // and two sides is one whose clubs can be followed. A poll view is the one
+    // exception (it has no roster of its own), and the calendar-only guide has
+    // no clubs at all.
+    for (final league in [...kSportsLeagues, ...kSportsLeagueBank]) {
+      if (league.kind != SportsKind.team ||
+          league.rankedOnly ||
+          league.source == 'Channel guide' ||
+          league.id == 'rugby.live' ||
+          !supportsSportsScoreboard(league)) {
+        continue;
+      }
+      expect(picker, contains(league.id),
+          reason: '${league.id} can be watched but Add team cannot list it');
+    }
+  });
+
+  test('a followed club keeps its league on when the league is off', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = StorageService();
+    await storage.init();
+    await storage.setSportsLeagues(['nhl']);
+    expect(savedSportsLeagues(storage).map((l) => l.id),
+        isNot(contains('guide.echl')));
+    // Following a club is a request for that club's games, so its competition
+    // joins the shelf even though the league toggle is off.
+    await storage.setSportsFollowedTeams(['guide.echl|echl:5']);
+    final shown = savedSportsLeagues(storage).map((l) => l.id);
+    expect(shown, contains('guide.echl'));
+    // Turning the league away hides it again: the toggle still means no.
+    await storage.setHiddenGuideLeagues(['guide.echl']);
+    expect(savedSportsLeagues(storage).map((l) => l.id),
+        isNot(contains('guide.echl')));
+  });
+
   test('the four leagues are scored competitions, off until added', () {
     expect(kHockeyTechLeagues, hasLength(4));
     expect([for (final l in kHockeyTechLeagues) l.id], leagues.keys);

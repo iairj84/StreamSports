@@ -2829,3 +2829,22 @@ the team panel reads the season's club list once and caches it for six hours.
   kept on the fixture.
 - A guide title for these leagues is still a guide card, but it keeps the
   competition's id, so its coverage attaches to the real fixtures.
+
+## Why the four hockey leagues were missing from Add team
+
+0.2.183 gave the ECHL, WHL, AHL and SPHL real fixtures, but the Add team picker
+did not list them. The picker, and Standings with it, does not read the league
+catalogue directly: it reads `sportsStandingsLeagues` in
+`lib/utils/sports_presentation.dart`, which keeps a competition only when its
+source is in a hard-coded list of providers that publish a table or a team
+list. HockeyTech was not in that list, so all four were dropped before the
+picker saw them, whatever the catalogue said. The list now names HockeyTech, and
+one test pins the wider promise: every competition with a scoreboard and two
+sides is in the picker, so a league that can be watched can also be followed.
+
+A followed club also had no effect on the league list. `savedSportsLeagues` built
+the viewer's shelf from the league toggles alone, so a club followed in a league
+that is off by default never had its games requested. A followed club now adds
+its competition to the shelf: the viewer asked for that club, and its games come
+from the league's feed. A league the viewer hid with the guide toggle stays
+hidden, so the toggle still means no.

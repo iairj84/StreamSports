@@ -11,7 +11,8 @@ final sportsStandingsLeagues = [...kSportsLeagues, ...kSportsLeagueBank]
           'NPB',
           'KBO',
           'MLB StatsAPI',
-          'B.League'
+          'B.League',
+          'HockeyTech'
         ]
                 .contains(l.source) ||
             const {'racing.motogp', 'racing.moto2', 'racing.moto3'}

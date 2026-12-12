@@ -54,6 +54,22 @@ List<SportsLeague> savedSportsLeagues(StorageService storage) {
               (selected?.contains(league.id) ?? false)))
         league,
   ];
+  // A followed club keeps its competition on the shelf even when the league
+  // itself is off: the viewer asked for that club, and its games arrive with
+  // the league's feed. A league they hid stays hidden.
+  final followed = {for (final league in leagues) league.id};
+  for (final raw in storage.getSportsFollowedTeams()) {
+    final team = FollowedTeam.parse(raw);
+    final league = team == null ? null : sportsLeagueById(team.leagueId);
+    if (league == null ||
+        followed.contains(league.id) ||
+        hiddenGuide.contains(league.id) ||
+        league.id == 'rugby.live') {
+      continue;
+    }
+    leagues.add(league);
+    followed.add(league.id);
+  }
   // A pick next to its full list would fetch the same games twice and mean
   // nothing to the viewer, so the full list wins.
   final shownIds = {for (final league in leagues) league.id};
