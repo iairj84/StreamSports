@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.185 — 12 December 2026
+
+- Turning a league off now sticks. Before this, a club you follow could put its league back on the Sports screen, so ECHL and WHL could not be turned off.
+- A league you turn off takes its card, its games and its followed rows with it. Its clubs stay saved, and come back if you turn the league on again.
+- A league row's hold menu has a new Remove league action. It turns the league off and also stops following every club of it, so nothing is left behind.
+
 ## 0.2.184 — 12 December 2026
 
 - The Add team picker now lists the AHL, ECHL, WHL and SPHL, so you can pick a club from any of them. The clubs carry their logos, as the other hockey clubs do.
