@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.187 — 12 December 2026
+
+- A club you follow now shows in Sports even when its league is off. Its games appear in My Teams and in the board, and the rest of that league stays out of the way.
+- This was the reason a followed ECHL, WHL, AHL or SPHL club never showed: those leagues are off until you add them, so there was nothing to carry the club's games. It works the same for every league now, the NHL included.
+
 ## 0.2.186 — 12 December 2026
 
 - The ECHL, WHL, AHL and SPHL now work in the League manager and the team picker exactly like every other league. Add one and you get its games; follow a club and it is a favourite in My Teams; turn it off and it stays off.
