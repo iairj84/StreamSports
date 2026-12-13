@@ -2863,3 +2863,23 @@ never turns a league on or off because of a club, and there is no per-league
 state beyond the league list. `test/sports_league_parity_test.dart` runs the
 same steps for the NHL and for the ECHL and expects the same answers, so a rule
 added for one of these leagues has to be added for all of them.
+
+## Following one club, not the league
+
+A followed club had no games to appear in on Sports. Events loads the leagues
+in the shown list, and My Teams reads the games that were loaded, so a club in a
+league that is not in that list had nothing behind it. The default leagues hid
+this: the NHL and the others are always on, so a followed club seemed to work,
+while a followed ECHL or WHL club never had a feed to arrive in.
+
+Two places now read `_followedFeeds`, the leagues of the followed clubs. In
+`lib/screens/sports_screen.dart`, `_eventFeedsForScope` adds them to the feeds
+that are requested, and `_withGuideGames` keeps a game whose league is not shown
+only when `_follows.involves` says a followed club plays in it. The league stays
+off: its card, its other games and its row in the League manager do not change,
+and nothing new is stored. The club list and the league list stay separate
+preferences, and neither writes the other.
+
+`test/sports_league_parity_test.dart` runs the case for the NHL and for the
+ECHL and checks both halves: the followed club's game is on the board as a My
+Teams fixture, and the other club of that league is not.

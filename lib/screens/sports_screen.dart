@@ -163,12 +163,17 @@ class _SportsScreenState extends State<SportsScreen>
       _leagues.where(supportsSportsSchedule).toList();
   bool _isFavoriteGame(SportsGame game) =>
       _favoritesFilter.isFiltered && _follows.involves(game);
-  List<SportsLeague> _feedsFor(SportsFavoritesFilter filter) => {
-        if (filter.isFiltered)
-          for (final team in _follows.teams)
-            if (sportsLeagueById(team.leagueId) case final league?)
-              league.id: league,
+  /// Leagues with at least one followed club, whether or not the league is
+  /// shown. A club is followed on its own: its league is fetched so its games
+  /// exist, but only that club's games reach the board.
+  List<SportsLeague> get _followedFeeds => {
+        for (final team in _follows.teams)
+          if (sportsLeagueById(team.leagueId) case final league?)
+            league.id: league,
       }.values.toList();
+
+  List<SportsLeague> _feedsFor(SportsFavoritesFilter filter) =>
+      filter.isFiltered ? _followedFeeds : const [];
 
   void _updateFavoriteFeeds() {
     _favoriteFeeds = _feedsFor(_favoritesFilter);
@@ -343,7 +348,9 @@ class _SportsScreenState extends State<SportsScreen>
     final shown = {for (final league in _displayLeagues) league.id};
     final listed = [
       for (final game in games)
-        if (_shownLeague(game.league, shown)) game,
+        // A followed club is shown on its own, so its league need not be in the
+        // list: the league is only fetched to carry that club's games.
+        if (_shownLeague(game.league, shown) || _follows.involves(game)) game,
     ];
     final merged = mergeSportsGuideCoverage([
       ...listed.where((g) =>
@@ -2353,12 +2360,17 @@ class _SportsScreenState extends State<SportsScreen>
   /// sport heading the viewer opened.
   List<SportsLeague> get _eventFeedsForScope => _onlyFavorites
       ? _favoriteFeeds
-      : _leagues
-          .where((league) =>
-              (_sportFilter == null ||
-                  league.espnPath.startsWith('$_sportFilter/')) &&
-              matchesSportsLeague(league, _leagueFilter))
-          .toList();
+      : {
+          for (final league in _leagues)
+            if ((_sportFilter == null ||
+                    league.espnPath.startsWith('$_sportFilter/')) &&
+                matchesSportsLeague(league, _leagueFilter))
+              league.id: league,
+          // The league of a followed club is fetched even when it is not shown,
+          // so that club's games can appear. My Teams ignores the filters, so
+          // these are not narrowed by them either.
+          for (final league in _followedFeeds) league.id: league,
+        }.values.toList();
 
   void _syncEventLeagueScope() {
     final next = _eventFeedsForScope;
