@@ -2910,3 +2910,17 @@ its own copy in `vesper_sync_device_name` so a rejoin publishes it again. The
 pencil on this device's row writes a typed name over it. Every other row is
 read-only: its owner is the only writer, so the last write wins and there is no
 merge rule to get wrong.
+
+A typed name is locked. Any device on the sync can name any row, because the
+person holding the living-room remote is usually not standing at the device
+that needs the name. That name then has to outrank the name the device reports
+about itself: otherwise the next round from the office TV would put "Mi Box S"
+back over "Office TV" and the rename would look broken. So a name set through
+`PUT /api/sync/<id>/device` sets the slot's locked flag, and `X-Sync-Name` on a
+round is ignored for a locked slot. Naming the row again replaces it and stays
+locked; a lock is never cleared, because there is no way to tell "unlock" apart
+from "rename" without a second action on the row.
+
+The lock lives in the slot row the store already keeps, and only a device with
+a slot on the sync may name one, so a leaked write token alone cannot rename
+anything.

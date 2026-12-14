@@ -231,7 +231,7 @@ Remote control
 Remove all {n} channel renames and restore provider names everywhere? Matching uses the new names again from the next check.
 Removes downloaded program listings only. Refresh the guide to download them again.
 Removes every starred item and favorite group from this tab's Favorites.
-Rename this device
+Rename device
 Rename a channel and every screen uses the new name: the guide, Sports matching, the channel picker and the player. Your playlist is never edited, so updates cannot undo it.
 Rename channel
 Rename channels from your phone

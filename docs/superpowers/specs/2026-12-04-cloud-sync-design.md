@@ -104,9 +104,11 @@ version counter, an expiry, a JSON device-slot list and the ciphertext.
   loses its slot after 30 days. "Devices on this sync" lists slots and frees one.
   The cap is the store's alone, and the app names no number, so it can move without
   an app release (raised from 4 to 10 on 14 December 2026).
-- **Device names**: each device can name its own slot. The name rides every sync
-  round in `X-Sync-Name`, and `PUT /api/sync/<id>/device` writes it on its own for
-  the pencil in the app, so a device that never opens the Sync screen is still named.
+- **Device names**: each device names its own slot, and the name rides every sync
+  round in `X-Sync-Name`, so a device that never opens the Sync screen is still
+  named. Any device on the sync may name any slot with `PUT /api/sync/<id>/device`
+  and `X-Sync-Slot`; a name set that way is locked, so the slot's own device cannot
+  overwrite it by reporting its own name, and naming the slot again replaces it.
   The name is sealed on the device with the household key (`SyncSlotName`, AES-256-GCM,
   base64url) and names its own slot prefix inside the plain text, so a store-side swap
   opens into nothing. The store keeps bytes it cannot read, and `GET .../devices`

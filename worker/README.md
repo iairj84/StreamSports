@@ -52,7 +52,10 @@ drops every device slot and answers `410` for 30 days afterwards.
   opens the Sync screen still publishes it; `PUT /api/sync/<id>/device` does the
   same on its own, for the pencil in the app. The store holds a name like
   "Office TV" as bytes it cannot read, and `GET /api/sync/<id>/devices` returns it
-  as `name`. Only the caller's own slot can be named.
+  as `name`. Any device on the sync may name any slot (`X-Sync-Slot` picks the
+  row); a name set this way is locked, so the slot's own device cannot overwrite
+  it by reporting its own name on the next round. Naming the slot again replaces
+  it. Only a device with a slot may name one.
 - A sync expires after 90 days with no check-in; a `GET` or `PUT` refreshes it at most
   once a day. The five-minute cron also removes expired link and pickup codes and orphan chunks.
 - 1,200 requests per hour per IP, counted in memory only. No request log, no stored

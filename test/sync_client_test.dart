@@ -129,6 +129,60 @@ void main() {
           {'Office TV', 'Kitchen tablet'});
     });
 
+    test('a name typed on one device is locked against its owner', () async {
+      final keys = await SyncKeys.generate();
+      final one = _device();
+      final two = _device();
+      await client.sync(
+        keys: keys,
+        deviceId: one,
+        local: _favourites(['tsn']),
+        base: _empty,
+        deviceName: 'Spare TV',
+      );
+      await client.sync(
+        keys: keys,
+        deviceId: two,
+        local: _empty,
+        base: _empty,
+        deviceName: 'Kitchen tablet',
+      );
+
+      final seen = await client.devices(keys: keys, deviceId: two);
+      final oneRow = seen.firstWhere((slot) => !slot.you);
+      expect(oneRow.name, 'Spare TV');
+
+      // The other device renames it.
+      await client.nameDevice(
+        keys: keys,
+        deviceId: two,
+        slot: oneRow.slot,
+        name: 'Office TV',
+      );
+
+      // Its own device reports its own name on the next round; the typed one wins.
+      await client.sync(
+        keys: keys,
+        deviceId: one,
+        local: _favourites(['tsn', 'cbcs']),
+        base: _favourites(['tsn']),
+        deviceName: 'Spare TV',
+      );
+      final locked = await client.devices(keys: keys, deviceId: two);
+      expect(locked.firstWhere((slot) => !slot.you).name, 'Office TV',
+          reason: 'the typed name is locked, not overwritten by its device');
+
+      // Naming it again replaces it, from any device.
+      await client.nameDevice(
+        keys: keys,
+        deviceId: two,
+        slot: oneRow.slot,
+        name: 'Spare TV',
+      );
+      final renamed = await client.devices(keys: keys, deviceId: two);
+      expect(renamed.firstWhere((slot) => !slot.you).name, 'Spare TV');
+    });
+
     test('the pencil renames this device and the others read the new name', () async {
       final keys = await SyncKeys.generate();
       final one = _device();

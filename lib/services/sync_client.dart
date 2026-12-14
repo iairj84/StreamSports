@@ -434,11 +434,14 @@ class SyncClient {
     return slots;
   }
 
-  /// Name this device. Only this device's own slot can be named, and the store
-  /// gets sealed bytes it cannot read.
+  /// Name a slot on this sync: this device's own, or another one from [devices].
   ///
-  /// [slot] is this device's own prefix from [devices]. The plain text names it,
-  /// so a blob swapped onto another slot does not open there.
+  /// The name is sealed and the store keeps bytes it cannot read. It is locked
+  /// once set, so the device it belongs to cannot undo it by reporting its own
+  /// name on the next round; naming it again replaces it.
+  ///
+  /// [slot] is the prefix of the row being named. The plain text names it, so a
+  /// blob swapped onto another slot does not open there.
   Future<void> nameDevice({
     required SyncKeys keys,
     required String deviceId,
@@ -452,6 +455,7 @@ class SyncClient {
       _uri('/api/sync/${keys.id}/device'),
       headers: {
         ..._authHeaders(keys, deviceId),
+        'x-sync-slot': slot,
         'content-type': 'text/plain; charset=utf-8',
       },
       body: Uint8List.fromList(utf8.encode(sealed)),

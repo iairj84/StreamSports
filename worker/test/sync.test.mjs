@@ -316,6 +316,35 @@ test('a device names its own slot and another device reads the sealed name', asy
     'the round put the name on the slot that synced');
   assert.equal(withHeader.devices.filter((d) => d.name === sealed).length, 1,
     'and left the other name alone');
+
+  // Any device on the sync names any slot, and a typed name is locked.
+  const locked = 'zyxwvutsrqponmlkjihgfedcba987654';
+  const row = withHeader.devices.find((d) => d.name === roundName);
+  const rename = (from, slot, body) =>
+    fetch(`${BASE}/api/sync/${id}/device`, {
+      method: 'PUT',
+      headers: headers(token, {
+        'x-sync-device': from,
+        'x-sync-slot': slot,
+        'content-type': 'text/plain',
+      }),
+      body,
+    });
+  assert.equal((await rename(one, row.slot, locked)).status, 204);
+
+  // The device that owns the slot reports its own name on its next round.
+  await get(id, token, { 'x-sync-device': three, 'x-sync-name': roundName });
+  const afterLock = await list(one);
+  assert.equal(afterLock.devices.find((d) => d.slot === row.slot).name, locked,
+    'a typed name survives the owner reporting its own name');
+
+  // And it can be renamed again, by anyone on the sync.
+  assert.equal((await rename(two, row.slot, sealed)).status, 204);
+  const again = await list(one);
+  assert.equal(again.devices.find((d) => d.slot === row.slot).name, sealed);
+
+  assert.equal((await rename(newDevice(), row.slot, sealed)).status, 403,
+    'a token without a seat on the sync cannot rename a slot');
   assert.equal((await name(one, 'not base64url!')).status, 400);
   assert.equal((await name(one, 'sh455rt')).status, 400, 'too short to be sealed');
 });

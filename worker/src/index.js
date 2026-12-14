@@ -30,6 +30,8 @@ const MAX_DEVICES = 10;
 /** A device's own name, sealed on the device: base64url, no padding. */
 const NAME_MAX_BYTES = 512;
 const NAME_RE = /^[A-Za-z0-9_-]{16,512}$/;
+/** A slot prefix as `GET .../devices` shows it: the first 12 hex characters. */
+const SLOT_RE = /^[0-9a-f]{12}$/;
 const DEVICE_IDLE = 30 * 24 * 60 * 60;
 const TOUCH_EVERY = 24 * 60 * 60;
 const RATE_PER_HOUR = 1200;
@@ -218,7 +220,9 @@ async function handleSync(request, env, id, now) {
     if (sealedName && !NAME_RE.test(sealedName)) return fail(400, 'name');
     if (sealedName && hashedDevice) {
       const own = slots.find((s) => s.h === hashedDevice);
-      if (own && own.n !== sealedName) {
+      // A name someone typed on another device is locked: the device it belongs
+      // to reports its own name every round, and that must not undo the choice.
+      if (own && !own.l && own.n !== sealedName) {
         own.n = sealedName;
         dirty = true;
       }
@@ -314,7 +318,7 @@ async function handleSync(request, env, id, now) {
     if (sealedName && !NAME_RE.test(sealedName)) return fail(400, 'name');
     if (sealedName && hashedDevice) {
       const own = slots.find((s) => s.h === hashedDevice);
-      if (own) own.n = sealedName;
+      if (own && !own.l) own.n = sealedName;
     }
 
     const version = row.version + 1;
@@ -351,10 +355,11 @@ function parseIfMatchLike(raw) {
 }
 
 /**
- * One device's own slot. `DELETE` frees it (this device is leaving). `PUT`
- * stores the name that device chose, sealed on the device, so a name like
- * "Office TV" is as unreadable here as the snapshot. A device names itself
- * only: a slot that is not the caller's is refused.
+ * One slot. `DELETE` frees the caller's own slot (this device is leaving). `PUT`
+ * stores a name, sealed on the device, so a name like "Office TV" is as
+ * unreadable here as the snapshot. The caller names its own slot, or another
+ * slot it names with `X-Sync-Slot`; a typed name is locked, so the device it
+ * belongs to cannot undo it by reporting its own name on the next round.
  */
 async function handleDevice(request, env, id, now) {
   if (request.method !== 'DELETE' && request.method !== 'PUT') {
@@ -369,15 +374,22 @@ async function handleDevice(request, env, id, now) {
   if (row.token_hash !== (await sha256Hex(token))) return fail(403, 'token');
   const hashed = await sha256Hex(device);
   const slots = slotsOf(row);
-  const slot = slots.find((s) => s.h === hashed);
 
   if (request.method === 'PUT') {
-    if (!slot) return fail(403, 'device');
+    // Only a device on the sync names a slot; a valid token alone is not a seat.
+    if (!slots.some((s) => s.h === hashed)) return fail(403, 'device');
+    const target = (request.headers.get('x-sync-slot') || '').trim();
+    if (target && !SLOT_RE.test(target)) return fail(400, 'slot');
+    const named = target
+      ? slots.find((s) => s.h.startsWith(target))
+      : slots.find((s) => s.h === hashed);
+    if (!named) return fail(404, 'missing');
     const body = await readBody(request, NAME_MAX_BYTES);
     if (body == null) return fail(413, 'too-large');
     const sealed = new TextDecoder().decode(body).trim();
     if (!NAME_RE.test(sealed)) return fail(400, 'name');
-    slot.n = sealed;
+    named.n = sealed;
+    named.l = 1;
     await env.DB.prepare('UPDATE sync SET devices = ? WHERE id = ?')
       .bind(JSON.stringify(slots), id)
       .run();
@@ -406,6 +418,7 @@ async function handleDevices(request, env, id) {
       slot: s.h.slice(0, 12),
       seen: s.seen,
       name: typeof s.n === 'string' ? s.n : null,
+      locked: s.l === 1,
       you: hashed != null && s.h === hashed,
     })),
   });

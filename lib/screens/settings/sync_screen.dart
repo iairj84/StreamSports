@@ -383,6 +383,13 @@ class _SyncScreenState extends State<SyncScreen> {
     try {
       final devices = await client.devices(keys: keys, deviceId: device.isEmpty ? 'sync-screen' : device);
       if (mounted) setState(() => _devices = devices);
+      // A name somebody typed on another device wins over the one this device
+      // reports. Adopt it here too, so a rejoin publishes the same name.
+      for (final slot in devices) {
+        if (slot.you && slot.name != null && slot.name != _storage.getSyncDeviceName()) {
+          await _storage.setSyncDeviceName(slot.name!);
+        }
+      }
     } on SyncException catch (e) {
       if (!silent && mounted) setState(() => _error = e.message);
     } finally {
@@ -754,7 +761,7 @@ class _SyncScreenState extends State<SyncScreen> {
                           readOnly: readOnly,
                           maxLength: SyncSlotName.maxChars,
                           textInputAction: TextInputAction.done,
-                          onSubmitted: (_) => _saveName(device.slot),
+                          onSubmitted: (_) => _saveName(device),
                           decoration: InputDecoration(
                             hintText: tr('Name for this device'),
                             counterText: '',
@@ -770,7 +777,7 @@ class _SyncScreenState extends State<SyncScreen> {
                     ),
                   ]),
                 ),
-                if (device.you && _editingSlot == device.slot)
+                if (_editingSlot == device.slot)
                   Row(mainAxisSize: MainAxisSize.min, children: [
                     IconButton(
                       tooltip: tr('Cancel'),
@@ -780,12 +787,12 @@ class _SyncScreenState extends State<SyncScreen> {
                     IconButton(
                       tooltip: tr('Save'),
                       icon: const Icon(Icons.check),
-                      onPressed: _busy ? null : () => _saveName(device.slot),
+                      onPressed: _busy ? null : () => _saveName(device),
                     ),
                   ])
-                else if (device.you)
+                else
                   IconButton(
-                    tooltip: tr('Rename this device'),
+                    tooltip: tr('Rename device'),
                     icon: const Icon(Icons.edit_outlined),
                     onPressed: _busy ? null : () => _startRename(device),
                   )
@@ -880,15 +887,17 @@ class _SyncScreenState extends State<SyncScreen> {
         : tr('Device {slot}', {'slot': device.slot});
   }
 
-  /// Pencil on this device's row: type the name here instead.
+  /// Pencil on any row: type the name here instead. Any device may name any
+  /// row, and a typed name is locked, so that device cannot report over it.
   void _startRename(SyncDeviceSlot device) {
-    _nameController.text = device.name ?? _storage.getSyncDeviceName() ?? '';
+    final own = device.you ? _storage.getSyncDeviceName() : null;
+    _nameController.text = device.name ?? own ?? '';
     setState(() => _editingSlot = device.slot);
   }
 
-  /// Seal the typed name, hand it to the store, and keep a copy here so a rejoin
-  /// can publish it again.
-  Future<void> _saveName(String slot) async {
+  /// Seal the typed name, hand it to the store, and keep a copy here when the
+  /// row is this device's own, so a rejoin can publish it again.
+  Future<void> _saveName(SyncDeviceSlot row) async {
     final name = _nameController.text.trim();
     if (name.isEmpty) {
       setState(() => _error = tr('Give this device a name first.'));
@@ -904,8 +913,8 @@ class _SyncScreenState extends State<SyncScreen> {
     setState(() => _busy = true);
     final client = SyncClient(base: server);
     try {
-      await client.nameDevice(keys: keys, deviceId: device, slot: slot, name: name);
-      await _storage.setSyncDeviceName(name);
+      await client.nameDevice(keys: keys, deviceId: device, slot: row.slot, name: name);
+      if (row.you) await _storage.setSyncDeviceName(name);
       if (mounted) setState(() => _editingSlot = null);
       await _refreshDevices();
     } on SyncException catch (e) {
