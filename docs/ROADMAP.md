@@ -3,6 +3,32 @@
 Planned work, newest thinking first. Nothing here is a date or a promise; it is
 where the next changes are heading and what already constrains them.
 
+## Removing a device from a sync (not started, 0.2.188)
+
+A device can only free its own slot today: `DELETE /api/sync/<id>/device` drops
+the caller's row, and "Devices on this sync" has no remove button. A TV sold, a
+phone wiped, a tablet handed on — each keeps its slot until it is silent for 30
+days, and the cap of ten counts them.
+
+Wanted: a `Remove` action on every other row of "Devices on this sync".
+
+What constrains it:
+
+- Every device holds the same household secret, so a removed device still has
+  it. Its next round enrols it again on a free slot. Removing a row is not, by
+  itself, keeping a device out.
+- To keep it out, the store needs either a refused list of slot hashes, or a new
+  household secret after the removal, which makes every remaining device join
+  again with a code.
+- The refused list is the cheap one: the device id is stable, so its slot hash is
+  stable, and a `403` with a named error ("This device was removed from the
+  sync") keeps it out without touching the others. It needs pruning — drop the
+  hash 30 days after the slot went.
+- The removed device should say so on screen, not quietly rejoin.
+
+Ranked: the remove row with the refused list first, the wording on the removed
+device second, rotating the household secret a separate later decision.
+
 ## Catch-up: the playhead model (design, nothing built)
 
 Design and plan: `docs/superpowers/specs/2026-12-05-catchup-playhead-design.md`.
