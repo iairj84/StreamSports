@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.189 — 14 December 2026
+
+- Any device on your sync can now rename any other device: tap the pencil on a row, type the name, and it shows on every device. Before, only a device could name itself.
+- A name you type is kept. The device it belongs to no longer puts its own name back over it, and you can rename it again whenever you want.
+
 ## 0.2.188 — 14 December 2026
 
 - The sync screen now lists the devices on your sync by name, not by a code: "Office TV", "Kitchen tablet", "Pixel 8". Each device names itself from Android, and the pencil on your own row lets you type a different name. Other rows are read-only; only their own device writes them.
