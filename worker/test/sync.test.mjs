@@ -139,10 +139,10 @@ test('over 4 MB is 413', async () => {
   assert.equal((await get(id, token)).status, 404);
 });
 
-test('four devices fit and a fifth is refused with the limit header', async () => {
+test('ten devices fit and an eleventh is refused with the limit header', async () => {
   const id = newId();
   const token = newToken();
-  const devices = [newDevice(), newDevice(), newDevice(), newDevice()];
+  const devices = Array.from({ length: 10 }, newDevice);
   await create(id, token, new TextEncoder().encode('1'), devices[0]);
 
   for (const device of devices.slice(1)) {
@@ -153,17 +153,17 @@ test('four devices fit and a fifth is refused with the limit header', async () =
     );
   }
 
-  const fifth = await get(id, token, { 'x-sync-device': newDevice() });
-  assert.equal(fifth.status, 403);
-  assert.equal(fifth.headers.get('x-sync-error'), 'device-limit');
-  assert.equal(fifth.headers.get('x-sync-max-devices'), '4');
+  const eleventh = await get(id, token, { 'x-sync-device': newDevice() });
+  assert.equal(eleventh.status, 403);
+  assert.equal(eleventh.headers.get('x-sync-error'), 'device-limit');
+  assert.equal(eleventh.headers.get('x-sync-max-devices'), '10');
 
   const list = await fetch(`${BASE}/api/sync/${id}/devices`, {
     headers: headers(token, { 'x-sync-device': devices[1] }),
   });
   assert.equal(list.status, 200);
   const body = await list.json();
-  assert.equal(body.devices.length, 4);
+  assert.equal(body.devices.length, 10);
   assert.equal(body.devices.filter((d) => d.you).length, 1);
 
   const freed = await fetch(`${BASE}/api/sync/${id}/device`, {
@@ -266,4 +266,56 @@ test('pair pages serve HTML with no-store', async () => {
     const html = await response.text();
     assert.match(html, /<html/i);
   }
+});
+
+test('a device names its own slot and another device reads the sealed name', async () => {
+  const id = newId();
+  const token = newToken();
+  const one = newDevice();
+  const two = newDevice();
+  const sealed = 'abcdefghijklmnopqrstuvwxyz012345';
+  const list = async (device) => {
+    const response = await fetch(`${BASE}/api/sync/${id}/devices`, {
+      headers: headers(token, { 'x-sync-device': device }),
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const name = (device, body) =>
+    fetch(`${BASE}/api/sync/${id}/device`, {
+      method: 'PUT',
+      headers: headers(token, { 'x-sync-device': device, 'content-type': 'text/plain' }),
+      body,
+    });
+
+  await create(id, token, new TextEncoder().encode('sealed'), one);
+  // A sync read enrolls the second device; listing the slots alone does not.
+  assert.equal((await get(id, token, { 'x-sync-device': two })).status, 200);
+  const before = await list(two);
+  assert.equal(before.devices.length, 2);
+  assert.equal(before.devices.every((d) => d.name === null), true, 'no names yet');
+
+  assert.equal((await name(one, sealed)).status, 204);
+  const after = await list(two);
+  const named = after.devices.filter((d) => d.name === sealed);
+  assert.equal(named.length, 1, 'the name lands on the slot that set it');
+  assert.equal(named[0].you, false, 'and reads as another device');
+  assert.equal(after.devices.find((d) => d.you).name, null,
+    'a device that never named itself stays unnamed');
+
+  assert.equal((await name(newDevice(), sealed)).status, 403,
+    'a device with no slot cannot name one');
+
+  // A normal sync round carries the name in a header: no device route call.
+  const three = newDevice();
+  const roundName = 'fedcba9876543210fedcba';
+  const round = await get(id, token, { 'x-sync-device': three, 'x-sync-name': roundName });
+  assert.equal(round.status, 200);
+  const withHeader = await list(one);
+  assert.equal(withHeader.devices.filter((d) => d.name === roundName).length, 1,
+    'the round put the name on the slot that synced');
+  assert.equal(withHeader.devices.filter((d) => d.name === sealed).length, 1,
+    'and left the other name alone');
+  assert.equal((await name(one, 'not base64url!')).status, 400);
+  assert.equal((await name(one, 'sh455rt')).status, 400, 'too short to be sealed');
 });

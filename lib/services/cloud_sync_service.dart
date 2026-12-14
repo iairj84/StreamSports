@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../models/surface_style.dart';
 import '../utils/constants.dart';
 import 'app_preferences.dart';
+import 'device_memory_service.dart';
 import 'playlist_manager.dart';
 import 'settings_bundle.dart'
     show TransferSection, transferBaseKey, transferSectionOf;
@@ -217,6 +218,7 @@ class CloudSyncService {
       local: ours,
       base: _base,
       version: _version > 0 ? _version : null,
+      deviceName: await _deviceName(),
     );
     _base = SyncSnapshot(values: run.merged.values, stamps: run.merged.stamps);
     _version = run.version;
@@ -329,6 +331,17 @@ class CloudSyncService {
     } catch (_) {
       return null;
     }
+  }
+
+  /// What this device calls itself. Published with every round, so the other
+  /// devices see a name without this one ever opening the Sync screen. Android's
+  /// own name is the fallback, kept here once so a rejoin reuses it.
+  Future<String> _deviceName() async {
+    final stored = _storage.getSyncDeviceName();
+    if (stored != null && stored.isNotEmpty) return stored;
+    final name = await DeviceTypeService.transferName();
+    await _storage.setSyncDeviceName(name);
+    return name;
   }
 
   Future<String> _deviceId() async {

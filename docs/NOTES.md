@@ -2883,3 +2883,30 @@ preferences, and neither writes the other.
 `test/sports_league_parity_test.dart` runs the case for the NHL and for the
 ECHL and checks both halves: the followed club's game is on the board as a My
 Teams fixture, and the other club of that league is not.
+
+## A device name stays sealed (2026-12-14)
+
+The slot list was the only readable part of the store: a hash and a time, and
+nothing that says which device is which. A name like "Office TV" would have
+been the first thing in that table worth reading, and which room each device
+sits in is exactly what a household would rather not hand over. So the name is
+sealed on the device — `SyncSlotName`, AES-256-GCM under the same household key
+as the snapshot — and the store keeps bytes it cannot open.
+`PUT /api/sync/<id>/device` writes it onto the caller's own slot only, and
+`GET /api/sync/<id>/devices` returns it as `name`.
+
+The plain text inside carries the slot prefix, so a blob moved onto another row
+opens into nothing: the reader compares the prefix with the row it came from. A
+name that does not open reads as absent and the row falls back to the slot, so
+an old client, a damaged blob or a reset key never breaks the list.
+
+Names sit beside the slot rather than inside the snapshot because a rename in
+the snapshot would upload the whole payload, bump the version and make every
+other device pull it. A slot name is one small request.
+
+Each device names itself from `DeviceTypeService.transferName()` — Android's own
+device name, else manufacturer and model, capped at 40 characters — and keeps
+its own copy in `vesper_sync_device_name` so a rejoin publishes it again. The
+pencil on this device's row writes a typed name over it. Every other row is
+read-only: its owner is the only writer, so the last write wins and there is no
+merge rule to get wrong.

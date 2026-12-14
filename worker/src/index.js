@@ -10,6 +10,7 @@
  *   PUT    /api/sync/<id>          -> 204 + ETag | 412 | 413 | 410
  *   DELETE /api/sync/<id>          -> 204 | 404
  *   DELETE /api/sync/<id>/device   -> 204 | 404
+ *   PUT    /api/sync/<id>/device   -> 204 | 400 | 403 (a sealed name for the caller's slot)
  *   GET    /api/sync/<id>/devices  -> 200 JSON
  *   PUT    /api/link/<id>          -> 204
  *   GET    /api/link/<id>          -> 200, then gone (single use)
@@ -25,7 +26,10 @@ const SYNC_TTL = 90 * 24 * 60 * 60;
 const LINK_TTL = 10 * 60;
 const PICKUP_TTL = 5 * 60;
 const PICKUP_MAX_BYTES = 64;
-const MAX_DEVICES = 4;
+const MAX_DEVICES = 10;
+/** A device's own name, sealed on the device: base64url, no padding. */
+const NAME_MAX_BYTES = 512;
+const NAME_RE = /^[A-Za-z0-9_-]{16,512}$/;
 const DEVICE_IDLE = 30 * 24 * 60 * 60;
 const TOUCH_EVERY = 24 * 60 * 60;
 const RATE_PER_HOUR = 1200;
@@ -208,6 +212,17 @@ async function handleSync(request, env, id, now) {
       slots = next;
       dirty = true;
     }
+    // The name rides every round, so a device that never opens the Sync screen
+    // still shows a name on the others. Unchanged names cost no write.
+    const sealedName = (request.headers.get('x-sync-name') || '').trim();
+    if (sealedName && !NAME_RE.test(sealedName)) return fail(400, 'name');
+    if (sealedName && hashedDevice) {
+      const own = slots.find((s) => s.h === hashedDevice);
+      if (own && own.n !== sealedName) {
+        own.n = sealedName;
+        dirty = true;
+      }
+    }
     if (now - (row.touched_at || 0) >= TOUCH_EVERY) dirty = true;
     if (dirty) {
       await env.DB.prepare(
@@ -243,6 +258,8 @@ async function handleSync(request, env, id, now) {
       if (ifMatch !== 0) return fail(404, 'missing');
       const device = deviceHeader(request);
       const hashedDevice = device ? await sha256Hex(device) : null;
+      const firstName = (request.headers.get('x-sync-name') || '').trim();
+      if (firstName && !NAME_RE.test(firstName)) return fail(400, 'name');
       try {
         await env.DB.prepare(
           `INSERT INTO sync (id, token_hash, version, size, devices, expires_at, touched_at, revoked)
@@ -252,7 +269,11 @@ async function handleSync(request, env, id, now) {
             id,
             hashedToken,
             body.length,
-            JSON.stringify(hashedDevice ? [{ h: hashedDevice, seen: now }] : []),
+            JSON.stringify(
+              hashedDevice
+                ? [{ h: hashedDevice, seen: now, ...(firstName ? { n: firstName } : {}) }]
+                : [],
+            ),
             now + SYNC_TTL,
             now,
           )
@@ -289,6 +310,12 @@ async function handleSync(request, env, id, now) {
       if (next == null) return fail(403, 'device-limit', { 'x-sync-max-devices': `${MAX_DEVICES}` });
       slots = next;
     }
+    const sealedName = (request.headers.get('x-sync-name') || '').trim();
+    if (sealedName && !NAME_RE.test(sealedName)) return fail(400, 'name');
+    if (sealedName && hashedDevice) {
+      const own = slots.find((s) => s.h === hashedDevice);
+      if (own) own.n = sealedName;
+    }
 
     const version = row.version + 1;
     await putBlob(env, id, version, body);
@@ -323,8 +350,16 @@ function parseIfMatchLike(raw) {
   return parseVersionTag(raw);
 }
 
+/**
+ * One device's own slot. `DELETE` frees it (this device is leaving). `PUT`
+ * stores the name that device chose, sealed on the device, so a name like
+ * "Office TV" is as unreadable here as the snapshot. A device names itself
+ * only: a slot that is not the caller's is refused.
+ */
 async function handleDevice(request, env, id, now) {
-  if (request.method !== 'DELETE') return fail(405, null, { allow: 'DELETE' });
+  if (request.method !== 'DELETE' && request.method !== 'PUT') {
+    return fail(405, null, { allow: 'DELETE, PUT' });
+  }
   const token = (request.headers.get('x-sync-token') || '').trim();
   if (!TOKEN_RE.test(token)) return fail(403, 'token');
   const device = deviceHeader(request);
@@ -333,9 +368,24 @@ async function handleDevice(request, env, id, now) {
   if (!row) return fail(404, 'missing');
   if (row.token_hash !== (await sha256Hex(token))) return fail(403, 'token');
   const hashed = await sha256Hex(device);
-  const slots = slotsOf(row).filter((s) => s.h !== hashed);
+  const slots = slotsOf(row);
+  const slot = slots.find((s) => s.h === hashed);
+
+  if (request.method === 'PUT') {
+    if (!slot) return fail(403, 'device');
+    const body = await readBody(request, NAME_MAX_BYTES);
+    if (body == null) return fail(413, 'too-large');
+    const sealed = new TextDecoder().decode(body).trim();
+    if (!NAME_RE.test(sealed)) return fail(400, 'name');
+    slot.n = sealed;
+    await env.DB.prepare('UPDATE sync SET devices = ? WHERE id = ?')
+      .bind(JSON.stringify(slots), id)
+      .run();
+    return new Response(null, { status: 204 });
+  }
+
   await env.DB.prepare('UPDATE sync SET devices = ? WHERE id = ?')
-    .bind(JSON.stringify(slots), id)
+    .bind(JSON.stringify(slots.filter((s) => s.h !== hashed)), id)
     .run();
   return new Response(null, { status: 204 });
 }
@@ -355,6 +405,7 @@ async function handleDevices(request, env, id) {
     devices: slotsOf(row).map((s) => ({
       slot: s.h.slice(0, 12),
       seen: s.seen,
+      name: typeof s.n === 'string' ? s.n : null,
       you: hashed != null && s.h === hashed,
     })),
   });

@@ -55,6 +55,40 @@ class _Interleaved extends http.BaseClient {
 }
 
 void main() {
+  test('a sealed name opens only on the slot it names', () async {
+    expect(slotPrefixOf('abcdef0123456789'), matches(RegExp(r'^[0-9a-f]{12}$')));
+    final keys = await SyncKeys.generate();
+    final sealed = await SyncSlotName.seal(
+      slot: 'aaaaaaaaaaaa',
+      name: 'Office TV',
+      key: keys.key,
+    );
+
+    expect(
+      await SyncSlotName.open(
+          slot: 'aaaaaaaaaaaa', sealed: sealed, key: keys.key),
+      'Office TV',
+    );
+    expect(
+      await SyncSlotName.open(
+          slot: 'bbbbbbbbbbbb', sealed: sealed, key: keys.key),
+      isNull,
+      reason: 'a blob moved onto another slot must not open there',
+    );
+    final other = await SyncKeys.generate();
+    expect(
+      await SyncSlotName.open(
+          slot: 'aaaaaaaaaaaa', sealed: sealed, key: other.key),
+      isNull,
+      reason: 'another household cannot read the name',
+    );
+    expect(
+      await SyncSlotName.open(
+          slot: 'aaaaaaaaaaaa', sealed: 'not-a-blob', key: keys.key),
+      isNull,
+    );
+  });
+
   final base = Platform.environment['SYNC_BASE'];
   final store = base ?? '';
 
@@ -63,6 +97,72 @@ void main() {
 
     setUp(() => client = SyncClient(base: store));
     tearDown(() => client.close());
+
+    test('a name travels with a normal sync round', () async {
+      final keys = await SyncKeys.generate();
+      final one = _device();
+      final two = _device();
+      await client.sync(
+        keys: keys,
+        deviceId: one,
+        local: _favourites(['tsn']),
+        base: _empty,
+        deviceName: 'Office TV',
+      );
+
+      // The first device did nothing but sync: no list, no Sync screen.
+      final seen = await client.devices(keys: keys, deviceId: two);
+      final named = seen.where((slot) => slot.name == 'Office TV');
+      expect(named, hasLength(1),
+          reason: 'the round published the name on its own slot');
+      expect(named.single.you, isFalse);
+
+      await client.sync(
+        keys: keys,
+        deviceId: two,
+        local: _empty,
+        base: _empty,
+        deviceName: 'Kitchen tablet',
+      );
+      final both = await client.devices(keys: keys, deviceId: one);
+      expect(both.map((slot) => slot.name).toSet(),
+          {'Office TV', 'Kitchen tablet'});
+    });
+
+    test('the pencil renames this device and the others read the new name', () async {
+      final keys = await SyncKeys.generate();
+      final one = _device();
+      final two = _device();
+      await client.sync(
+        keys: keys,
+        deviceId: one,
+        local: _favourites(['tsn']),
+        base: _empty,
+      );
+      await client.sync(
+        keys: keys,
+        deviceId: two,
+        local: _empty,
+        base: _empty,
+        deviceName: 'Kitchen tablet',
+      );
+
+      final before = await client.devices(keys: keys, deviceId: two);
+      final own = before.firstWhere((slot) => slot.you);
+      expect(own.name, 'Kitchen tablet');
+
+      await client.nameDevice(
+        keys: keys,
+        deviceId: two,
+        slot: own.slot,
+        name: 'Office TV',
+      );
+
+      final after = await client.devices(keys: keys, deviceId: one);
+      expect(after.where((slot) => slot.name == 'Office TV'), hasLength(1));
+      expect(after.where((slot) => slot.name == 'Kitchen tablet'), isEmpty,
+          reason: 'a rename replaces the name, it does not add a row');
+    });
 
     test('the first push creates the sync and a second TV reads it back', () async {
       final keys = await SyncKeys.generate();
@@ -212,13 +312,13 @@ void main() {
       );
     });
 
-    test('the fourth TV is admitted and the fifth is told the sync is full', () async {
+    test('the tenth TV is admitted and the eleventh is told the sync is full', () async {
       final keys = await SyncKeys.generate();
       final first = _device();
       await client.sync(
           keys: keys, deviceId: first, local: _favourites(['x']), base: _empty);
 
-      for (var i = 0; i < 3; i += 1) {
+      for (var i = 0; i < 9; i += 1) {
         final remote = await client.fetch(keys: keys, deviceId: _device());
         expect(remote.exists, isTrue);
       }
@@ -230,7 +330,7 @@ void main() {
       );
 
       final slots = await client.devices(keys: keys, deviceId: first);
-      expect(slots.length, 4);
+      expect(slots.length, 10);
       expect(slots.where((slot) => slot.you).length, 1);
     });
 

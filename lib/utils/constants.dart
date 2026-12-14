@@ -382,6 +382,10 @@ class AppConstants {
   /// leave this TV — not in a transfer, not in a sync payload.
   static const String keySyncSecret = 'vesper_sync_secret';
   static const String keySyncDevice = 'vesper_sync_device';
+
+  /// This device's own name, kept so a rejoin can publish it again. Local only:
+  /// other devices read the copy in the store.
+  static const String keySyncDeviceName = 'vesper_sync_device_name';
   static const String keySyncCursor = 'vesper_sync_cursor';
 
   /// Where the sync store lives. Defaults to the hosted relay so a TV just

@@ -48,6 +48,10 @@ class _SyncScreenState extends State<SyncScreen> {
   int _pickupTick = 0;
   bool _pickupBusy = false;
 
+  /// The slot whose name is being typed, if any. Only this device's own row
+  /// offers it: every other name belongs to the device that published it.
+  String? _editingSlot;
+
   /// What the TV shows; the server-side row TTL runs from the phone's submit.
   static const _pickupDisplay = Duration(minutes: 5);
 
@@ -55,7 +59,9 @@ class _SyncScreenState extends State<SyncScreen> {
   static const _pickupGrace = Duration(minutes: 6);
   late TextEditingController _joinCode;
   late TextEditingController _server;
+  late TextEditingController _nameController;
   final _joinCodeFocus = FocusNode(debugLabel: 'sync-join-code');
+  final _nameFocus = FocusNode(debugLabel: 'sync-device-name');
   final _serverFocus = FocusNode(debugLabel: 'sync-server');
 
   StorageService get _storage => context.read<StorageService>();
@@ -66,6 +72,7 @@ class _SyncScreenState extends State<SyncScreen> {
     super.initState();
     _joinCode = TextEditingController();
     _server = TextEditingController();
+    _nameController = TextEditingController();
     _reload();
   }
 
@@ -74,7 +81,9 @@ class _SyncScreenState extends State<SyncScreen> {
     _stopPickupTimer();
     _joinCode.dispose();
     _server.dispose();
+    _nameController.dispose();
     _joinCodeFocus.dispose();
+    _nameFocus.dispose();
     _serverFocus.dispose();
     super.dispose();
   }
@@ -719,11 +728,11 @@ class _SyncScreenState extends State<SyncScreen> {
             ]),
           ),
       ]),
-      SettingsSection(title: tr('TVs on this sync ({n})', {'n': _devices.length}), children: [
+      SettingsSection(title: tr('Devices on this sync ({n})', {'n': _devices.length}), children: [
         if (_devices.isEmpty)
           Padding(
             padding: const EdgeInsets.all(16),
-            child: Text(tr('No answer from the sync service yet — Check now lists the TVs. This sync holds four at most.'),
+            child: Text(tr('No answer from the sync service yet — Check now lists the TVs.'),
                 style: Theme.of(context).textTheme.bodyMedium),
           )
         else
@@ -735,14 +744,51 @@ class _SyncScreenState extends State<SyncScreen> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(device.you ? tr('This TV') : tr('TV {slot}', {'slot': device.slot})),
+                    if (_editingSlot == device.slot)
+                      TvTextFieldGate(
+                        focusNode: _nameFocus,
+                        builder: (context, readOnly) => TextField(
+                          controller: _nameController,
+                          focusNode: _nameFocus,
+                          autofocus: true,
+                          readOnly: readOnly,
+                          maxLength: SyncSlotName.maxChars,
+                          textInputAction: TextInputAction.done,
+                          onSubmitted: (_) => _saveName(device.slot),
+                          decoration: InputDecoration(
+                            hintText: tr('Name for this device'),
+                            counterText: '',
+                            isDense: true,
+                          ),
+                        ),
+                      )
+                    else
+                      Text(_nameOf(device)),
                     Text(
                       tr('Seen {days}', {'days': _idleText(device)}),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ]),
                 ),
-                if (device.you) Text(tr('This TV'), style: Theme.of(context).textTheme.bodySmall),
+                if (device.you && _editingSlot == device.slot)
+                  Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: tr('Cancel'),
+                      icon: const Icon(Icons.close),
+                      onPressed: _busy ? null : () => setState(() => _editingSlot = null),
+                    ),
+                    IconButton(
+                      tooltip: tr('Save'),
+                      icon: const Icon(Icons.check),
+                      onPressed: _busy ? null : () => _saveName(device.slot),
+                    ),
+                  ])
+                else if (device.you)
+                  IconButton(
+                    tooltip: tr('Rename this device'),
+                    icon: const Icon(Icons.edit_outlined),
+                    onPressed: _busy ? null : () => _startRename(device),
+                  )
               ]),
             ),
         Padding(
@@ -822,6 +868,52 @@ class _SyncScreenState extends State<SyncScreen> {
         ),
       ]),
     ];
+  }
+
+  /// What a row calls the device: its published name, else the slot. A device
+  /// that never named itself still has to be tellable from the others.
+  String _nameOf(SyncDeviceSlot device) {
+    final name = device.name;
+    if (name != null && name.isNotEmpty) return name;
+    return device.you
+        ? tr('This device')
+        : tr('Device {slot}', {'slot': device.slot});
+  }
+
+  /// Pencil on this device's row: type the name here instead.
+  void _startRename(SyncDeviceSlot device) {
+    _nameController.text = device.name ?? _storage.getSyncDeviceName() ?? '';
+    setState(() => _editingSlot = device.slot);
+  }
+
+  /// Seal the typed name, hand it to the store, and keep a copy here so a rejoin
+  /// can publish it again.
+  Future<void> _saveName(String slot) async {
+    final name = _nameController.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = tr('Give this device a name first.'));
+      return;
+    }
+    final keys = await _currentKeys();
+    final server = _storage.getSyncServer();
+    final device = _storage.getSyncDevice() ?? '';
+    if (keys == null || server.isEmpty || device.isEmpty) {
+      setState(() => _error = tr('Set the sync address first — it is the Worker URL from setup.'));
+      return;
+    }
+    setState(() => _busy = true);
+    final client = SyncClient(base: server);
+    try {
+      await client.nameDevice(keys: keys, deviceId: device, slot: slot, name: name);
+      await _storage.setSyncDeviceName(name);
+      if (mounted) setState(() => _editingSlot = null);
+      await _refreshDevices();
+    } on SyncException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      client.close();
+      if (mounted) setState(() => _busy = false);
+    }
   }
 
   String _idleText(SyncDeviceSlot device) {

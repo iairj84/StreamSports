@@ -106,6 +106,7 @@ Finding channel…
 Finding {game}…
 First 200 matches · narrow your search
 Game card size
+Give this device a name first.
 Go live
 Guide downloads run in the background and retain relevant listings only. Turning a source off stops future updates and keeps downloaded listings until they expire.
 Guide listings cleared. Use Refresh guide to download them again.
@@ -155,8 +156,9 @@ Movies & series
 Moving {name} — Up/Down to move, OK to drop
 Muted
 My playlist
+Name for this device
 Name shown in StreamSports
-No answer from the sync service yet — Check now lists the TVs. This sync holds four at most.
+No answer from the sync service yet — Check now lists the TVs.
 No backups yet. Create one before changing playlists or settings you may want back.
 No categories are cached for this playlist yet. Refresh the playlist, then preview again.
 No categories match your search.
@@ -229,6 +231,7 @@ Remote control
 Remove all {n} channel renames and restore provider names everywhere? Matching uses the new names again from the next check.
 Removes downloaded program listings only. Refresh the guide to download them again.
 Removes every starred item and favorite group from this tab's Favorites.
+Rename this device
 Rename a channel and every screen uses the new name: the guide, Sports matching, the channel picker and the player. Your playlist is never edited, so updates cannot undo it.
 Rename channel
 Rename channels from your phone
@@ -363,7 +366,6 @@ This household
 This is a Dolby Vision video, and this device can't play this kind of Dolby Vision. Pick a version without DV (HDR10 or SDR) if your source has one.
 This removes "{name}"'s login and cached catalog from this device. Its favorite channels stay in your shared Favorites list, but will no longer play unless you add this playlist back.
 This replaces this device’s playlists, settings, sports picks, favorites, channel links and channel names with the copy the phone sent. Anything saved since that copy was made is lost.
-This TV
 This TV could not join. Check the address and try a new code.
 This TV joined the sync. Its favorites and settings now match the household.
 This TV keeps its own favorites and settings, but stops following the household. The other TVs are unchanged.
@@ -376,8 +378,8 @@ Turn off to stop using this playlist. Channels and settings stay saved.
 Turn off With channel to see all games.
 Two feeds · Choose
 TV guide
-TV {slot}
-TVs on this sync ({n})
+Device {slot}
+Devices on this sync ({n})
 Type on the other TV
 Typing a long link with a remote is painful. Scan this code with your phone camera and paste the link there — it appears here for you to check and add.
 Undo stays available on this screen until you leave it or apply again.

@@ -1262,6 +1262,12 @@ class StorageService {
   Future<void> setSyncDevice(String value) =>
       _prefs.setString(AppConstants.keySyncDevice, value);
 
+  /// What this device published as its name. Local only: the copy other devices
+  /// read lives in the store, sealed.
+  String? getSyncDeviceName() => _prefs.getString(AppConstants.keySyncDeviceName);
+  Future<void> setSyncDeviceName(String value) =>
+      _prefs.setString(AppConstants.keySyncDeviceName, value);
+
   String? getSyncCursor() => _prefs.getString(AppConstants.keySyncCursor);
   Future<void> setSyncCursor(String value) =>
       _prefs.setString(AppConstants.keySyncCursor, value);

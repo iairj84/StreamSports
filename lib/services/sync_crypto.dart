@@ -3,6 +3,7 @@ import 'dart:io' show gzip;
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 
 /// Everything secret about a household's sync is derived from one 16-byte
@@ -246,6 +247,77 @@ String newPickupId() {
   final bytes = Uint8List.fromList(
       List<int>.generate(16, (_) => random.nextInt(256)));
   return syncIdOf(bytes);
+}
+
+/// The store's prefix for a device id: the first 12 hex characters of its
+/// SHA-256, which is what `GET .../devices` shows as `slot`. Computed here so a
+/// device can seal its own name before it has read the list once.
+String slotPrefixOf(String deviceId) =>
+    crypto.sha256.convert(utf8.encode(deviceId)).toString().substring(0, 12);
+
+/// One device's name, sealed for the store.
+///
+/// The store keeps these bytes next to the device's slot and holds no key, so a
+/// name like "Office TV" is as unreadable there as the snapshot. The slot prefix
+/// is inside the sealed text, so a blob moved onto another slot opens into a
+/// name that slot refuses.
+class SyncSlotName {
+  static const int nonceBytes = SyncEnvelope.nonceBytes;
+  static const int tagBytes = SyncEnvelope.tagBytes;
+
+  /// What a name may be. `DeviceTypeService.transferName` already caps at 40.
+  static const int maxChars = 40;
+
+  /// The store's ceiling for one sealed name: a nonce, a tag and a short text.
+  static const int maxSealedChars = 400;
+
+  /// Sealed: `nonce (12) || ciphertext || tag (16)`, base64url without padding.
+  /// No gzip — a name is a few bytes.
+  static Future<String> seal({
+    required String slot,
+    required String name,
+    required SecretKey key,
+  }) async {
+    final plain = utf8.encode(jsonEncode({'slot': slot, 'name': name.trim()}));
+    final random = Random.secure();
+    final nonce = List<int>.generate(nonceBytes, (_) => random.nextInt(256));
+    final box = await AesGcm.with256bits()
+        .encrypt(plain, secretKey: key, nonce: nonce);
+    final sealed = Uint8List.fromList(
+        [...box.nonce, ...box.cipherText, ...box.mac.bytes]);
+    return base64Url.encode(sealed).replaceAll('=', '');
+  }
+
+  /// Null when the text does not open: damaged, sealed with another key, or
+  /// naming another slot. A name that does not open reads as absent.
+  static Future<String?> open({
+    required String slot,
+    required String sealed,
+    required SecretKey key,
+  }) async {
+    final text = sealed.trim();
+    if (text.isEmpty || text.length > maxSealedChars) return null;
+    try {
+      final bytes = base64Url.decode(base64Url.normalize(text));
+      if (bytes.length <= nonceBytes + tagBytes) return null;
+      final macStart = bytes.length - tagBytes;
+      final box = SecretBox(
+        bytes.sublist(nonceBytes, macStart),
+        nonce: bytes.sublist(0, nonceBytes),
+        mac: Mac(bytes.sublist(macStart)),
+      );
+      final plain = await AesGcm.with256bits().decrypt(box, secretKey: key);
+      final decoded = jsonDecode(utf8.decode(plain));
+      if (decoded is! Map) return null;
+      if (decoded['slot'] != slot) return null;
+      final name = decoded['name'];
+      if (name is! String) return null;
+      final trimmed = name.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 /// The wire envelope: gzip, then AES-256-GCM, laid out as

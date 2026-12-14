@@ -27,7 +27,8 @@ enum SyncFailure {
   /// Reset from another TV. The old id stays refused for 30 days.
   revoked,
 
-  /// Four TVs already on this sync.
+  /// Every TV this sync allows already has a slot. The cap is the store's and
+  /// can change there, so no number is named here.
   deviceLimit,
 
   /// The snapshot is over the store's 4 MB.
@@ -69,8 +70,7 @@ class SyncException implements Exception {
           'Sync was reset on another TV. Link this TV again to join the new '
               'sync.',
         SyncFailure.deviceLimit =>
-          'This sync already has four TVs. Remove one on another TV, then try '
-              'again.',
+          'This sync is full. Remove a TV on another TV, then try again.',
         SyncFailure.tooLarge =>
           'These settings are too large to sync. Nothing was changed.',
         SyncFailure.rateLimited =>
@@ -140,15 +140,24 @@ class SyncRun {
   final SyncPayload? payload;
 }
 
-/// A device slot on the sync, as another TV sees it.
+/// A device slot on the sync, as another device sees it.
 class SyncDeviceSlot {
-  const SyncDeviceSlot({required this.slot, required this.seen, required this.you});
+  const SyncDeviceSlot({
+    required this.slot,
+    required this.seen,
+    required this.you,
+    this.name,
+  });
 
   /// A short prefix of the hashed device id — enough to tell slots apart,
   /// useless for anything else.
   final String slot;
   final DateTime seen;
   final bool you;
+
+  /// What the device calls itself, opened here. Null when it never named itself
+  /// or the name did not open, and the screen falls back to the slot.
+  final String? name;
 
   int get idleDays => DateTime.now().difference(seen).inDays;
 }
@@ -190,7 +199,14 @@ class SyncClient {
     int? version,
     SyncKeyKind Function(String key)? kindOf,
     String appVersion = '',
+    String? deviceName,
   }) async {
+    // Sealed once per round: the store keeps it on this device's slot, so the
+    // other devices see a name without this one ever opening the Sync screen.
+    final sealedName = deviceName == null || deviceName.isEmpty
+        ? null
+        : await SyncSlotName.seal(
+            slot: slotPrefixOf(deviceId), name: deviceName, key: keys.key);
     final dirty = !sameSnapshotContent(local.values, base.values);
     var currentVersion = version;
     var currentBase = base;
@@ -203,6 +219,7 @@ class SyncClient {
         keys: keys,
         deviceId: deviceId,
         knownVersion: knownVersion,
+        sealedName: sealedName,
       );
 
       if (remote.notModified) {
@@ -254,6 +271,7 @@ class SyncClient {
         deviceId: deviceId,
         version: remote.exists ? remote.version : 0,
         body: sealed,
+        sealedName: sealedName,
       );
       if (written != null) {
         return SyncRun(
@@ -278,6 +296,7 @@ class SyncClient {
     required SyncKeys keys,
     required String deviceId,
     int? knownVersion,
+    String? sealedName,
   }) async {
     final response = await _send(
       'GET',
@@ -285,6 +304,7 @@ class SyncClient {
       headers: {
         ..._authHeaders(keys, deviceId),
         if (knownVersion != null) 'if-none-match': '"$knownVersion"',
+        if (sealedName != null) 'x-sync-name': sealedName,
       },
     );
     if (response.statusCode == 304) {
@@ -317,6 +337,7 @@ class SyncClient {
     required String deviceId,
     required int version,
     required Uint8List body,
+    String? sealedName,
   }) async {
     final response = await _send(
       'PUT',
@@ -325,6 +346,7 @@ class SyncClient {
         ..._authHeaders(keys, deviceId),
         'if-match': '"$version"',
         'content-type': 'application/octet-stream',
+        if (sealedName != null) 'x-sync-name': sealedName,
       },
       body: body,
     );
@@ -377,7 +399,10 @@ class SyncClient {
     return response.body;
   }
 
-  /// The slots on this sync, with `you` on this TV's own.
+  /// The slots on this sync, with `you` on this TV's own and every name opened.
+  ///
+  /// A name that does not open — a damaged blob, or one sealed under another
+  /// key — reads as null, so one bad slot never fails the whole list.
   Future<List<SyncDeviceSlot>> devices({
     required SyncKeys keys,
     required String deviceId,
@@ -391,16 +416,47 @@ class SyncClient {
     final decoded = _decodeJson(response.bodyBytes);
     final list = decoded?['devices'];
     if (list is! List) throw const SyncException(SyncFailure.server, 'devices');
-    return [
-      for (final entry in list)
-        if (entry is Map)
-          SyncDeviceSlot(
-            slot: '${entry['slot'] ?? ''}',
-            seen: DateTime.fromMillisecondsSinceEpoch(
-                ((entry['seen'] as num?)?.toInt() ?? 0) * 1000),
-            you: entry['you'] == true,
-          ),
-    ];
+    final slots = <SyncDeviceSlot>[];
+    for (final entry in list) {
+      if (entry is! Map) continue;
+      final slot = '${entry['slot'] ?? ''}';
+      final sealed = entry['name'];
+      slots.add(SyncDeviceSlot(
+        slot: slot,
+        seen: DateTime.fromMillisecondsSinceEpoch(
+            ((entry['seen'] as num?)?.toInt() ?? 0) * 1000),
+        you: entry['you'] == true,
+        name: sealed is String && sealed.isNotEmpty
+            ? await SyncSlotName.open(slot: slot, sealed: sealed, key: keys.key)
+            : null,
+      ));
+    }
+    return slots;
+  }
+
+  /// Name this device. Only this device's own slot can be named, and the store
+  /// gets sealed bytes it cannot read.
+  ///
+  /// [slot] is this device's own prefix from [devices]. The plain text names it,
+  /// so a blob swapped onto another slot does not open there.
+  Future<void> nameDevice({
+    required SyncKeys keys,
+    required String deviceId,
+    required String slot,
+    required String name,
+  }) async {
+    final sealed =
+        await SyncSlotName.seal(slot: slot, name: name, key: keys.key);
+    final response = await _send(
+      'PUT',
+      _uri('/api/sync/${keys.id}/device'),
+      headers: {
+        ..._authHeaders(keys, deviceId),
+        'content-type': 'text/plain; charset=utf-8',
+      },
+      body: Uint8List.fromList(utf8.encode(sealed)),
+    );
+    if (response.statusCode != 204) _throwFor(response);
   }
 
   /// Free this TV's slot, so a replaced TV does not hold one of the four.

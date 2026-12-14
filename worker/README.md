@@ -45,8 +45,14 @@ drops every device slot and answers `410` for 30 days afterwards.
 ## Limits and shape
 
 - 4 MB per snapshot, stored in 900 KB chunks (D1 caps a row at 2 MB).
-- 4 devices per sync; a fifth is `403` with `X-Sync-Error: device-limit`. A device
+- 10 devices per sync; an eleventh is `403` with `X-Sync-Error: device-limit`. A device
   silent for 30 days loses its slot.
+- A device names its own slot. Every sync round carries the name sealed on the
+  device (base64url, at most 512 bytes) in `X-Sync-Name`, so a device that never
+  opens the Sync screen still publishes it; `PUT /api/sync/<id>/device` does the
+  same on its own, for the pencil in the app. The store holds a name like
+  "Office TV" as bytes it cannot read, and `GET /api/sync/<id>/devices` returns it
+  as `name`. Only the caller's own slot can be named.
 - A sync expires after 90 days with no check-in; a `GET` or `PUT` refreshes it at most
   once a day. The five-minute cron also removes expired link and pickup codes and orphan chunks.
 - 1,200 requests per hour per IP, counted in memory only. No request log, no stored

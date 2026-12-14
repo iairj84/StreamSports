@@ -99,9 +99,21 @@ version counter, an expiry, a JSON device-slot list and the ciphertext.
 - **Recovery code**: the secret itself as 26 Crockford base32 characters, shown once
   at setup behind the profile PIN, and as a QR. This is the only way back if every
   linked device is lost.
-- **Devices**: at most 4 per sync, each a random `SyncState.deviceId` sent as
+- **Devices**: at most 10 per sync, each a random `SyncState.deviceId` sent as
   `X-Sync-Device`. The store keeps only a hash plus last check-in. A silent device
   loses its slot after 30 days. "Devices on this sync" lists slots and frees one.
+  The cap is the store's alone, and the app names no number, so it can move without
+  an app release (raised from 4 to 10 on 14 December 2026).
+- **Device names**: each device can name its own slot. The name rides every sync
+  round in `X-Sync-Name`, and `PUT /api/sync/<id>/device` writes it on its own for
+  the pencil in the app, so a device that never opens the Sync screen is still named.
+  The name is sealed on the device with the household key (`SyncSlotName`, AES-256-GCM,
+  base64url) and names its own slot prefix inside the plain text, so a store-side swap
+  opens into nothing. The store keeps bytes it cannot read, and `GET .../devices`
+  returns them as `name`. The name sits beside the slot rather than in the snapshot
+  because a rename in the snapshot would upload the whole payload and make every other
+  device pull. A name that does not open reads as absent, and the row falls back to the
+  slot (added 14 December 2026).
 - **Stop syncing** frees this device's slot (`DELETE /api/sync/<id>/device`) and
   deletes the local secret. **Reset** overwrites the snapshot with a reset marker,
   drops all slots, and refuses the old id with 410 for 30 days.
@@ -257,8 +269,8 @@ Settings → Devices & app → **Sync between TVs**, sitting beside Transfer:
   [ Reset the sync code ]        Recovery code
 ```
 
-Failure states, each with its own words: wrong or expired code; this sync already
-has 4 TVs; sync was reset on another TV (link again); the store could not be reached
+Failure states, each with its own words: wrong or expired code; this sync is full;
+sync was reset on another TV (link again); the store could not be reached
 (keep working, it retries); a payload this build cannot read (nothing was changed).
 
 ### Server
@@ -312,7 +324,7 @@ split carrying most of the risk.
 2. Favourites, favourite groups/order, My Teams and the team channel picks
    ("this channel always for this team") all sync; resume positions, watch history
    and Continue watching do not. Confirmed by the owner.
-3. Four TVs per sync, 30-day idle release of a slot.
+3. Ten TVs per sync, 30-day idle release of a slot.
 4. Server address is a runtime setting; sync is off until a code is entered.
 5. Sync pulls once at startup plus a manual "Check now"; there is no periodic
    pull, no server push and no background service, because a TV app can neither
