@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.188 — 14 December 2026
+
+- The sync screen now lists the devices on your sync by name, not by a code: "Office TV", "Kitchen tablet", "Pixel 8". Each device names itself from Android, and the pencil on your own row lets you type a different name. Other rows are read-only; only their own device writes them.
+- A name is sealed on the device, like the rest of the sync, so the sync service stores something it cannot read.
+- A sync now holds ten devices instead of four. The app no longer names a number, so the service decides it and the limit can move without an app release.
+
 ## 0.2.187 — 12 December 2026
 
 - A club you follow now shows in Sports even when its league is off. Its games appear in My Teams and in the board, and the rest of that league stays out of the way.
