@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.197 — 16 December 2026
+
+- Leagues you show or hide on one TV now reach the other TVs correctly. A league removed on one TV stays removed, and a league added on another TV is kept.
+- A TV joining an existing sync takes the household's league list instead of mixing in its own default leagues.
+
 ## 0.2.196 — 16 December 2026
 
 - Synced settings now apply to a running TV as soon as nothing is playing, without a restart.
