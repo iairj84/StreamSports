@@ -86,6 +86,11 @@ class CloudSyncService {
   int _version = 0;
   Map<String, String> _applied = const {};
 
+  /// Synced preference keys that held a value at the start of the last round.
+  /// A key that appears after that round ran is a fresh local edit, not a
+  /// stale value from before this TV joined the household.
+  Set<String>? _prefsAtLastRound;
+
   /// The last named stopping state, for the Sync screen. Null while the last
   /// round converged.
   SyncFailure? lastFailure;
@@ -393,6 +398,10 @@ class CloudSyncService {
         if (fingerprint != null) applied[entry.key] = fingerprint;
       }
       _applied = applied;
+      _prefsAtLastRound = {
+        for (final key in after.keys)
+          if (isSyncedPreference(key)) key,
+      };
       await _persistCursor();
       _replacePending = false;
       lastFailure = null;
@@ -420,6 +429,10 @@ class CloudSyncService {
     }
 
     checkDeadline();
+    // Preferences as this round found them. A local edit that lands while the
+    // network call is in flight must not be swallowed by the round's bookkeeping
+    // nor overwritten by the merged value this round computed without it.
+    final prefsAtStart = _storage.rawPreferences();
     final ours = _buildOurs();
     final device = await _deviceId();
     checkDeadline();
@@ -435,12 +448,14 @@ class CloudSyncService {
     checkDeadline();
 
     final before = _storage.rawPreferences();
+    bool untouchedDuringRound(String key) =>
+        _fingerprintOf(before[key]) == _fingerprintOf(prefsAtStart[key]);
     final toWrite = <String, Object?>{};
     final applyIdleNow = !writeAll && _idleApplyNow();
     bool writableNow(String key) =>
         writeAll || syncAppliesLive(key) || applyIdleNow;
     for (final entry in run.merged.values.entries) {
-      if (writableNow(entry.key)) {
+      if (writableNow(entry.key) && untouchedDuringRound(entry.key)) {
         var value = entry.value;
         if (transferBaseKey(entry.key) == AppConstants.keyPlaylists) {
           value = restoreLocalPlaylistRuntime(value, before[entry.key]);
@@ -456,7 +471,8 @@ class CloudSyncService {
       for (final key in before.keys)
         if (isSyncedPreference(key) &&
             !run.merged.values.containsKey(key) &&
-            writableNow(key))
+            writableNow(key) &&
+            untouchedDuringRound(key))
           key,
     ];
     final changedKeys = <String>[
@@ -481,14 +497,26 @@ class CloudSyncService {
     // was agreed: a deferred key merged from another TV keeps its old
     // preference hash until a launch writes it, while a local edit already in
     // the preferences gets its new hash at once so it is not mistaken for a
-    // fresh edit on the next round.
+    // fresh edit on the next round. A preference edited during the round keeps
+    // its previous hash, so the next round still sees it as a local edit.
     final after = _storage.rawPreferences();
     final applied = <String, String>{};
     for (final entry in after.entries) {
       if (!isSyncedPreference(entry.key)) continue;
       final fingerprint = _fingerprintOf(entry.value);
-      if (fingerprint != null) applied[entry.key] = fingerprint;
+      if (fingerprint == null) continue;
+      final writtenByRound =
+          toWrite.containsKey(entry.key) || toRemove.contains(entry.key);
+      if (writtenByRound || untouchedDuringRound(entry.key)) {
+        applied[entry.key] = fingerprint;
+      } else if (_applied[entry.key] case final previous?) {
+        applied[entry.key] = previous;
+      }
     }
+    _prefsAtLastRound = {
+      for (final key in prefsAtStart.keys)
+        if (isSyncedPreference(key)) key,
+    };
     final previousBase = _base;
     final previousVersion = _version;
     final previousApplied = _applied;
@@ -622,8 +650,17 @@ class CloudSyncService {
       values[key] = normalizeSyncedValue(key, current);
       // A key this device has never agreed on is age unknown too: a restored
       // or stale preference must not outrank the household just because this
-      // TV has it now.
-      stamps[key] = firstSync || !_base.values.containsKey(key) ? 0 : now;
+      // TV has it now. But a key that appeared while this TV was already
+      // syncing, after a completed round found it absent, is a fresh edit made
+      // here now, so it must carry the current stamp.
+      final freshHere = !firstSync &&
+          _version > 0 &&
+          _prefsAtLastRound != null &&
+          !_prefsAtLastRound!.contains(key);
+      stamps[key] = firstSync ||
+              (!_base.values.containsKey(key) && !freshHere)
+          ? 0
+          : now;
     }
     return SyncSnapshot(values: values, stamps: stamps);
   }
@@ -634,6 +671,7 @@ class CloudSyncService {
     _base = const SyncSnapshot(values: <String, Object?>{});
     _version = 0;
     _applied = const {};
+    _prefsAtLastRound = null;
     _replacePending = false;
   }
 

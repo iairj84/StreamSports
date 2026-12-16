@@ -34,6 +34,9 @@ class _Store {
   final List<String?> getIfNoneMatch = [];
   int puts = 0;
 
+  /// Holds a GET open so a test can make a local edit mid-round.
+  Duration getDelay = Duration.zero;
+
   String get base => 'http://127.0.0.1:${_server.port}';
 
   static Future<_Store> start() async {
@@ -56,6 +59,7 @@ class _Store {
     }
     final id = match.group(1)!;
     if (request.method == 'GET') {
+      if (getDelay > Duration.zero) await Future<void>.delayed(getDelay);
       final snapshot = _snapshots[id];
       if (snapshot == null) {
         request.response.statusCode = 404;
@@ -879,6 +883,68 @@ void main() {
     expect(b.getSportsLeagues(), ['nba', 'nhl']);
     syncA.stop();
     syncB.stop();
+  });
+
+  test('a TV whose cursor lacks a key still uploads its fresh team favorites',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+    syncA.attachLive(canApplyIdle: () => true);
+
+    // TV B creates the team list on the household store after TV A's last pull.
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(store.base);
+    final syncB = CloudSyncService(b);
+    await syncB.syncBeforeLoad();
+    await b.setSportsFollowedTeams(['nfl|SF']);
+    await syncB.flush();
+    syncB.stop();
+
+    // TV A adds two of its own teams before its next tick.
+    await a.setSportsFollowedTeams(['nfl|KC', 'nfl|BUF']);
+    await syncA.flush();
+    expect(a.getSportsFollowedTeams(), ['nfl|KC', 'nfl|BUF'],
+        reason: 'the fresher local edit must not be replaced by the old list');
+    final stored = await _read(keys, store.base);
+    expect(stored.snapshot.values[AppConstants.keySportsFollowedTeams],
+        ['nfl|KC', 'nfl|BUF'],
+        reason: 'a fresh edit from the running TV reaches the store');
+    syncA.stop();
+  });
+
+  test('an edit made during an in-flight sync round is uploaded next tick',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    await a.setSportsFollowedTeams(['nfl|SF']);
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+    syncA.attachLive(canApplyIdle: () => true);
+
+    store.getDelay = const Duration(milliseconds: 200);
+    final tick = syncA.tick();
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    await a.setSportsFollowedTeams(['nfl|SF', 'nfl|KC']);
+    await tick;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    store.getDelay = Duration.zero;
+    await syncA.tick();
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+
+    expect(a.getSportsFollowedTeams(), ['nfl|SF', 'nfl|KC'],
+        reason: 'the round must not write its older value over the edit');
+    final stored = await _read(keys, store.base);
+    expect(stored.snapshot.values[AppConstants.keySportsFollowedTeams],
+        ['nfl|SF', 'nfl|KC'],
+        reason: 'the edit made during a round is pushed by the next one');
+    syncA.stop();
   });
 
 }

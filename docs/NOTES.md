@@ -3088,3 +3088,28 @@ entries in their base order, and adds entries from both sides. A TV joining
 with no base takes the household's list whole, because a fresh install seeds
 its own default league list and merging that in would add every league back.
 
+## Team favorites added on a running TV reach the store (2026-12-16)
+
+My Teams (`vesper_sports_followed_teams`) is an ordered list, so a conflict is
+settled by stamp. Two defects kept a team added on one TV from reaching the
+store:
+
+- A key missing from this TV's cursor was stamped 0 ("age unknown") so a stale
+  value cannot outrank the household. That rule also hit a fresh edit made on a
+  synced TV whose cursor simply did not have the key yet (the other TV created
+  the team list after this TV's last pull). The remote list held a real stamp and
+  won the whole list, so the added teams were dropped. The service now records
+  which synced keys held a value at the start of each round; a key that appears
+  after a completed round on a synced TV is a fresh edit and gets the current
+  stamp. A key present before the first round stays age unknown, so the legacy
+  cursor case is unchanged.
+- A sync round read `_applied` from the preferences after its network round
+  trip. A team followed while that round was in flight was recorded as applied
+  even though the merged result did not contain it, so later rounds saw no local
+  change, uploaded nothing, and wrote the older agreed list over the new teams.
+  The round now snapshots the preferences before the request: keys edited during
+  the round are not overwritten by the merged values, and keep their previous
+  applied hash so the next round pushes the edit.
+
+Same-tick and player-exit flushes are unchanged; no wire format change.
+
