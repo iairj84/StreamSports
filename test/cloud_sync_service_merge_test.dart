@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:nox_iptv/services/app_preferences.dart';
 import 'package:nox_iptv/services/backup_service.dart';
 import 'package:nox_iptv/services/cloud_sync_service.dart';
 import 'package:nox_iptv/services/storage_service.dart';
@@ -619,7 +620,7 @@ void main() {
     await syncB.syncBeforeLoad();
     var reloads = 0;
     syncB.attachLive(
-      canApplyPlaylists: () => true,
+      canApplyIdle: () => true,
       reloadPlaylists: () async => reloads += 1,
     );
     expect(b.getPlaylists().map((p) => p.id), ['p1']);
@@ -662,7 +663,7 @@ void main() {
     var playing = true;
     var reloads = 0;
     syncB.attachLive(
-      canApplyPlaylists: () => !playing,
+      canApplyIdle: () => !playing,
       reloadPlaylists: () async => reloads += 1,
     );
 
@@ -707,12 +708,112 @@ void main() {
     final syncB = CloudSyncService(b);
     var reloads = 0;
     syncB.attachLive(
-      canApplyPlaylists: () => true,
+      canApplyIdle: () => true,
       reloadPlaylists: () async => reloads += 1,
     );
     await syncB.joinHousehold();
     expect(b.getPlaylists().map((p) => p.id), ['p1', 'p2']);
     expect(reloads, 1);
+    syncB.stop();
+  });
+
+  test('Check now applies settings and sports picks live when idle', () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(store.base);
+    final prefs = AppPreferences(b);
+    await prefs.init();
+    final syncB = CloudSyncService(b);
+    await syncB.syncBeforeLoad();
+    var settingsReloads = 0;
+    var sportsReloads = 0;
+    var playlistReloads = 0;
+    syncB.attachLive(
+      preferences: prefs,
+      canApplyIdle: () => true,
+      reloadPlaylists: () async => playlistReloads += 1,
+      reloadSettings: () async {
+        await prefs.reloadFromStorage();
+        settingsReloads += 1;
+      },
+      reloadSports: () async => sportsReloads += 1,
+    );
+    expect(prefs.palette.id, isNot('ember'));
+
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await a.setPaletteId('ember');
+    await a.setSportsChannelPicks(
+        '{"teams":{"nfl:SF":"channel-1"},"events":{},"rejected":{}}');
+    await a.setSportsFollowedTeams(['nfl|SF']);
+    await syncA.flush();
+    syncA.stop();
+
+    await syncB.checkNow();
+    expect(syncB.lastFailure, isNull);
+    expect(b.getPaletteId(), 'ember');
+    expect(prefs.palette.id, 'ember',
+        reason: 'the setting reaches the running app without a restart');
+    expect(b.getSportsChannelPicks(), contains('channel-1'));
+    expect(b.getSportsFollowedTeams(), ['nfl|SF']);
+    expect(settingsReloads, 1);
+    expect(sportsReloads, 1);
+    expect(playlistReloads, 0);
+    syncB.stop();
+  });
+
+  test('settings and sports picks wait while a stream runs and apply once idle',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(store.base);
+    final syncB = CloudSyncService(b);
+    await syncB.syncBeforeLoad();
+    var playing = true;
+    var settingsReloads = 0;
+    var sportsReloads = 0;
+    syncB.attachLive(
+      canApplyIdle: () => !playing,
+      reloadSettings: () async => settingsReloads += 1,
+      reloadSports: () async => sportsReloads += 1,
+    );
+
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await a.setShowClock(false);
+    await a.setSportsChannelPicks(
+        '{"teams":{"nfl:SF":"channel-1"},"events":{},"rejected":{}}');
+    await a.setSportsFollowedTeams(['nfl|SF']);
+    await syncA.flush();
+    syncA.stop();
+
+    await syncB.checkNow();
+    expect(b.getShowClock(), isTrue,
+        reason: 'a setting never changes under a playing stream');
+    expect(b.getSportsChannelPicks(), isNot(contains('channel-1')));
+    expect(b.getSportsFollowedTeams(), isEmpty);
+    expect(settingsReloads, 0);
+    expect(sportsReloads, 0);
+
+    playing = false;
+    await syncB.flush();
+    expect(b.getShowClock(), isFalse);
+    expect(b.getSportsChannelPicks(), contains('channel-1'));
+    expect(b.getSportsFollowedTeams(), ['nfl|SF']);
+    expect(settingsReloads, 1);
+    expect(sportsReloads, 1);
     syncB.stop();
   });
 }

@@ -105,6 +105,14 @@ class SportsService {
     _shared = null;
   }
 
+  /// Bumped when a household sync writes sports picks or sports settings, so
+  /// open Sports views re-read them without a restart.
+  static final ValueNotifier<int> preferencesRevision = ValueNotifier<int>(0);
+
+  static void notifyPreferencesChanged() {
+    preferencesRevision.value++;
+  }
+
   final http.Client _client;
   final Duration requestTimeout;
   final DateTime Function() _clock;

@@ -64,14 +64,18 @@ class AppPreferences extends ChangeNotifier {
   bool isTelevision = false;
 
   Future<void> init() async {
+    _readFields();
+    layoutMode = 'auto';
+    guideViewMode = 'timeline';
+    guideFullVideo = false;
+  }
+
+  void _readFields() {
     showClock = _storage.getShowClock();
     palette = AppConstants.cyberpunkPalettes.firstWhere(
         (p) => p.id == _storage.getPaletteId(),
         orElse: () => AppConstants.cyberpunkPalettes.first);
     surfaceStyle = SurfaceTokens.fromId(_storage.getSurfaceStyleId());
-    layoutMode = 'auto';
-    guideViewMode = 'timeline';
-    guideFullVideo = false;
     hideMovies = !AppConstants.onDemandEnabled || _storage.getHideMovies();
     hideShows = !AppConstants.onDemandEnabled || _storage.getHideShows();
     hideMultiview = _storage.getHideMultiview();
@@ -79,6 +83,17 @@ class AppPreferences extends ChangeNotifier {
     autoFailoverBuffering = _storage.getAutoFailoverBuffering();
     videoFill = _storage.getVideoFill();
     TimeFormat.use24h = _storage.getTime24h();
+  }
+
+  /// Re-read every stored setting after a household sync wrote new values, so
+  /// a running TV shows them without a restart.
+  Future<void> reloadFromStorage() async {
+    _readFields();
+    layoutMode = _storage.getLayoutMode();
+    guideViewMode = _storage.getGuideViewMode();
+    guideFullVideo = _storage.getGuideFullVideo();
+    await L10n.apply(_storage.getLanguage());
+    notifyListeners();
   }
 
   Future<void> setPalette(CyberpunkPalette value) async {

@@ -764,7 +764,9 @@ class StorageService {
       _prefs.setString(AppConstants.keyLayoutMode, mode);
 
   /// 'auto' or a language code ('en', 'fr', 'es', 'it'). main.dart reads the key directly before `runApp`
-  /// (the splash text is already translated), this only writes it.
+  /// (the splash text is already translated).
+  String getLanguage() =>
+      _prefs.getString(AppConstants.keyLanguage) ?? 'auto';
   Future<void> setLanguage(String value) =>
       _prefs.setString(AppConstants.keyLanguage, value);
 

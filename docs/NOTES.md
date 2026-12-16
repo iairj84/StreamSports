@@ -3058,6 +3058,20 @@ playlist sessions are reloaded as soon as nothing is playing and no playlist
 operation is in flight, including on join and on an idle tick; a list written
 this way is also applied from the cursor when offline. While a stream plays the
 list waits and is applied by the next tick, player-exit flush or launch, so a
-playing stream is never swapped underneath. Settings and sports picks still
-wait for the next launch, as before.
+playing stream is never swapped underneath.
+
+## Household settings and sports picks arrive without a restart (2026-12-16)
+
+Settings and sports picks used to wait for the next launch even though an
+active TV now pulled them. They now follow the same rule as playlists: when
+nothing is playing and the playlist manager is idle, a round writes them and
+reloads what owns them. `AppPreferences.reloadFromStorage()` re-reads every
+stored setting and notifies the UI; main also refreshes the resume pill and
+playback buffer preset. Sports writes bump `SportsService.preferencesRevision`,
+and the Sports hub and player scores panel re-read picks, followed teams and
+leagues, filters, scores/odds switches, card size and preferred playlist. While
+a stream runs, settings and sports picks stay held in the cursor and are applied
+by the next tick, flush or launch that finds the TV idle. The offline pending
+apply now covers all three held groups and never overwrites a local edit made
+while they waited.
 

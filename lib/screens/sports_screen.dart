@@ -873,6 +873,7 @@ class _SportsScreenState extends State<SportsScreen>
     _leagues = _savedLeagues();
     _browseFavoritesFilter = _favoritesFilter;
     _updateFavoriteFeeds();
+    SportsService.preferencesRevision.addListener(_onHouseholdSportsChanged);
     _eventLeagues = _eventFeedsForScope;
     // Events starts unfiltered; other browsing tabs retain their own selection.
     final remembered = _storage.getSportsBrowseSelection();
@@ -971,6 +972,58 @@ class _SportsScreenState extends State<SportsScreen>
     });
   }
 
+  /// A household sync wrote new sports picks or sports settings. Re-read the
+  /// same state [_editLeagues] reloads and rebuild the board without a restart.
+  void _onHouseholdSportsChanged() {
+    if (!mounted) return;
+    final picksSource = _storage.getSportsChannelPicks();
+    if (picksSource != _picksSource) {
+      _picksSource = picksSource;
+      _picks = SportsChannelPicks.load(_storage);
+    }
+    _follows = SportsFollows.load(_storage);
+    _leagues = _savedLeagues();
+    _updateFavoriteFeeds();
+    final display = _readDisplayPrefs();
+    final preferredPlaylistId = _storage.getSportsPreferredPlaylistId();
+    final channelFilter = SportsChannelFilter.values.firstWhere(
+        (v) => v.name == _storage.getSportsChannelFilter(),
+        orElse: () => SportsChannelFilter.possible);
+    final timeFilter = SportsTimeFilter.values.firstWhere(
+        (v) => v.name == _storage.getSportsTimeFilter(),
+        orElse: () => SportsTimeFilter.liveAndSoon);
+    final onlineExtras = _storage.getSportsOnlineExtras();
+    final preferredChanged = preferredPlaylistId != _preferredPlaylistId;
+    setState(() {
+      _hideScores = display.hideScores;
+      _hideMyTeamsScores = display.hideMyTeamsScores;
+      _showOdds = display.showOdds;
+      _cardSize = display.cardSize;
+      _channelFilter = channelFilter;
+      _timeFilter = timeFilter;
+      _onlineExtras = onlineExtras;
+      _preferredPlaylistId = preferredPlaylistId;
+      if (_leagueFilter != null &&
+          !_displayLeagues.any((l) => l.id == _leagueFilter)) {
+        _leagueFilter = null;
+      }
+      if (_sportFilter != null &&
+          !_displayLeagues
+              .any((l) => l.espnPath.startsWith('$_sportFilter/'))) {
+        _sportFilter = null;
+      }
+    });
+    if (preferredChanged) {
+      _indexedPlaylistRevision = -1;
+      _releaseBrowse();
+    }
+    _matchSession = SportsMatchSession();
+    _lastMatchSignature = null;
+    _syncEventLeagueScope();
+    unawaited(_rematch());
+    if (_events && !_loading) unawaited(_load(silent: true));
+  }
+
   @override
   void didPopNext() {
     _covered = false;
@@ -1005,6 +1058,8 @@ class _SportsScreenState extends State<SportsScreen>
           'IPTV_SPORTS leave events=${_games.length} guide=${_guideGames.length} checked=${_checkedGames.length} matching=$_matching');
     }
     appRouteObserver.unsubscribe(this);
+    SportsService.preferencesRevision
+        .removeListener(_onHouseholdSportsChanged);
     FocusManager.instance.removeHighlightModeListener(_tabFocusModeChanged);
     _tabFocusMode.dispose();
     WidgetsBinding.instance.removeObserver(this);

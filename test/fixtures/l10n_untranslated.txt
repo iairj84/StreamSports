@@ -98,7 +98,7 @@ Every {p} hours
 Every {p} minutes
 Extra buttons
 extra live video kept on hand so short dropouts pass unnoticed. Applies from the next channel.
-Favorites, sports picks, channel names and settings follow the household. No account — one TV shows a code, the others type it. Point your phone camera at the code to copy it or send it to someone near the other TV. Playlists join as soon as nothing is playing, so nothing interrupts what is playing.
+Favorites, sports picks, channel names, settings and playlists follow the household. No account — one TV shows a code, the others type it. Point your phone camera at the code to copy it or send it to someone near the other TV. Playlists, settings and sports picks join as soon as nothing is playing, so nothing interrupts what is playing.
 File under…
 Feeds
 Fill missing listings

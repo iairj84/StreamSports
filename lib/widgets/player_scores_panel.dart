@@ -110,11 +110,18 @@ class _PlayerScoresPanelState extends State<PlayerScoresPanel> {
   @override
   void initState() {
     super.initState();
+    SportsService.preferencesRevision.addListener(_onHouseholdSportsChanged);
     _load();
+  }
+
+  void _onHouseholdSportsChanged() {
+    if (mounted) _load();
   }
 
   @override
   void dispose() {
+    SportsService.preferencesRevision
+        .removeListener(_onHouseholdSportsChanged);
     for (final node in _cards) {
       node.dispose();
     }
