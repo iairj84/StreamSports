@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.198 — 16 December 2026
+
+- Team favorites added on one TV now reach the other TVs. Two sync bugs dropped the new teams before they were uploaded: an older household team list could win over a fresh edit, and an edit made while a sync check was running was never uploaded.
+
 ## 0.2.197 — 16 December 2026
 
 - Leagues you show or hide on one TV now reach the other TVs correctly. A league removed on one TV stays removed, and a league added on another TV is kept.
