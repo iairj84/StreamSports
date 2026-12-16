@@ -1301,10 +1301,16 @@ class StorageService {
 
   /// Remove [remove], then write [values] — a device transfer replaces this
   /// device's configuration rather than merging two sets of playlists.
-  Future<void> replaceRawPreferences(
+  ///
+  /// Returns false when [isCancelled] reports a timeout before the first
+  /// change, leaving every preference untouched. Once a write starts the batch
+  /// finishes, so a timeout cannot leave a half-applied configuration.
+  Future<bool> replaceRawPreferences(
     Map<String, Object?> values, {
     required Iterable<String> remove,
+    bool Function()? isCancelled,
   }) async {
+    if (isCancelled?.call() ?? false) return false;
     for (final key in remove) {
       await _prefs.remove(key);
     }
@@ -1323,5 +1329,6 @@ class StorageService {
         await _prefs.setStringList(key, value.whereType<String>().toList());
       }
     }
+    return true;
   }
 }

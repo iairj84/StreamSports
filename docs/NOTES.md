@@ -2975,3 +2975,32 @@ The store now refuses snapshot writes and deletes from clients that do not send
 own device slot, but their writes get `426` with `X-Sync-Error: upgrade`. This
 keeps an un-updated TV from overwriting newer settings with the old merge and
 restore bugs; it can be updated later without risking the household.
+
+## Household sync stays live and cheap while TVs run (2026-12-16)
+
+The 60-second tick used to stop as soon as local content matched the cursor, so
+a running TV never checked the store. A TV already showing the guide kept its
+old favorites and settings until the next launch or a local edit. An idle tick
+now asks with `If-None-Match` and the stored version: `304` costs no body and no
+local cursor write, while a newer store snapshot is merged through the same
+round and only its live keys are applied. Deferred keys still reach storage at
+the next launch. An idle pull passes `allowCreate: false`, so a missing sync
+cannot be turned into a new empty household from the timer.
+
+The worker used to write D1 on every GET because `enroll` always refreshed the
+slot's `seen` timestamp and set `dirty` before the `304` check. Routine GETs and
+`304` responses are now read-only; only a new device, a changed name, a pruned
+slot, or the once-a-day expiry check-in writes. The store now creates a snapshot
+with the sync row and all chunk rows in one D1 batch. Before, a failed chunk write
+left a version-1 row with no chunks: reads answered `404`, while a retry with
+`If-Match: 0` got `412` forever. One transaction rolls both back, so the retry
+can create cleanly.
+
+A startup sync timeout used to return from the splash while the round kept
+running. A late response could still write preferences and the cursor under the
+services that had just started. The deadline now passes through the round: it is
+checked after the network call and before any local write, `replaceRawPreferences`
+returns `false` when the deadline already passed, and the cursor is only stored
+after a completed apply. Once a preference write starts it finishes, so a timeout
+cannot split one configuration across old and new values. A `304` also skips
+cursor persistence now, so a quiet run does not rewrite preferences every minute.

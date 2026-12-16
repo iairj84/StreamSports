@@ -110,12 +110,20 @@ class CloudSyncService {
     required Duration budget,
     required bool writeAll,
   }) async {
+    final deadline = DateTime.now().add(budget);
     final keys = await _loadKeys();
     if (keys == null) return null;
     _restoreCursor();
     final client = SyncClient(base: _storage.getSyncServer());
     try {
-      final run = await _round(client, keys, writeAll: writeAll).timeout(budget);
+      final remaining = deadline.difference(DateTime.now());
+      if (remaining <= Duration.zero) return null;
+      final run = await _round(
+        client,
+        keys,
+        writeAll: writeAll,
+        deadline: deadline,
+      ).timeout(remaining);
       lastFailure = null;
       return run;
     } on TimeoutException {
@@ -134,8 +142,8 @@ class CloudSyncService {
     }
   }
 
-  /// Start the fingerprint tick. Only while linked; the tick sends nothing when
-  /// nothing changed.
+  /// Start the fingerprint tick. Only while linked; an idle tick asks the store
+  /// for changes with `If-None-Match` and a local change schedules a push.
   void start() {
     if (!isLinked || _tick != null) return;
     _tick = Timer.periodic(tickEvery, (_) => unawaited(_onTick()));
@@ -195,13 +203,48 @@ class CloudSyncService {
     }
   }
 
+  @visibleForTesting
+  Future<void> tick() => _onTick();
+
   Future<void> _onTick() async {
     if (_pushing) return;
-    if (!_replacePending &&
-        sameSnapshotContent(_buildOurs().values, _base.values)) {
+    if (_replacePending ||
+        !sameSnapshotContent(_buildOurs().values, _base.values)) {
+      _schedulePush();
       return;
     }
-    _schedulePush();
+    await _pullIdle();
+  }
+
+  /// An idle running TV checks the store conditionally. A `304` costs no body
+  /// and no local work; a newer remote snapshot is merged and its live keys
+  /// apply at once. Deferred keys still wait for the next launch.
+  Future<void> _pullIdle() async {
+    if (_pushing || !isLinked) return;
+    _pushing = true;
+    try {
+      final keys = await _loadKeys();
+      if (keys == null) return;
+      final client = SyncClient(base: _storage.getSyncServer());
+      try {
+        final run =
+            await _round(client, keys, writeAll: false, allowCreate: false);
+        if (run.changed) _lastPush = DateTime.now();
+        lastFailure = null;
+      } on SyncException catch (e) {
+        lastFailure = e.failure;
+      } on Exception {
+        lastFailure = SyncFailure.server;
+      } finally {
+        client.close();
+      }
+    } finally {
+      _pushing = false;
+      if (_pushQueued) {
+        _pushQueued = false;
+        unawaited(_doPush());
+      }
+    }
   }
 
   void _schedulePush() {
@@ -316,9 +359,19 @@ class CloudSyncService {
   /// they reach the preferences at the next launch instead of under a running
   /// service.
   Future<SyncRun> _round(SyncClient client, SyncKeys keys,
-      {required bool writeAll}) async {
+      {required bool writeAll,
+      bool allowCreate = true,
+      DateTime? deadline}) async {
+    void checkDeadline() {
+      if (deadline != null && !DateTime.now().isBefore(deadline)) {
+        throw TimeoutException('sync round expired');
+      }
+    }
+
+    checkDeadline();
     final ours = _buildOurs();
     final device = await _deviceId();
+    checkDeadline();
     final run = await client.sync(
       keys: keys,
       deviceId: device,
@@ -326,9 +379,9 @@ class CloudSyncService {
       base: _base,
       version: _version > 0 ? _version : null,
       deviceName: await _deviceName(),
+      allowCreate: allowCreate,
     );
-    _base = SyncSnapshot(values: run.merged.values, stamps: run.merged.stamps);
-    _version = run.version;
+    checkDeadline();
 
     final before = _storage.rawPreferences();
     final toWrite = <String, Object?>{};
@@ -338,7 +391,11 @@ class CloudSyncService {
         if (transferBaseKey(entry.key) == AppConstants.keyPlaylists) {
           value = restoreLocalPlaylistRuntime(value, before[entry.key]);
         }
-        toWrite[entry.key] = value;
+        // A `304` merges our own values back; writing identical values would
+        // make an idle minute touch preferences for nothing.
+        if (_fingerprintOf(before[entry.key]) != _fingerprintOf(value)) {
+          toWrite[entry.key] = value;
+        }
       }
     }
     final toRemove = <String>[
@@ -350,12 +407,21 @@ class CloudSyncService {
     ];
     var touchedLive = false;
     if (toWrite.isNotEmpty || toRemove.isNotEmpty) {
-      await _storage.replaceRawPreferences(toWrite, remove: toRemove);
+      final written = await _storage.replaceRawPreferences(
+        toWrite,
+        remove: toRemove,
+        isCancelled: deadline == null
+            ? null
+            : () => !DateTime.now().isBefore(deadline),
+      );
+      if (!written) throw TimeoutException('sync round expired');
       if (!writeAll) {
         touchedLive = toWrite.keys.any((key) =>
                 _fingerprintOf(before[key]) != _fingerprintOf(toWrite[key])) ||
             toRemove.isNotEmpty;
       }
+    } else {
+      checkDeadline();
     }
 
     // `_applied` tracks what the preferences hold after this round, not what
@@ -370,8 +436,19 @@ class CloudSyncService {
       final fingerprint = _fingerprintOf(entry.value);
       if (fingerprint != null) applied[entry.key] = fingerprint;
     }
+    final previousBase = _base;
+    final previousVersion = _version;
+    final previousApplied = _applied;
+    final shouldPersist = run.changed ||
+        run.uploaded ||
+        previousVersion != run.version ||
+        !sameSnapshotContent(previousBase.values, run.merged.values) ||
+        !sameSnapshotContent(previousBase.stamps, run.merged.stamps) ||
+        !sameSnapshotContent(previousApplied, applied);
+    _base = SyncSnapshot(values: run.merged.values, stamps: run.merged.stamps);
+    _version = run.version;
     _applied = applied;
-    await _persistCursor();
+    if (shouldPersist) await _persistCursor();
 
     if (touchedLive) await _applyLive();
     return run;

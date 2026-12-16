@@ -2,8 +2,64 @@
 // the Worker runs in workerd with a local D1.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 
 const BASE = process.env.SYNC_BASE || 'http://127.0.0.1:8799';
+const D1_STATE_DIR = fileURLToPath(
+  new URL('../.wrangler/state/v3/d1/miniflare-D1DatabaseObject', import.meta.url),
+);
+
+function d1Files() {
+  try {
+    return readdirSync(D1_STATE_DIR)
+      .filter((name) => name.endsWith('.sqlite') && name !== 'metadata.sqlite')
+      .map((name) => join(D1_STATE_DIR, name));
+  } catch {
+    return [];
+  }
+}
+
+/** Find the local D1 database that stores [id], so tests can inspect writes. */
+function liveDbFile(id) {
+  for (const file of d1Files()) {
+    let db;
+    try {
+      db = new DatabaseSync(file);
+      const found = db.prepare('SELECT id FROM sync WHERE id = ?').get(id);
+      db.close();
+      if (found) return file;
+    } catch {
+      try {
+        db?.close();
+      } catch {
+        // Not the live database.
+      }
+    }
+  }
+  throw new Error(`no local D1 database holds sync ${id}`);
+}
+
+function withLiveDb(id, fn) {
+  const db = new DatabaseSync(liveDbFile(id));
+  db.exec('PRAGMA busy_timeout = 5000');
+  try {
+    return fn(db);
+  } finally {
+    db.close();
+  }
+}
+
+function syncRow(id) {
+  return withLiveDb(id, (db) =>
+    db.prepare(
+      'SELECT version, size, devices, expires_at, touched_at, revoked FROM sync WHERE id = ?',
+    ).get(id));
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function rand(n) {
   const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
@@ -145,6 +201,75 @@ test('If-None-Match answers 304 without resending the snapshot', async () => {
 
   const moved = await get(id, token, { 'if-none-match': '"7"' });
   assert.equal(moved.status, 200);
+});
+
+test('routine GET and 304 polls do not write D1', async () => {
+  const id = newId();
+  const token = newToken();
+  const device = newDevice();
+  await create(id, token, new TextEncoder().encode('snapshot'), device);
+  const before = syncRow(id);
+
+  await wait(1100);
+  const read = await get(id, token, { 'x-sync-device': device });
+  assert.equal(read.status, 200);
+  assert.deepEqual(syncRow(id), before, 'a routine GET must not rewrite the row');
+
+  const notModified = await get(id, token, {
+    'x-sync-device': device,
+    'if-none-match': '"1"',
+  });
+  assert.equal(notModified.status, 304);
+  assert.deepEqual(syncRow(id), before, 'a routine 304 must not rewrite the row');
+});
+
+test('a new device enrolls once, then its conditional GETs are read-only', async () => {
+  const id = newId();
+  const token = newToken();
+  const first = newDevice();
+  const second = newDevice();
+  await create(id, token, new TextEncoder().encode('snapshot'), first);
+  const before = syncRow(id);
+
+  const enrolled = await get(id, token, { 'x-sync-device': second });
+  assert.equal(enrolled.status, 200);
+  const afterEnroll = syncRow(id);
+  assert.notEqual(afterEnroll.devices, before.devices,
+    'the first GET from a new device saves its slot');
+
+  await wait(1100);
+  const notModified = await get(id, token, {
+    'x-sync-device': second,
+    'if-none-match': '"1"',
+  });
+  assert.equal(notModified.status, 304);
+  assert.deepEqual(syncRow(id), afterEnroll,
+    'later 304 polls do not rewrite the enrolled row');
+});
+
+test('a failed snapshot create leaves no row and can be retried', async () => {
+  const probe = newId();
+  const token = newToken();
+  await create(probe, token, new TextEncoder().encode('probe'));
+
+  const id = newId();
+  const db = new DatabaseSync(liveDbFile(probe));
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec("CREATE TRIGGER fail_chunk BEFORE INSERT ON chunk BEGIN SELECT RAISE(ABORT, 'fault'); END");
+  let failed;
+  try {
+    failed = await create(id, token, new TextEncoder().encode('first'));
+  } finally {
+    db.exec('DROP TRIGGER IF EXISTS fail_chunk');
+    db.close();
+  }
+  assert.notEqual(failed.status, 204, 'the failed batch is reported as a conflict');
+  assert.equal((await get(id, token)).status, 404,
+    'no version-1 sync row survives without its chunks');
+
+  const retry = await create(id, token, new TextEncoder().encode('first'));
+  assert.equal(retry.status, 204, 'the retry with If-Match 0 can create');
+  assert.equal(await (await get(id, token)).text(), 'first');
 });
 
 test('a 1.5 MB snapshot survives the chunked store intact', async () => {

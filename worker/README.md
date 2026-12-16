@@ -60,7 +60,11 @@ drops every device slot and answers `410` for 30 days afterwards.
   it by reporting its own name on the next round. Naming the slot again replaces
   it. Only a device with a slot may name one.
 - A sync expires after 90 days with no check-in; a `GET` or `PUT` refreshes it at most
-  once a day. The five-minute cron also removes expired link and pickup codes and orphan chunks.
+  once a day. A routine GET or `304` writes nothing: only a new device slot, a changed
+  name, or that daily check-in updates the row. The five-minute cron also removes expired
+  link and pickup codes and orphan chunks.
+- Snapshot creation writes the sync row and all of its chunks in one D1 batch, so a
+  failed chunk write leaves no half-created sync behind.
 - 1,200 requests per hour per IP, counted in memory only. No request log, no stored
   IP addresses.
 

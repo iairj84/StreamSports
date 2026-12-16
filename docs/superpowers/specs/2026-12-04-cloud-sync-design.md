@@ -209,10 +209,11 @@ value is written locally only after our upload (if we had one) is acknowledged �
 
 ### When it runs — and why nothing needs the app open
 
-- **Pull**: once, at startup, before the services load (see below), plus a
-  "Check now" on the Sync screen. There is no periodic timer. A TV left running
-  keeps what it has until it is next started — which on Android TV is most
-  evenings anyway — and the Sync screen covers the case where it isn't.
+- **Pull**: once at startup, before the services load (see below), plus a
+  conditional check on the 60-second tick while the app is in front, and a
+  "Check now" on the Sync screen. An idle tick sends `If-None-Match`; a `304`
+  costs no body and no local write, while a newer remote snapshot is merged and
+  its live keys apply at once. Deferred keys still wait for the next launch.
 - **Push**: after a change, debounced to at most one push per 2 minutes, with the
   trailing change always flushed; plus one flush when the player is left and one
   when the app goes to the background, so a session ends with the server up to date
@@ -234,11 +235,10 @@ value is written locally only after our upload (if we had one) is acknowledged �
 - **Budget**: a normal evening is one pull and a handful of pushes — tens of
   requests per TV per day, against a 100,000/day allowance. 
 
-Consequence worth knowing: two TVs running at the same time will not see each
-other's edits until one of them restarts or someone opens the Sync screen. Every
-path that matters still converges, but "seamless" here means "already right when
-you turn it on", not "updates under the cursor". Adding a pull on resume from the
-background is a one-line change if that turns out to be too coarse.
+A running TV now sees another TV's edit on its next conditional tick; it does not
+send its snapshot back when the store already has that merged content. Startup
+still runs the same pull before services load so local data is right at launch,
+and a slow or failed store never blocks the splash past the 4-second budget.
 
 ### Applying while the app runs
 
@@ -281,11 +281,14 @@ One Worker (`worker/`), one D1 database, no other resources. Routes mirror
 upstream's relay so a self-hosted `tools/pair_relay` can replace it unchanged:
 `GET|PUT|DELETE /api/sync/<id>`, `DELETE /api/sync/<id>/device`,
 `GET /api/sync/<id>/devices`, `PUT|GET /api/link/<id>`. Version check is one
-`UPDATE ... WHERE version = ?`. A five-minute cron deletes expired rows (90 days
-without a check-in; link codes after 10 minutes). No request logging, no IP storage;
-a per-IP token bucket in memory is the only counter. The app's base address is a
-runtime setting (`vesper_sync_base`), never a compile-time constant, so the same
-build can point at a Worker, a Pi or a future hosted relay.
+`UPDATE ... WHERE version = ?`; snapshot creation writes the row and all chunks in
+one D1 batch so it is all-or-nothing. Routine GETs and `304` responses do not write
+the row; only enrollment, a name change, or the daily check-in does. A five-minute
+cron deletes expired rows (90 days without a check-in; link codes after 10
+minutes). No request logging, no IP storage; a per-IP token bucket in memory is the
+only counter. The app's base address is a runtime setting (`vesper_sync_base`),
+never a compile-time constant, so the same build can point at a Worker, a Pi or a
+future hosted relay.
 
 ## Size and sequence
 

@@ -126,7 +126,7 @@ function toBytes(value) {
   return new Uint8Array(0);
 }
 
-async function putBlob(env, id, version, bytes) {
+function blobStatements(env, id, version, bytes) {
   const statements = [];
   for (let idx = 0; ; idx += 1) {
     const start = idx * CHUNK_BYTES;
@@ -138,7 +138,11 @@ async function putBlob(env, id, version, bytes) {
     );
     if (start + CHUNK_BYTES >= bytes.length) break;
   }
-  await env.DB.batch(statements);
+  return statements;
+}
+
+async function putBlob(env, id, version, bytes) {
+  await env.DB.batch(blobStatements(env, id, version, bytes));
 }
 
 async function readBlob(env, id, version) {
@@ -169,20 +173,27 @@ function slotsOf(row) {
 }
 
 /**
- * Enroll (or re-see) this device. Returns the slot list to persist, or null when
- * the sync is full of other devices — a fifth TV gets refused rather than
- * evicting someone silently.
+ * Enroll (or re-see) this device. Returns the slot list and whether the stored
+ * slots actually changed, or null when the sync is full of other devices — an
+ * eleventh TV gets refused rather than evicting someone silently.
+ *
+ * Known devices keep their old `seen` stamp unless [touchAlways] is set or a
+ * day has passed, so routine GETs do not rewrite the row just to say `seen`
+ * moved by a few seconds. PUTs already write the row and use [touchAlways].
  */
-function enroll(slots, hashed, now) {
+function enroll(slots, hashed, now, { touchAlways = false } = {}) {
   const live = slots.filter((s) => now - (s.seen || 0) < DEVICE_IDLE);
+  const pruned = live.length !== slots.length;
   const seen = live.find((s) => s.h === hashed);
   if (seen) {
-    seen.seen = now;
-    return live;
+    const due = touchAlways || now - (seen.seen || 0) >= TOUCH_EVERY;
+    const changed = due && seen.seen !== now;
+    if (changed) seen.seen = now;
+    return { slots: live, changed: changed || pruned };
   }
   if (live.length >= MAX_DEVICES) return null;
   live.push({ h: hashed, seen: now });
-  return live;
+  return { slots: live, changed: true };
 }
 
 async function loadRow(env, id) {
@@ -218,7 +229,9 @@ async function handleSync(request, env, id, now) {
     }
     if (row.token_hash !== hashedToken) return fail(403, 'token');
 
-    // Enrollment and the daily expiry touch share one write.
+    const sealedName = (request.headers.get('x-sync-name') || '').trim();
+    if (sealedName && !NAME_RE.test(sealedName)) return fail(400, 'name');
+
     const device = deviceHeader(request);
     const hashedDevice = device ? await sha256Hex(device) : null;
     let slots = slotsOf(row);
@@ -226,13 +239,11 @@ async function handleSync(request, env, id, now) {
     if (hashedDevice) {
       const next = enroll(slots, hashedDevice, now);
       if (next == null) return fail(403, 'device-limit', { 'x-sync-max-devices': `${MAX_DEVICES}` });
-      slots = next;
-      dirty = true;
+      slots = next.slots;
+      if (next.changed) dirty = true;
     }
     // The name rides every round, so a device that never opens the Sync screen
     // still shows a name on the others. Unchanged names cost no write.
-    const sealedName = (request.headers.get('x-sync-name') || '').trim();
-    if (sealedName && !NAME_RE.test(sealedName)) return fail(400, 'name');
     if (sealedName && hashedDevice) {
       const own = slots.find((s) => s.h === hashedDevice);
       // A name someone typed on another device is locked: the device it belongs
@@ -280,11 +291,13 @@ async function handleSync(request, env, id, now) {
       const firstName = (request.headers.get('x-sync-name') || '').trim();
       if (firstName && !NAME_RE.test(firstName)) return fail(400, 'name');
       try {
-        await env.DB.prepare(
-          `INSERT INTO sync (id, token_hash, version, size, devices, expires_at, touched_at, revoked)
-           VALUES (?, ?, 1, ?, ?, ?, ?, 0)`,
-        )
-          .bind(
+        // One D1 batch is one transaction: a failed chunk write cannot leave a
+        // version-1 row that has no readable snapshot and blocks a retry.
+        await env.DB.batch([
+          env.DB.prepare(
+            `INSERT INTO sync (id, token_hash, version, size, devices, expires_at, touched_at, revoked)
+             VALUES (?, ?, 1, ?, ?, ?, ?, 0)`,
+          ).bind(
             id,
             hashedToken,
             body.length,
@@ -295,13 +308,14 @@ async function handleSync(request, env, id, now) {
             ),
             now + SYNC_TTL,
             now,
-          )
-          .run();
+          ),
+          ...blobStatements(env, id, 1, body),
+        ]);
       } catch {
-        // Lost a create race: the other device's row exists now.
+        // Lost a create race or the batch failed: D1 rolled back both the row
+        // and its chunks, so a later retry with If-Match "0" can try again.
         return fail(412, 'conflict');
       }
-      await putBlob(env, id, 1, body);
       return new Response(null, { status: 204, headers: { etag: etag(1) } });
     }
 
@@ -325,9 +339,9 @@ async function handleSync(request, env, id, now) {
     const hashedDevice = device ? await sha256Hex(device) : null;
     let slots = slotsOf(row);
     if (hashedDevice) {
-      const next = enroll(slots, hashedDevice, now);
+      const next = enroll(slots, hashedDevice, now, { touchAlways: true });
       if (next == null) return fail(403, 'device-limit', { 'x-sync-max-devices': `${MAX_DEVICES}` });
-      slots = next;
+      slots = next.slots;
     }
     const sealedName = (request.headers.get('x-sync-name') || '').trim();
     if (sealedName && !NAME_RE.test(sealedName)) return fail(400, 'name');

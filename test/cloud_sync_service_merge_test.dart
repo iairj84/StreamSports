@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -26,6 +27,11 @@ class _Store {
 
   final HttpServer _server;
   final Map<String, _Stored> _snapshots = {};
+
+  /// Every GET's `If-None-Match`, in order, so a test can prove a routine
+  /// idle poll was conditional rather than a full download.
+  final List<String?> getIfNoneMatch = [];
+  int puts = 0;
 
   String get base => 'http://127.0.0.1:${_server.port}';
 
@@ -56,6 +62,7 @@ class _Store {
         return;
       }
       final known = request.headers.value('if-none-match');
+      getIfNoneMatch.add(known);
       request.response.headers.set('etag', '"${snapshot.version}"');
       if (known == '"${snapshot.version}"') {
         request.response.statusCode = 304;
@@ -81,6 +88,7 @@ class _Store {
         return;
       }
       final version = expected + 1;
+      puts += 1;
       _snapshots[id] = _Stored(version, Uint8List.fromList(chunks));
       request.response.statusCode = 204;
       request.response.headers.set('etag', '"$version"');
@@ -99,12 +107,34 @@ Future<StorageService> _storage() async {
   return storage;
 }
 
+/// Storage whose first preference replacement waits on a gate, so a startup
+/// sync can time out while its write is still in flight.
+class _GatedWriteStorage extends StorageService {
+  final Completer<void> writeEntered = Completer<void>();
+  final Completer<void> releaseWrite = Completer<void>();
+
+  @override
+  Future<bool> replaceRawPreferences(
+    Map<String, Object?> values, {
+    required Iterable<String> remove,
+    bool Function()? isCancelled,
+  }) async {
+    if (!writeEntered.isCompleted) writeEntered.complete();
+    await releaseWrite.future;
+    return super.replaceRawPreferences(values,
+        remove: remove, isCancelled: isCancelled);
+  }
+}
+
 Future<SyncKeys> _link(StorageService storage, String server) async {
   final keys = await SyncKeys.generate();
   await storage.setSyncSecret(base64Encode(keys.secret));
   await storage.setSyncServer(server);
   return keys;
 }
+
+SyncSnapshot _favs(List<String> values) =>
+    SyncSnapshot(values: {AppConstants.keyFavorites: values});
 
 Future<SyncRemote> _read(SyncKeys keys, String server) async {
   final client = SyncClient(base: server);
@@ -137,6 +167,92 @@ Future<void> _push(
 }
 
 void main() {
+  test('an idle running TV pulls remote changes with If-None-Match', () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final storage = await _storage();
+    final keys = await _link(storage, store.base);
+    await _push(keys, store.base, _favs(['tsn']),
+        base: const SyncSnapshot(values: <String, Object?>{}), version: 0);
+
+    final sync = CloudSyncService(storage);
+    await sync.syncBeforeLoad();
+    expect(storage.getFavorites(), {'tsn'});
+
+    // Another TV edits the household after this one finished starting.
+    final remote = await _read(keys, store.base);
+    await _push(
+      keys,
+      store.base,
+      SyncSnapshot(
+        values: {
+          ...remote.snapshot.values,
+          AppConstants.keyFavorites: ['tsn', 'cbcs'],
+        },
+        stamps: {
+          ...remote.snapshot.stamps,
+          AppConstants.keyFavorites:
+              DateTime.now().millisecondsSinceEpoch + 1000,
+        },
+      ),
+      base: remote.snapshot,
+      version: remote.version,
+    );
+    final putsBeforeIdle = store.puts;
+
+    store.getIfNoneMatch.clear();
+    await sync.tick();
+
+    expect(store.getIfNoneMatch, ['"${remote.version}"'],
+        reason: 'an idle poll asks only for changes since its version');
+    expect(storage.getFavorites(), {'tsn', 'cbcs'},
+        reason: 'the remote edit arrives without a restart or local edit');
+    expect(store.puts, putsBeforeIdle,
+        reason: 'an idle pull must not upload the snapshot back');
+
+    store.getIfNoneMatch.clear();
+    await sync.tick();
+    expect(store.getIfNoneMatch, ['"${remote.version + 1}"']);
+    expect(store.puts, putsBeforeIdle);
+    expect(storage.getFavorites(), {'tsn', 'cbcs'});
+    sync.stop();
+  });
+
+  test('startup timeout cancels a late preference write', () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final keys = await SyncKeys.generate();
+    await _push(
+      keys,
+      store.base,
+      _favs(['remote']),
+      base: const SyncSnapshot(values: <String, Object?>{}),
+      version: 0,
+    );
+
+    SharedPreferences.setMockInitialValues({});
+    final storage = _GatedWriteStorage();
+    await storage.init();
+    await storage.setSyncSecret(base64Encode(keys.secret));
+    await storage.setSyncServer(store.base);
+    await storage.setFavorites({'local'});
+
+    final sync = CloudSyncService(storage);
+    final runFuture = sync.syncBeforeLoad(
+        budget: const Duration(milliseconds: 150));
+    await storage.writeEntered.future.timeout(const Duration(seconds: 2));
+    expect(await runFuture, isNull);
+
+    // The response arrived before the deadline, but the write was still waiting
+    // when the budget expired. Letting it through must not change anything.
+    storage.releaseWrite.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(storage.getFavorites(), {'local'},
+        reason: 'a late write after the startup budget is cancelled');
+    expect(storage.getSyncCursor(), isNull);
+    sync.stop();
+  });
+
   test('a local edit keeps a fresh stamp and wins over a concurrent edit',
       () async {
     final store = await _Store.start();

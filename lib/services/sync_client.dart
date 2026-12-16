@@ -212,6 +212,7 @@ class SyncClient {
     String appVersion = '',
     String? deviceName,
     bool replace = false,
+    bool allowCreate = true,
   }) async {
     // Sealed once per round: the store keeps it on this device's slot, so the
     // other devices see a name without this one ever opening the Sync screen.
@@ -242,6 +243,20 @@ class SyncClient {
             conflicts: const [],
           ),
           version: currentVersion ?? remote.version,
+          uploaded: false,
+          changed: false,
+        );
+      }
+
+      if (!remote.exists && !allowCreate) {
+        // An idle read must never turn a missing household into a new empty one.
+        return SyncRun(
+          merged: SyncMergeResult(
+            values: local.values,
+            stamps: local.stamps,
+            conflicts: const [],
+          ),
+          version: 0,
           uploaded: false,
           changed: false,
         );
