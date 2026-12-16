@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.192 — 16 December 2026
+
+- This build is ready for the new sync guard: old app versions can still read the household, but cannot replace or delete its settings once the guard is turned on.
+- Update one TV with this build before turning on the guard, then update the other TVs when convenient.
+- If the sync service asks for a newer app, the Sync screen now says this TV needs an update instead of a generic service error.
+
 ## 0.2.191 — 16 December 2026
 
 - Adding a TV to sync no longer lets its old settings overwrite the household.
