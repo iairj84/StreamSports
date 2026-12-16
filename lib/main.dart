@@ -321,7 +321,12 @@ class _NoxIptvAppState extends State<NoxIptvApp>
       // sends this TV's own changes. Both need the services above.
       _cloudSync
         ..attachLive(
-            playlistManager: _playlistManager, preferences: _preferences)
+            playlistManager: _playlistManager,
+            preferences: _preferences,
+            canApplyPlaylists: () =>
+                !(_playbackServiceInstance?.isPlayingSomething ?? false) &&
+                !(_playlistManagerInstance?.isLoading ?? false),
+            reloadPlaylists: () => _playlistManager.reloadFromStorage())
         ..start();
       // The dictionary's first build scans the whole programme table in one
       // transaction on the guide's only connection, so it waits for the

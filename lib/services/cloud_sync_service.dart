@@ -24,8 +24,10 @@ import 'sync_payload.dart';
 /// `applyChannelNames`, the palette setters), so a value written underneath
 /// them cannot be saved back over.
 ///
-/// Everything else — playlists, settings, sports picks — is held for the next
-/// launch, where the sync before the services load writes it first.
+/// Playlists are applied at once too when nothing is playing and the playlist
+/// manager is idle, so a TV that joins or checks now shows them without a
+/// restart. While a stream runs they wait, like settings and sports picks, for
+/// the sync before the services load at the next launch.
 bool syncAppliesLive(String key) {
   final base = transferBaseKey(key);
   if (base == AppConstants.keyPaletteId ||
@@ -64,11 +66,14 @@ class CloudSyncService {
 
   PlaylistManager? _lists;
   AppPreferences? _prefs;
+  bool Function()? _canApplyPlaylists;
+  Future<void> Function()? _reloadPlaylists;
 
   Timer? _tick;
   Timer? _trailing;
   bool _pushing = false;
   bool _pushQueued = false;
+  bool _checkQueued = false;
   bool _replacePending = false;
   DateTime _lastPush = DateTime.fromMillisecondsSinceEpoch(0);
 
@@ -85,13 +90,24 @@ class CloudSyncService {
 
   /// Live-apply needs the services that re-read storage. Called from bootstrap
   /// once they exist; before that, rounds write straight to preferences.
+  ///
+  /// [canApplyPlaylists] says whether a synced playlist list may be written and
+  /// loaded now (nothing playing, no playlist operation in flight).
+  /// [reloadPlaylists] rebuilds the playlist sessions from storage once a
+  /// synced list has been written.
   void attachLive({
-    required PlaylistManager playlistManager,
-    required AppPreferences preferences,
+    PlaylistManager? playlistManager,
+    AppPreferences? preferences,
+    bool Function()? canApplyPlaylists,
+    Future<void> Function()? reloadPlaylists,
   }) {
     _lists = playlistManager;
     _prefs = preferences;
+    _canApplyPlaylists = canApplyPlaylists;
+    _reloadPlaylists = reloadPlaylists;
   }
+
+  bool _playlistsApplyNow() => _canApplyPlaylists?.call() ?? false;
 
   /// Pull once at startup, before the services load, and write everything —
   /// live and deferred alike, since nothing has read the old values yet. A
@@ -169,6 +185,21 @@ class CloudSyncService {
     await _doPush();
   }
 
+  /// Manual "Check now": pull the latest household snapshot and push any local
+  /// change, even when this TV's content already matches its cursor. Unlike
+  /// [flush], this always asks the store, so a TV with no local edit still
+  /// picks up a playlist or setting changed on another TV.
+  Future<void> checkNow() async {
+    if (!isLinked) return;
+    if (_pushing) {
+      _checkQueued = true;
+      return;
+    }
+    _trailing?.cancel();
+    _trailing = null;
+    await _pullIdle();
+  }
+
   /// After a backup restore or device transfer replaces this TV's preferences,
   /// publish that snapshot as the newest household state. Without this, a
   /// restore that matches the old agreed values is reverted by the next pull,
@@ -208,6 +239,7 @@ class CloudSyncService {
 
   Future<void> _onTick() async {
     if (_pushing) return;
+    await _applyPendingPlaylistsIfAllowed();
     if (_replacePending ||
         !sameSnapshotContent(_buildOurs().values, _base.values)) {
       _schedulePush();
@@ -240,7 +272,10 @@ class CloudSyncService {
       }
     } finally {
       _pushing = false;
-      if (_pushQueued) {
+      if (_checkQueued) {
+        _checkQueued = false;
+        unawaited(_pullIdle());
+      } else if (_pushQueued) {
         _pushQueued = false;
         unawaited(_doPush());
       }
@@ -279,6 +314,9 @@ class CloudSyncService {
           if (_replacePending) return;
           continue;
         }
+        // A playlist list agreed earlier but held while something played is
+        // written and loaded here once nothing is playing.
+        await _applyPendingPlaylistsIfAllowed();
         // Nothing moved locally since the last agreement: skip the request
         // entirely, including the 304. A round that only adopts the store's
         // newer snapshot still resets the debounce, so a burst of remote-only
@@ -385,8 +423,14 @@ class CloudSyncService {
 
     final before = _storage.rawPreferences();
     final toWrite = <String, Object?>{};
+    final applyPlaylistsNow = !writeAll && _playlistsApplyNow();
+    bool writableNow(String key) =>
+        writeAll ||
+        syncAppliesLive(key) ||
+        (applyPlaylistsNow &&
+            transferBaseKey(key) == AppConstants.keyPlaylists);
     for (final entry in run.merged.values.entries) {
-      if (writeAll || syncAppliesLive(entry.key)) {
+      if (writableNow(entry.key)) {
         var value = entry.value;
         if (transferBaseKey(entry.key) == AppConstants.keyPlaylists) {
           value = restoreLocalPlaylistRuntime(value, before[entry.key]);
@@ -402,9 +446,14 @@ class CloudSyncService {
       for (final key in before.keys)
         if (isSyncedPreference(key) &&
             !run.merged.values.containsKey(key) &&
-            (writeAll || syncAppliesLive(key)))
+            writableNow(key))
           key,
     ];
+    final playlistsTouched = applyPlaylistsNow &&
+        (toWrite.keys.any(
+                (key) => transferBaseKey(key) == AppConstants.keyPlaylists) ||
+            toRemove.any(
+                (key) => transferBaseKey(key) == AppConstants.keyPlaylists));
     var touchedLive = false;
     if (toWrite.isNotEmpty || toRemove.isNotEmpty) {
       final written = await _storage.replaceRawPreferences(
@@ -450,8 +499,42 @@ class CloudSyncService {
     _applied = applied;
     if (shouldPersist) await _persistCursor();
 
+    if (playlistsTouched) await _reloadPlaylists?.call();
     if (touchedLive) await _applyLive();
     return run;
+  }
+
+  /// Write the agreed playlist list that was held while something played, now
+  /// that nothing is playing, and reload the playlist manager from storage.
+  /// Works offline: the list already lives in the cursor.
+  Future<bool> _applyPendingPlaylistsIfAllowed() async {
+    if (_replacePending || !_playlistsApplyNow()) return false;
+    const key = AppConstants.keyPlaylists;
+    final current = _storage.rawPreferences()[key];
+    final hasMerged = _base.values.containsKey(key);
+    if (!hasMerged && current == null) return false;
+    final value = hasMerged
+        ? restoreLocalPlaylistRuntime(_base.values[key], current)
+        : null;
+    if (_fingerprintOf(current) == _fingerprintOf(value)) return false;
+    await _storage.replaceRawPreferences(
+      value == null ? const <String, Object?>{} : {key: value},
+      remove: value == null ? const <String>[key] : const <String>[],
+    );
+    // Only this key moved: another local edit must still look like one on the
+    // next round so it is pushed instead of being overwritten by `_base`.
+    final applied = Map<String, String>.from(_applied);
+    final fingerprint =
+        _fingerprintOf(_storage.rawPreferences()[AppConstants.keyPlaylists]);
+    if (fingerprint == null) {
+      applied.remove(AppConstants.keyPlaylists);
+    } else {
+      applied[AppConstants.keyPlaylists] = fingerprint;
+    }
+    _applied = applied;
+    await _persistCursor();
+    await _reloadPlaylists?.call();
+    return true;
   }
 
   /// Our side of the merge: the agreed value everywhere the viewer has not

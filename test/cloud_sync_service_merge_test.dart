@@ -136,6 +136,18 @@ Future<SyncKeys> _link(StorageService storage, String server) async {
 SyncSnapshot _favs(List<String> values) =>
     SyncSnapshot(values: {AppConstants.keyFavorites: values});
 
+String _playlistsJson(List<String> names) => jsonEncode([
+      for (var i = 0; i < names.length; i += 1)
+        {
+          'id': 'p${i + 1}',
+          'name': names[i],
+          'mode': 'm3u',
+          'm3uUrl': 'https://example.test/p${i + 1}.m3u',
+          'sortOrder': i,
+          'createdAt': '2026-01-01T00:00:00.000',
+        },
+    ]);
+
 Future<SyncRemote> _read(SyncKeys keys, String server) async {
   final client = SyncClient(base: server);
   try {
@@ -584,5 +596,123 @@ void main() {
     expect(saved.single['activeConnections'], 7,
         reason: 'local connection metadata is kept when the remote edit lands');
     expect(saved.single['lastWorkingServer'], 'https://example.test');
+  });
+
+  test('Check now pulls a playlist added on another TV and applies it idle',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    await a.replaceRawPreferences(
+      {AppConstants.keyPlaylists: _playlistsJson(['Main'])},
+      remove: const [],
+    );
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+    syncA.stop();
+
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(store.base);
+    final syncB = CloudSyncService(b);
+    await syncB.syncBeforeLoad();
+    var reloads = 0;
+    syncB.attachLive(
+      canApplyPlaylists: () => true,
+      reloadPlaylists: () async => reloads += 1,
+    );
+    expect(b.getPlaylists().map((p) => p.id), ['p1']);
+
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await a.replaceRawPreferences(
+      {AppConstants.keyPlaylists: _playlistsJson(['Main', 'New'])},
+      remove: const [],
+    );
+    await syncA.flush();
+    syncA.stop();
+
+    // TV B has no local edit of its own: Check now must still ask the store.
+    await syncB.checkNow();
+    expect(syncB.lastFailure, isNull);
+    expect(b.getPlaylists().map((p) => p.id), ['p1', 'p2'],
+        reason: 'the new playlist lands without restarting the app');
+    expect(reloads, 1, reason: 'the playlist sessions reload from storage');
+    syncB.stop();
+  });
+
+  test('a playlist that arrives while a stream runs applies once idle',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    await a.replaceRawPreferences(
+      {AppConstants.keyPlaylists: _playlistsJson(['Main'])},
+      remove: const [],
+    );
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(store.base);
+    final syncB = CloudSyncService(b);
+    await syncB.syncBeforeLoad();
+    var playing = true;
+    var reloads = 0;
+    syncB.attachLive(
+      canApplyPlaylists: () => !playing,
+      reloadPlaylists: () async => reloads += 1,
+    );
+
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await a.replaceRawPreferences(
+      {AppConstants.keyPlaylists: _playlistsJson(['Main', 'New'])},
+      remove: const [],
+    );
+    await syncA.flush();
+    syncA.stop();
+
+    await syncB.checkNow();
+    expect(b.getPlaylists().map((p) => p.id), ['p1'],
+        reason: 'a playlist list never swaps under a playing stream');
+    expect(reloads, 0);
+
+    playing = false;
+    await syncB.flush();
+    expect(b.getPlaylists().map((p) => p.id), ['p1', 'p2'],
+        reason: 'once nothing plays, the agreed playlist list is written');
+    expect(reloads, 1);
+    syncB.stop();
+  });
+
+  test('joining a household while idle loads its playlists at once',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    await a.replaceRawPreferences(
+      {AppConstants.keyPlaylists: _playlistsJson(['Main', 'New'])},
+      remove: const [],
+    );
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+    syncA.stop();
+
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(store.base);
+    final syncB = CloudSyncService(b);
+    var reloads = 0;
+    syncB.attachLive(
+      canApplyPlaylists: () => true,
+      reloadPlaylists: () async => reloads += 1,
+    );
+    await syncB.joinHousehold();
+    expect(b.getPlaylists().map((p) => p.id), ['p1', 'p2']);
+    expect(reloads, 1);
+    syncB.stop();
   });
 }

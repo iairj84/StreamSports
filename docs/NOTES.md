@@ -3041,3 +3041,23 @@ returns `false` when the deadline already passed, and the cursor is only stored
 after a completed apply. Once a preference write starts it finishes, so a timeout
 cannot split one configuration across old and new values. A `304` also skips
 cursor persistence now, so a quiet run does not rewrite preferences every minute.
+
+## Household playlists arrive without a restart (2026-12-16)
+
+Adding a playlist on one TV did not show up on another running TV. Two causes
+stacked up. First, the Sync screen's Check now called `flush()`, which skips
+the network when this TV has no local edit of its own; a TV whose content
+already matched its cursor never asked the store, so it could not pull the new
+playlist. Second, even a pull that did reach the store merged the playlist into
+the cursor and held it as a deferred key until the next launch, and the screen
+still said it matched the household.
+
+Check now now runs an idle pull that always asks the store (conditional on the
+cursor version) and merges both directions. Playlists are written and the
+playlist sessions are reloaded as soon as nothing is playing and no playlist
+operation is in flight, including on join and on an idle tick; a list written
+this way is also applied from the cursor when offline. While a stream plays the
+list waits and is applied by the next tick, player-exit flush or launch, so a
+playing stream is never swapped underneath. Settings and sports picks still
+wait for the next launch, as before.
+

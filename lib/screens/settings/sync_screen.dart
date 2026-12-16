@@ -405,7 +405,7 @@ class _SyncScreenState extends State<SyncScreen> {
       _notice = null;
     });
     try {
-      await _sync.flush();
+      await _sync.checkNow();
       await _refreshDevices();
       final failure = _sync.lastFailure;
       if (mounted) {
@@ -524,7 +524,7 @@ class _SyncScreenState extends State<SyncScreen> {
           Padding(
             padding: const EdgeInsets.all(16),
             child: Text(
-              tr('Favorites, sports picks, channel names and settings follow the household. No account — one TV shows a code, the others type it. Point your phone camera at the code to copy it or send it to someone near the other TV. Playlists join in at the next launch so nothing interrupts what is playing.'),
+              tr('Favorites, sports picks, channel names and settings follow the household. No account — one TV shows a code, the others type it. Point your phone camera at the code to copy it or send it to someone near the other TV. Playlists join as soon as nothing is playing, so nothing interrupts what is playing.'),
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),
