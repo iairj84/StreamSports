@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.193 — 16 December 2026
+
+- Running TVs now pick up household changes while they stay open: an idle minute asks for changes and downloads nothing when the household is unchanged.
+- The sync service no longer writes its database on routine reads, so open TVs cost less.
+- Creating a household sync now succeeds or fails as one step, so a failed attempt can be retried instead of leaving a broken sync.
+- A slow connection at startup can no longer change settings after the app has started.
+
 ## 0.2.192 — 16 December 2026
 
 - This build is ready for the new sync guard: old app versions can still read the household, but cannot replace or delete its settings once the guard is turned on.
