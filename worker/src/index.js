@@ -27,6 +27,8 @@ const LINK_TTL = 10 * 60;
 const PICKUP_TTL = 5 * 60;
 const PICKUP_MAX_BYTES = 64;
 const MAX_DEVICES = 10;
+/** Snapshot writes and deletes require this client protocol or newer. */
+const PROTOCOL = 2;
 /** A device's own name, sealed on the device: base64url, no padding. */
 const NAME_MAX_BYTES = 512;
 const NAME_RE = /^[A-Za-z0-9_-]{16,512}$/;
@@ -99,6 +101,12 @@ function parseIfMatch(request) {
 function deviceHeader(request) {
   const raw = (request.headers.get('x-sync-device') || '').trim();
   return DEVICE_RE.test(raw) ? raw : null;
+}
+
+function protocolOf(request) {
+  const raw = (request.headers.get('x-sync-protocol') || '').trim();
+  const value = Number(raw);
+  return Number.isInteger(value) ? value : 0;
 }
 
 async function readBody(request, max) {
@@ -191,6 +199,13 @@ async function dropSync(env, id) {
 async function handleSync(request, env, id, now) {
   const token = (request.headers.get('x-sync-token') || '').trim();
   if (!TOKEN_RE.test(token)) return fail(403, 'token');
+  // Old app builds still have merge and restore bugs that can overwrite newer
+  // household settings. Let them read, but refuse snapshot writes and deletes
+  // until they update. Device slot cleanup stays allowed.
+  if ((request.method === 'PUT' || request.method === 'DELETE') &&
+      protocolOf(request) < PROTOCOL) {
+    return fail(426, 'upgrade');
+  }
   const hashedToken = await sha256Hex(token);
   const row = await loadRow(env, id);
 

@@ -27,6 +27,10 @@ enum SyncFailure {
   /// Reset from another TV. The old id stays refused for 30 days.
   revoked,
 
+  /// This app build is older than the store allows to write. Reading still
+  /// works; updating the app restores syncing.
+  upgrade,
+
   /// Every TV this sync allows already has a slot. The cap is the store's and
   /// can change there, so no number is named here.
   deviceLimit,
@@ -69,6 +73,9 @@ class SyncException implements Exception {
         SyncFailure.revoked =>
           'Sync was reset on another TV. Link this TV again to join the new '
               'sync.',
+        SyncFailure.upgrade =>
+          'This TV needs an app update before it can change the household sync. '
+              'Its current settings are safe.',
         SyncFailure.deviceLimit =>
           'This sync is full. Remove a TV on another TV, then try again.',
         SyncFailure.tooLarge =>
@@ -178,6 +185,10 @@ class SyncClient {
 
   /// Attempts at a write when other TVs keep winning the race.
   static const int maxAttempts = 3;
+
+  /// Sent with every sync request. The store refuses snapshot writes from
+  /// older builds so their merge bugs cannot overwrite a newer household.
+  static const int protocol = 2;
 
   final String _base;
   final http.Client _http;
@@ -531,6 +542,7 @@ class SyncClient {
   Map<String, String> _authHeaders(SyncKeys keys, String deviceId) => {
         'x-sync-token': keys.token,
         'x-sync-device': deviceId,
+        'x-sync-protocol': '$protocol',
       };
 
   Future<http.Response> _send(
@@ -563,6 +575,7 @@ class SyncClient {
       404 => SyncFailure.missing,
       410 => SyncFailure.revoked,
       413 => SyncFailure.tooLarge,
+      426 => SyncFailure.upgrade,
       // This client always sends a version when it writes; reaching here means
       // the store changed under it, which the next attempt resolves.
       428 => SyncFailure.server,

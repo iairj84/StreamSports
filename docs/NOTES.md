@@ -2969,3 +2969,9 @@ same replace path.
 
 A key missing from an old device's cursor is now stamped 0 (age unknown), so a
 stale local value cannot outrank the household just because that TV has it now.
+
+The store now refuses snapshot writes and deletes from clients that do not send
+`X-Sync-Protocol: 2`. Older builds can still read the household and free their
+own device slot, but their writes get `426` with `X-Sync-Error: upgrade`. This
+keeps an un-updated TV from overwriting newer settings with the old merge and
+restore bugs; it can be updated later without risking the household.

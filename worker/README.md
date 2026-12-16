@@ -26,13 +26,16 @@ the real Worker runtime with a local SQLite-backed D1.
 ## API
 
 All `/api/sync/<id>` calls send `X-Sync-Token` (a hashed write token) and, from a
-paired TV, `X-Sync-Device` (a random per-device id, 8–64 chars).
+paired TV, `X-Sync-Device` (a random per-device id, 8–64 chars). Snapshot writes
+and deletes also send `X-Sync-Protocol: 2`; older builds can still read and free
+their own slot, but get `426` with `X-Sync-Error: upgrade` on snapshot writes so
+their old merge bugs cannot overwrite a newer household.
 
 | Call | Result |
 | --- | --- |
 | `GET /api/sync/<id>` | `200` + body + `ETag: "<version>"`, `304` on `If-None-Match`, `404` before the first push, `410` after a reset |
-| `PUT /api/sync/<id>` | `If-Match: "<version>"` (`"0"` creates) → `204` + new `ETag`; `412` when another device wrote first, `413` over 4 MB, `403` wrong token, `428` without a version |
-| `DELETE /api/sync/<id>` | `204` removes the snapshot and its row |
+| `PUT /api/sync/<id>` | `If-Match: "<version>"` (`"0"` creates) → `204` + new `ETag`; `412` when another device wrote first, `413` over 4 MB, `403` wrong token, `426` old client protocol, `428` without a version |
+| `DELETE /api/sync/<id>` | `204` removes the snapshot and its row; `426` old client protocol |
 | `DELETE /api/sync/<id>/device` | `204` frees this device's slot |
 | `GET /api/sync/<id>/devices` | live slots, with `you` on the caller's own |
 | `PUT` / `GET /api/link/<id>` | a 10-minute, single-use link code envelope |

@@ -10,6 +10,7 @@ import 'dart:math';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:nox_iptv/services/sync_client.dart';
 import 'package:nox_iptv/services/sync_crypto.dart';
 import 'package:nox_iptv/services/sync_merge.dart';
@@ -87,6 +88,49 @@ void main() {
           slot: 'aaaaaaaaaaaa', sealed: 'not-a-blob', key: keys.key),
       isNull,
     );
+  });
+
+  test('sync writes carry the current protocol header', () async {
+    final keys = await SyncKeys.generate();
+    http.Request? write;
+    final client = SyncClient(
+      base: 'http://example.test',
+      httpClient: MockClient((request) async {
+        if (request.method == 'GET') return http.Response('', 404);
+        write = request;
+        return http.Response('', 204, headers: {'etag': '"1"'});
+      }),
+    );
+    await client.sync(
+      keys: keys,
+      deviceId: _device(),
+      local: _favourites(['tsn']),
+      base: _empty,
+    );
+    client.close();
+    expect(write?.headers['x-sync-protocol'], '${SyncClient.protocol}');
+  });
+
+  test('a 426 asks for an app update', () async {
+    final keys = await SyncKeys.generate();
+    final client = SyncClient(
+      base: 'http://example.test',
+      httpClient: MockClient((request) async {
+        if (request.method == 'GET') return http.Response('', 404);
+        return http.Response('', 426, headers: {'x-sync-error': 'upgrade'});
+      }),
+    );
+    await expectLater(
+      client.sync(
+        keys: keys,
+        deviceId: _device(),
+        local: _favourites(['tsn']),
+        base: _empty,
+      ),
+      throwsA(isA<SyncException>()
+          .having((e) => e.failure, 'failure', SyncFailure.upgrade)),
+    );
+    client.close();
   });
 
   final base = Platform.environment['SYNC_BASE'];

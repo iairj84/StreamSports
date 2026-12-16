@@ -17,7 +17,7 @@ const newToken = () => rand(40);
 const newDevice = () => rand(16);
 
 function headers(token, extra = {}) {
-  return { 'x-sync-token': token, ...extra };
+  return { 'x-sync-token': token, 'x-sync-protocol': '2', ...extra };
 }
 
 async function create(id, token, body, device) {
@@ -66,6 +66,44 @@ test('create, read back, and the version advances', async () => {
   assert.equal(updated.status, 204);
   assert.equal(updated.headers.get('etag'), '"2"');
   assert.equal(await (await get(id, token)).text(), 'second');
+});
+
+test('an old client can read but cannot write or delete the snapshot', async () => {
+  const id = newId();
+  const token = newToken();
+  await create(id, token, new TextEncoder().encode('current'));
+
+  const oldPut = await fetch(`${BASE}/api/sync/${id}`, {
+    method: 'PUT',
+    headers: {
+      'x-sync-token': token,
+      'if-match': '"1"',
+      'content-type': 'application/octet-stream',
+    },
+    body: new TextEncoder().encode('old'),
+  });
+  assert.equal(oldPut.status, 426);
+  assert.equal(oldPut.headers.get('x-sync-error'), 'upgrade');
+  assert.equal(await (await get(id, token)).text(), 'current');
+
+  const oldReset = await fetch(`${BASE}/api/sync/${id}`, {
+    method: 'PUT',
+    headers: {
+      'x-sync-token': token,
+      'if-match': '"1"',
+      'x-sync-revoke': '1',
+    },
+    body: new Uint8Array(0),
+  });
+  assert.equal(oldReset.status, 426);
+  assert.equal((await get(id, token)).status, 200);
+
+  const oldDelete = await fetch(`${BASE}/api/sync/${id}`, {
+    method: 'DELETE',
+    headers: { 'x-sync-token': token },
+  });
+  assert.equal(oldDelete.status, 426);
+  assert.equal((await get(id, token)).status, 200);
 });
 
 test('a stale If-Match is 412 and changes nothing', async () => {
