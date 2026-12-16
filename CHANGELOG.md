@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.191 — 16 December 2026
+
+- Adding a TV to sync no longer lets its old settings overwrite the household.
+- Restoring a backup on a synced TV now asks first: stop sync and restore only this TV, or restore and replace the household.
+- Sync now merges channel names, EPG overrides, channel links, hidden groups per content type, and per-playlist settings correctly instead of wiping or reverting them.
+- Playlist connection details stay on each TV and no longer cause sync conflicts or revert playlist edits.
+- A device with an old sync record no longer overwrites newer household settings it has never seen.
+
 ## 0.2.190 — 16 December 2026
 
 - Large playlists and TV guides now load much faster: a 50,000-channel playlist and a 168,000-programme guide refresh finish in about a third of the time, and the screen stays responsive while they load.
