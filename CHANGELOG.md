@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.194 — 16 December 2026
+
+- The Sports hub guide scan builds its title dictionary in one reusable worker instead of spawning a new isolate for every batch, which shortens the first scan of a large guide.
+- Guide searches stay exact while the dictionary builds, and a failed encoding worker falls back to local work instead of blocking the scan.
+
 ## 0.2.193 — 16 December 2026
 
 - Running TVs now pick up household changes while they stay open: an idle minute asks for changes and downloads nothing when the household is unchanged.
