@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:isolate';
 import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 import '../utils/sports_language.dart';
@@ -8,10 +10,19 @@ import 'sports_title_filter.dart';
 /// verifies every candidate. Pending/native titles always take the exact path.
 /// Failure must never enter the guide database's destructive recovery path.
 class SportsGuideSearchIndex {
+  SportsGuideSearchIndex({@visibleForTesting TitleBatchEncoder? encodeBatch})
+      : _encodeBatch = encodeBatch;
+
   Future<void>? _maintenance;
   final _titleFilter = SportsTitleFilter();
+  final TitleBatchEncoder? _encodeBatch;
+  _EncodeWorker? _encoder;
 
-  void dispose() => _titleFilter.dispose();
+  void dispose() {
+    _titleFilter.dispose();
+    _encoder?.dispose();
+    _encoder = null;
+  }
 
   /// Exact verification for scoped programme batches uses the same worker as
   /// dictionary candidates, including its bounded language cache and fallback.
@@ -104,11 +115,36 @@ class SportsGuideSearchIndex {
       }
       // A bounded batch limits worker memory and each write transaction. New
       // titles are searchable immediately, before their derived tokens exist.
+      // One persistent worker encodes every batch: spawning an isolate per
+      // batch cost seconds per hundred thousand titles on slow TVs.
+      const batchSize = 1024;
       while (cancelled?.call() != true) {
         final rows = await db.rawQuery(
-            'SELECT id,title FROM sports_title_doc WHERE indexed=0 LIMIT 256');
+            'SELECT id,title FROM sports_title_doc WHERE indexed=0 LIMIT $batchSize');
         if (rows.isEmpty) break;
-        final encoded = await compute(_encodeTitles, rows);
+        List<(int, String, bool)> encoded;
+        try {
+          encoded = _encodeBatch != null
+              ? await _encodeBatch(rows)
+              : await (_encoder ??= _EncodeWorker()).encode(rows);
+        } catch (_) {
+          if (_encodeBatch == null) {
+            _encoder?.dispose();
+            _encoder = null;
+          }
+          // The dictionary is optional acceleration. A worker failure falls
+          // back to encoding locally in bounded slices rather than stalling.
+          encoded = [];
+          final slice = Stopwatch()..start();
+          for (final row in rows) {
+            encoded.add(_encodeTitle(row['id'] as int, row['title'] as String));
+            if (slice.elapsedMilliseconds >= 2) {
+              await Future<void>.delayed(Duration.zero);
+              if (cancelled?.call() == true) break;
+              slice.reset();
+            }
+          }
+        }
         if (cancelled?.call() == true) break;
         await db.transaction((txn) async {
           final batch = txn.batch();
@@ -122,7 +158,7 @@ class SportsGuideSearchIndex {
           }
           await batch.commit(noResult: true);
         });
-        indexed += rows.length;
+        indexed += encoded.length;
         await Future<void>.delayed(const Duration(milliseconds: 8));
       }
     } catch (_) {
@@ -283,16 +319,107 @@ class SportsGuideSearchIndex {
   }
 }
 
+typedef TitleBatchEncoder = Future<List<(int, String, bool)>> Function(
+    List<Map<String, Object?>> rows);
+
 final _nonAscii = RegExp(r'[^\x00-\x7f]');
 String _gram(String text, int at) =>
     'g${text.codeUnitAt(at).toRadixString(16).padLeft(2, '0')}'
     '${text.codeUnitAt(at + 1).toRadixString(16).padLeft(2, '0')}'
     '${text.codeUnitAt(at + 2).toRadixString(16).padLeft(2, '0')}';
 
-List<(int, String, bool)> _encodeTitles(List<Map<String, Object?>> rows) => [
-      for (final row in rows)
-        _encodeTitle(row['id'] as int, row['title'] as String)
+/// Keeps one isolate alive across dictionary batches. Reuses the same title
+/// encoder on every batch instead of spawning one isolate per batch.
+class _EncodeWorker {
+  _EncodeWorker() {
+    unawaited(_ready.future.then<void>((_) {}, onError: (Object _) {}));
+    _messages.listen((dynamic message) {
+      if (_closed) return;
+      if (message is SendPort) {
+        if (!_ready.isCompleted) _ready.complete(message);
+      } else if (message is (int, List<(int, String, bool)>)) {
+        _pending.remove(message.$1)?.complete(message.$2);
+      }
+    });
+    _errors.listen((_) => _stop());
+    unawaited(Isolate.spawn(_encodeTitlesWorker, _messages.sendPort,
+            onError: _errors.sendPort,
+            onExit: _errors.sendPort,
+            debugName: 'Guide title encoding')
+        .then<void>((isolate) {
+      if (_closed) {
+        isolate.kill(priority: Isolate.immediate);
+      } else {
+        _isolate = isolate;
+      }
+    }, onError: (Object _) => _stop()));
+  }
+
+  final _messages = ReceivePort();
+  final _errors = ReceivePort();
+  final _ready = Completer<SendPort>();
+  final _pending = <int, Completer<List<(int, String, bool)>>>{};
+  Isolate? _isolate;
+  bool _closed = false, _stopped = false;
+  int _sequence = 0;
+  Timer? _idle;
+
+  Future<List<(int, String, bool)>> encode(
+      List<Map<String, Object?>> rows) async {
+    _idle?.cancel();
+    _idle = null;
+    try {
+      final send = await _ready.future.timeout(const Duration(seconds: 10));
+      if (_closed) throw StateError('Title encoder closed');
+      final id = ++_sequence;
+      final done = Completer<List<(int, String, bool)>>();
+      _pending[id] = done;
+      send.send((
+        id,
+        [for (final row in rows) (row['id'] as int, row['title'] as String)]
+      ));
+      return await done.future.timeout(const Duration(seconds: 30));
+    } finally {
+      if (!_closed && _pending.isEmpty) {
+        _idle = Timer(const Duration(seconds: 30), _stop);
+      }
+    }
+  }
+
+  void dispose() {
+    _closed = true;
+    _stop();
+  }
+
+  void _stop() {
+    if (_stopped) return;
+    _stopped = true;
+    _idle?.cancel();
+    _idle = null;
+    _isolate?.kill(priority: Isolate.immediate);
+    _isolate = null;
+    _messages.close();
+    _errors.close();
+    final error = StateError('Title encoder unavailable');
+    if (!_ready.isCompleted) _ready.completeError(error);
+    for (final done in _pending.values) {
+      done.completeError(error);
+    }
+    _pending.clear();
+  }
+}
+
+void _encodeTitlesWorker(SendPort reply) {
+  final receive = ReceivePort();
+  reply.send(receive.sendPort);
+  receive.listen((dynamic message) {
+    final (id, rows) = message as (int, List<(int, String)>);
+    final out = <(int, String, bool)>[
+      for (final row in rows) _encodeTitle(row.$1, row.$2)
     ];
+    reply.send((id, out));
+  });
+}
 
 (int, String, bool) _encodeTitle(int id, String title) {
   // Keep Unicode regex case folding and unusual/oversized titles exact.

@@ -2925,6 +2925,43 @@ The lock lives in the slot row the store already keeps, and only a device with
 a slot on the sync may name one, so a leaked write token alone cannot rename
 anything.
 
+## The sports guide title dictionary builds in one worker (2026-12-16)
+
+The Sports hub's guide scan runs title queries through the optional title
+dictionary (`SportsGuideSearchIndex`). On a slow TV with a large guide, that
+dictionary build was a major part of the wait: `maintain` called `compute()`
+for every 256-title batch, which spawns a new isolate per batch on Android. A
+synthetic guide with 100,000 distinct titles spent about 10.9 s on the desktop
+benchmark, roughly half of it spawning 391 isolates. The build now uses one
+persistent encoding isolate with 1024-title batches, which brings the same
+benchmark to about 5.5 s (encoding itself is about 1.9 s). The worker is
+released after 30 s idle and recreated on the next build; a worker failure
+falls back to local encoding in yielding slices so the optional index can
+never block or lose the exact search path.
+
+The wait matters beyond the build itself. Titles that are not yet encoded take
+`fallback=1` in the candidate query, so every guide scan during the build
+verifies all pending titles through the exact title matcher. Halving the
+build shortens that window, and the build is only scheduled after the first
+painted frame and after a guide refresh's reload settles, as before.
+
+These numbers are desktop JIT measurements on a synthetic guide, not device
+timings.
+
+A profile build on the `vinoteca-test` x86_64 emulator (software GPU) measured
+the same path with a synthetic guide of 8,000 channels and 96,000 programmes
+(38,408 distinct titles, sports fixture titles repeated heavily) and 40 events.
+With the title dictionary cold, the guide scan took 33.6 s: channel index
+0.2 s, guide snapshot sync 7.0 s (6.4 s of it `sportsGuideSlice`), and
+matching 26.4 s. The dictionary build took 21.9 s in the background; the first
+title query took 8.5 s while its titles were pending and the second took 1.7 s
+once indexed. Discovery ran beside these and finished at 14.9 s, with a second
+5.3 s slice read and 2.2 s in `guideEvents`. With the dictionary warm, the
+same scan took 10.5 s: snapshot sync 1.7 s (1.0 s slice), title query 1.3 s,
+matching worker call 5.9 s, discovery 4.6 s. The setup that seeded the 96,000
+rows took about 30 s before the scan and is not included. This is an emulator
+run with a synthetic guide, not a physical TV measurement.
+
 ## Large playlists and guides load without a parser rewrite (2026-12-16)
 
 A benchmark on synthetic large inputs (50,000-channel M3U, 168,000-programme

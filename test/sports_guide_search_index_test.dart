@@ -383,6 +383,82 @@ void main() {
     });
   }
 
+  test('persistent title encoder covers every batch and keeps exact matches',
+      () async {
+    index.dispose();
+    index = SportsGuideSearchIndex();
+    final titles = [
+      for (var i = 0; i < 2500; i++)
+        switch (i % 4) {
+          0 => 'Tennis match $i',
+          1 => 'Football fixture $i',
+          2 => 'Evening programme $i',
+          _ => 'Fútbol: Atlético $i',
+        },
+      'テニス 特別',
+      'Tennis ${'x' * 1100}',
+    ];
+    final batch = db.batch();
+    for (var i = 0; i < titles.length; i++) {
+      batch.rawInsert('INSERT INTO programme VALUES (?,?)', ['$i', titles[i]]);
+    }
+    await batch.commit(noResult: true);
+    await index.maintain(db);
+    expect(
+        Sqflite.firstIntValue(await db
+            .rawQuery('SELECT COUNT(*) FROM sports_title_doc WHERE indexed=0')),
+        0);
+    final fallbackTitles = titles
+        .where((title) =>
+            RegExp(r'[^\x00-\x7f]').hasMatch(title) || title.length > 1024)
+        .length;
+    expect(fallbackTitles, 627);
+    expect(
+        Sqflite.firstIntValue(await db
+            .rawQuery('SELECT COUNT(*) FROM sports_title_doc WHERE fallback=1')),
+        fallbackTitles);
+    // A fresh instance reads only what the encoder wrote for every batch.
+    index.dispose();
+    index = SportsGuideSearchIndex();
+    for (final terms in [
+      ['tennis'],
+      ['football', 'evening'],
+      ['fútbol', 'atlético'],
+      ['テニス'],
+      ['missing'],
+    ]) {
+      final expected = titles
+          .where((title) => SportsTitleMatcher(terms).matches(title))
+          .toSet();
+      expect(await search(terms), expected, reason: terms.toString());
+    }
+  });
+
+  test('title encoder failure falls back to local encoding for every batch',
+      () async {
+    index.dispose();
+    var attempts = 0;
+    index = SportsGuideSearchIndex(encodeBatch: (rows) async {
+      attempts++;
+      throw StateError('Injected title encoder failure');
+    });
+    final titles = [for (var i = 0; i < 1500; i++) 'Tennis fallback $i'];
+    final batch = db.batch();
+    for (var i = 0; i < titles.length; i++) {
+      batch.rawInsert('INSERT INTO programme VALUES (?,?)', ['$i', titles[i]]);
+    }
+    await batch.commit(noResult: true);
+    await index.maintain(db);
+    expect(attempts, 2);
+    expect(
+        Sqflite.firstIntValue(await db
+            .rawQuery('SELECT COUNT(*) FROM sports_title_doc WHERE indexed=0')),
+        0);
+    expect(await search(['tennis']), titles.toSet());
+    expect(await search(['fallback', 'absent']), titles.toSet());
+    expect(await search(['missing']), isEmpty);
+  });
+
   test('interrupted token work leaves pending titles searchable and resumes',
       () async {
     final titles = List.generate(600, (i) => 'Tennis match $i');
