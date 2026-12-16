@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.195 — 16 December 2026
+
+- A playlist added on one TV now reaches the other TVs without restarting the app:
+- Check now on the Sync screen always asks the store and pulls the latest household changes, even when this TV has no edit of its own to send.
+- A synced playlist list is written and the playlists reload as soon as nothing is playing, including when a TV joins the sync. While a stream runs, the list waits so playback is not interrupted.
+- The Sync screen now says playlists join as soon as nothing is playing, instead of at the next launch.
+
 ## 0.2.194 — 16 December 2026
 
 - The Sports hub guide scan builds its title dictionary in one reusable worker instead of spawning a new isolate for every batch, which shortens the first scan of a large guide.
