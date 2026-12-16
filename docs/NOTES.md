@@ -2949,3 +2949,23 @@ measured separately and was faster, but after these Dart fixes it would save
 only a few hundred milliseconds on a full refresh while adding FFI and native
 build complexity, so it was not adopted. These are desktop JIT numbers; phone
 release timings were not measured.
+
+## Old devices and backup restores cannot overwrite the household (2026-12-16)
+
+Adding a TV mid-session used to write the merged playlists and settings into
+storage while the running services still held the joining TV's old values.
+Those services could save the old values back, and the next sync pushed them as
+fresh edits over the household. Joining now applies only live keys and leaves
+playlists and settings for the next launch, so the old in-memory values match
+what the cursor recorded and are not pushed.
+
+A backup restore on a linked TV had the opposite problem: a restored copy that
+matched the old agreed values looked unchanged and was reverted by the next
+pull, while a differing copy looked like a local edit and could replace the
+household. Restore now asks first: stop sync and restore only this TV, or
+restore and replace the household. The replace path uploads the restored
+snapshot as the newest state instead of merging it. Device transfer uses the
+same replace path.
+
+A key missing from an old device's cursor is now stamped 0 (age unknown), so a
+stale local value cannot outrank the household just because that TV has it now.

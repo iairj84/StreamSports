@@ -250,4 +250,138 @@ void main() {
     final favourites = (result.values[key]! as List).cast<String>();
     expect(favourites, containsAll(['mine', 'theirs']));
   });
+
+  test('channel names merge per channel instead of wiping the map', () {
+    const key = '${AppConstants.keyChannelNames}_p1';
+    expect(defaultSyncKeyKind(key), SyncKeyKind.jsonMap);
+    final base = jsonEncode({'a': 'A', 'b': 'B'});
+    final ours = jsonEncode({'a': 'A1', 'b': 'B'});
+    final theirs = jsonEncode({'a': 'A', 'b': 'B1', 'c': 'C'});
+    final result = merge({key: base}, {key: ours}, {key: theirs});
+    final merged = jsonDecode(result.values[key]! as String) as Map;
+    expect(merged, {'a': 'A1', 'b': 'B1', 'c': 'C'});
+    expect(result.conflicts, isEmpty);
+  });
+
+  test('a channel name removed on one side stays removed', () {
+    const key = '${AppConstants.keyChannelNames}_p1';
+    final base = jsonEncode({'a': 'A', 'b': 'B'});
+    final ours = jsonEncode({'a': 'A'});
+    final result = merge({key: base}, {key: ours}, {key: base});
+    expect(jsonDecode(result.values[key]! as String), {'a': 'A'});
+  });
+
+  test('per-playlist hidden groups merge as a set, not one whole list', () {
+    const key = '${AppConstants.keyHiddenGroups}_p1';
+    expect(defaultSyncKeyKind(key), SyncKeyKind.setOfStrings);
+    final result = merge(
+      {key: ['News', 'Sports']},
+      {key: ['News', 'Sports', 'Kids']},
+      {key: ['News', 'Movies']},
+    );
+    final merged = (result.values[key]! as List).cast<String>();
+    expect(merged, containsAll(['News', 'Kids', 'Movies']));
+    expect(merged, isNot(contains('Sports')));
+  });
+
+  test('per-playlist group order is an ordered list, not a scalar', () {
+    const key = '${AppConstants.keyGroupOrder}_tv_p1';
+    expect(defaultSyncKeyKind(key), SyncKeyKind.orderedList);
+    final result = merge(
+      {key: ['one', 'two']},
+      {key: ['two', 'one']},
+      {key: ['one', 'two', 'three']},
+      oursStamps: {key: 100},
+      theirsStamps: {key: 300},
+    );
+    expect(result.values[key], ['one', 'two', 'three']);
+  });
+
+  test('EPG overrides and channel links merge per channel', () {
+    const epg = '${AppConstants.keyEpgIdOverrides}_p1';
+    const links = '${AppConstants.keyChannelLinks}_p1';
+    expect(defaultSyncKeyKind(epg), SyncKeyKind.jsonMap);
+    expect(defaultSyncKeyKind(links), SyncKeyKind.jsonMap);
+    final epgBase = jsonEncode({'a': 'x'});
+    final epgOurs = jsonEncode({'a': 'x', 'b': 'y'});
+    final epgTheirs = jsonEncode({'a': 'x', 'c': 'z'});
+    final linkBase = jsonEncode({
+      'a': {'playlistId': 'p1', 'rawId': '1'},
+    });
+    final linkOurs = jsonEncode({
+      'a': {'playlistId': 'p1', 'rawId': '1'},
+      'b': {'playlistId': 'p2', 'rawId': '2'},
+    });
+    final linkTheirs = jsonEncode({
+      'a': {'playlistId': 'p1', 'rawId': '1'},
+      'c': {'playlistId': 'p3', 'rawId': '3'},
+    });
+    final result = merge(
+      {epg: epgBase, links: linkBase},
+      {epg: epgOurs, links: linkOurs},
+      {epg: epgTheirs, links: linkTheirs},
+    );
+    expect(jsonDecode(result.values[epg]! as String),
+        {'a': 'x', 'b': 'y', 'c': 'z'});
+    final mergedLinks = jsonDecode(result.values[links]! as String) as Map;
+    expect(mergedLinks.keys, containsAll(['a', 'b', 'c']));
+  });
+
+  test('hidden groups per content type merge each list as a set', () {
+    const key = 'hidden_groups_by_type_p1';
+    expect(defaultSyncKeyKind(key), SyncKeyKind.jsonListMap);
+    final base = jsonEncode({'tv': ['News'], 'vod': ['Films']});
+    final ours = jsonEncode({'tv': ['News', 'Sports'], 'vod': ['Films']});
+    final theirs = jsonEncode({'tv': ['News', 'Kids'], 'vod': ['Films']});
+    final result = merge({key: base}, {key: ours}, {key: theirs});
+    final merged = jsonDecode(result.values[key]! as String) as Map;
+    expect(merged['tv'], containsAll(['News', 'Sports', 'Kids']));
+    expect(merged['vod'], ['Films']);
+  });
+
+  test('playlist connection metadata is not synced and does not cause conflicts',
+      () {
+    const key = AppConstants.keyPlaylists;
+    final base = jsonEncode([
+      {
+        'id': 'p1',
+        'name': 'Main',
+        'activeConnections': 1,
+        'lastWorkingServer': 'a',
+      },
+    ]);
+    final ours = jsonEncode([
+      {
+        'id': 'p1',
+        'name': 'Living room',
+        'activeConnections': 2,
+        'lastWorkingServer': 'b',
+      },
+    ]);
+    final theirs = jsonEncode([
+      {
+        'id': 'p1',
+        'name': 'Main',
+        'activeConnections': 3,
+        'lastWorkingServer': 'c',
+      },
+    ]);
+    final normalizedBase = normalizeSyncedValue(key, base);
+    final normalizedOurs = normalizeSyncedValue(key, ours);
+    final normalizedTheirs = normalizeSyncedValue(key, theirs);
+    final result = merge(
+      {key: normalizedBase},
+      {key: normalizedOurs},
+      {key: normalizedTheirs},
+    );
+    final merged = jsonDecode(result.values[key]! as String) as List;
+    expect(merged.single['name'], 'Living room');
+    expect(merged.single.containsKey('activeConnections'), isFalse);
+    expect(result.conflicts, isEmpty);
+    final restored = jsonDecode(
+        restoreLocalPlaylistRuntime(result.values[key], ours) as String) as List;
+    expect(restored.single['name'], 'Living room');
+    expect(restored.single['activeConnections'], 2);
+    expect(restored.single['lastWorkingServer'], 'b');
+  });
 }

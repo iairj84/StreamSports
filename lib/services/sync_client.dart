@@ -200,6 +200,7 @@ class SyncClient {
     SyncKeyKind Function(String key)? kindOf,
     String appVersion = '',
     String? deviceName,
+    bool replace = false,
   }) async {
     // Sealed once per round: the store keeps it on this device's slot, so the
     // other devices see a name without this one ever opening the Sync screen.
@@ -207,7 +208,7 @@ class SyncClient {
         ? null
         : await SyncSlotName.seal(
             slot: slotPrefixOf(deviceId), name: deviceName, key: keys.key);
-    final dirty = !sameSnapshotContent(local.values, base.values);
+    final dirty = replace || !sameSnapshotContent(local.values, base.values);
     var currentVersion = version;
     var currentBase = base;
 
@@ -235,29 +236,44 @@ class SyncClient {
         );
       }
 
-      final merged = mergeSyncSnapshots(
-        base: currentBase,
-        ours: local,
-        theirs: remote.snapshot,
-        kindOf: kindOf,
-      );
+      final merged = replace
+          ? SyncMergeResult(
+              values: local.values,
+              stamps: local.stamps,
+              conflicts: const [],
+            )
+          : mergeSyncSnapshots(
+              base: currentBase,
+              ours: local,
+              theirs: remote.snapshot,
+              kindOf: kindOf,
+            );
       // The merge carries the winning side's stamp; a key that never had one is
       // stamped now, on its first upload, so the next conflict has something to
       // compare.
+      final mergedValues = {
+        for (final entry in merged.values.entries)
+          entry.key: normalizeSyncedValue(entry.key, entry.value),
+      };
       final stamps = _stampsWith(merged, now: DateTime.now().millisecondsSinceEpoch);
+      final stamped = SyncMergeResult(
+        values: mergedValues,
+        stamps: stamps,
+        conflicts: merged.conflicts,
+      );
       final payload = SyncPayload.fromSnapshot(
-        SyncSnapshot(values: merged.values, stamps: stamps),
+        SyncSnapshot(values: stamped.values, stamps: stamped.stamps),
         syncId: keys.id,
         appVersion: appVersion,
       );
 
-      if (remote.exists && sameSnapshotContent(merged.values, remote.snapshot.values)) {
+      if (remote.exists && sameSnapshotContent(stamped.values, remote.snapshot.values)) {
         // Converged already: adopting theirs is enough, no write needed.
         return SyncRun(
-          merged: merged,
+          merged: stamped,
           version: remote.version,
           uploaded: false,
-          changed: !sameSnapshotContent(merged.values, local.values),
+          changed: !sameSnapshotContent(stamped.values, local.values),
           payload: payload,
         );
       }
@@ -275,10 +291,10 @@ class SyncClient {
       );
       if (written != null) {
         return SyncRun(
-          merged: merged,
+          merged: stamped,
           version: written,
           uploaded: true,
-          changed: !sameSnapshotContent(merged.values, local.values),
+          changed: !sameSnapshotContent(stamped.values, local.values),
           payload: payload,
         );
       }

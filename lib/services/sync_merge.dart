@@ -22,6 +22,14 @@ enum SyncKeyKind {
   /// channel picks. Merged per entry, `rejected` never travels.
   jsonEntries,
 
+  /// A flat JSON object of values (`{rawId: name}`): channel names, EPG id
+  /// overrides and channel links. Merged per key.
+  jsonMap,
+
+  /// A JSON object whose values are string lists (`{tv: [...], vod: [...]}`):
+  /// hidden groups per content type. Each list merges as a set.
+  jsonListMap,
+
   /// One value: theme, clock, filters. Newest stamp wins.
   scalar,
 }
@@ -137,14 +145,22 @@ SyncMergeResult mergeSyncSnapshots({
 /// safest default: they never lose an entry, only an order.
 SyncKeyKind defaultSyncKeyKind(String key) {
   final base = transferBaseKey(key);
-  if (base == AppConstants.keyGroupOrder ||
+  bool hasPrefix(String prefix) =>
+      base == prefix || base.startsWith('${prefix}_');
+  if (hasPrefix(AppConstants.keyGroupOrder) ||
       base == AppConstants.keySportsFollowedTeams) {
     return SyncKeyKind.orderedList;
   }
   if (base == AppConstants.keySportsChannelPicks) return SyncKeyKind.jsonEntries;
-  if (base.startsWith('${AppConstants.keyChannelNames}_')) {
-    return SyncKeyKind.jsonEntries;
+  if (hasPrefix(AppConstants.keyChannelNames) ||
+      hasPrefix(AppConstants.keyEpgIdOverrides) ||
+      hasPrefix(AppConstants.keyChannelLinks) ||
+      hasPrefix('sports_team_names') ||
+      hasPrefix('sports_team_logos') ||
+      hasPrefix('category_folders')) {
+    return SyncKeyKind.jsonMap;
   }
+  if (hasPrefix('hidden_groups_by_type')) return SyncKeyKind.jsonListMap;
   if (base == AppConstants.keyPlaylists) return SyncKeyKind.jsonById;
   const sets = <String>{
     AppConstants.keyFavorites,
@@ -153,12 +169,12 @@ SyncKeyKind defaultSyncKeyKind(String key) {
     AppConstants.keyShownGroups,
     AppConstants.keyHiddenChannels,
     AppConstants.keyFavoritedGroups,
-    AppConstants.keyEpgIdOverrides,
-    AppConstants.keyChannelLinks,
     AppConstants.keyAutoPairedChannelLinks,
     AppConstants.keyAutoPairedEpgOverrides,
+    AppConstants.keyChannelCleanupWords,
   };
-  return sets.contains(base) ? SyncKeyKind.setOfStrings : SyncKeyKind.scalar;
+  if (sets.any(hasPrefix)) return SyncKeyKind.setOfStrings;
+  return SyncKeyKind.scalar;
 }
 
 class _Merged {
@@ -189,6 +205,12 @@ _Merged? _mergeKind(
       return _Merged(merged.value, conflict: merged.conflict);
     case SyncKeyKind.jsonEntries:
       final merged = _mergeEntries(base, ours, theirs, theirsWins: !oursNewer);
+      return _Merged(merged.value, conflict: merged.conflict);
+    case SyncKeyKind.jsonMap:
+      final merged = _mergeFlatMap(base, ours, theirs, theirsWins: !oursNewer);
+      return _Merged(merged.value, conflict: merged.conflict);
+    case SyncKeyKind.jsonListMap:
+      final merged = _mergeListMap(base, ours, theirs);
       return _Merged(merged.value, conflict: merged.conflict);
     case SyncKeyKind.scalar:
       // Two values cannot both survive; the newer wins and the Sync screen says
@@ -354,6 +376,155 @@ _EntryMerge _mergeEntries(
     out[layer] = merged;
   }
   return _EntryMerge(_encodeLike(ours, out), conflict);
+}
+
+/// A flat JSON object merged per key: additions from both sides survive,
+/// removals win over an untouched copy, and a key both sides changed goes to
+/// the newer side whole.
+_EntryMerge _mergeFlatMap(
+  Object? base,
+  Object? ours,
+  Object? theirs, {
+  required bool theirsWins,
+}) {
+  final baseMap = _entryMap(base);
+  final oursMap = _entryMap(ours);
+  final theirsMap = _entryMap(theirs);
+  if (oursMap == null || theirsMap == null) return _EntryMerge(theirs, false);
+  final keys = <String>{
+    ...?baseMap?.keys,
+    ...oursMap.keys,
+    ...theirsMap.keys,
+  };
+  var conflict = false;
+  final out = <String, Object?>{};
+  for (final key in keys) {
+    final inBase = baseMap?.containsKey(key) ?? false;
+    final inOurs = oursMap.containsKey(key);
+    final inTheirs = theirsMap.containsKey(key);
+    if (!inOurs && !inTheirs) continue;
+    final b = baseMap?[key];
+    final o = oursMap[key];
+    final t = theirsMap[key];
+    if (!inTheirs) {
+      if (inBase && _same(o, b)) continue;
+      out[key] = o;
+      continue;
+    }
+    if (!inOurs) {
+      if (inBase && _same(t, b)) continue;
+      out[key] = t;
+      continue;
+    }
+    if (_same(o, t)) {
+      out[key] = o;
+    } else if (inBase && _same(o, b)) {
+      out[key] = t;
+    } else if (inBase && _same(t, b)) {
+      out[key] = o;
+    } else {
+      out[key] = theirsWins ? t : o;
+      conflict = true;
+    }
+  }
+  return _EntryMerge(_encodeLike(ours, out), conflict);
+}
+
+/// A JSON object of string lists merged per key, each list as a set with
+/// removals honoured.
+_EntryMerge _mergeListMap(Object? base, Object? ours, Object? theirs) {
+  final baseMap = _entryMap(base);
+  final oursMap = _entryMap(ours);
+  final theirsMap = _entryMap(theirs);
+  if (oursMap == null || theirsMap == null) return _EntryMerge(theirs, false);
+  final keys = <String>{
+    ...?baseMap?.keys,
+    ...oursMap.keys,
+    ...theirsMap.keys,
+  };
+  final out = <String, Object?>{};
+  for (final key in keys) {
+    final inBase = baseMap?.containsKey(key) ?? false;
+    final inOurs = oursMap.containsKey(key);
+    final inTheirs = theirsMap.containsKey(key);
+    if (!inOurs && !inTheirs) continue;
+    final b = baseMap?[key];
+    final o = oursMap[key];
+    final t = theirsMap[key];
+    if (!inTheirs) {
+      if (inBase && _same(o, b)) continue;
+      out[key] = o;
+      continue;
+    }
+    if (!inOurs) {
+      if (inBase && _same(t, b)) continue;
+      out[key] = t;
+      continue;
+    }
+    out[key] = _mergeSet(b, o, t);
+  }
+  return _EntryMerge(_encodeLike(ours, out), false);
+}
+
+// ---------------------------------------------------------------- playlists
+
+/// Fields a playlist carries about this device's last connection rather than
+/// the viewer's configuration. They change on every connect, so syncing them
+/// would make two TVs fight over the same playlist entry and revert real edits.
+const Set<String> _playlistRuntimeKeys = {
+  'activeConnections',
+  'lastWorkingServer',
+  'expiresAt',
+  'maxConnections',
+};
+
+List<Map<String, Object?>>? _playlistList(Object? value) {
+  final decoded = _decodeJson(value);
+  if (decoded is! List) return null;
+  final out = <Map<String, Object?>>[];
+  for (final entry in decoded) {
+    if (entry is! Map) return null;
+    out.add({for (final item in entry.entries) '${item.key}': item.value});
+  }
+  return out;
+}
+
+/// The playlist list as sync carries it: connection metadata removed so it
+/// never looks like a viewer edit.
+Object? normalizeSyncedValue(String key, Object? value) {
+  if (transferBaseKey(key) != AppConstants.keyPlaylists) return value;
+  final list = _playlistList(value);
+  if (list == null) return value;
+  final out = [
+    for (final entry in list)
+      {...entry}..removeWhere((name, _) => _playlistRuntimeKeys.contains(name)),
+  ];
+  return value is String ? jsonEncode(out) : out;
+}
+
+/// Put this device's connection metadata back onto a merged playlist list
+/// before it is written to preferences. The synced snapshot stays normalized.
+Object? restoreLocalPlaylistRuntime(Object? merged, Object? local) {
+  final mergedList = _playlistList(merged);
+  if (mergedList == null) return merged;
+  final localList = _playlistList(local);
+  if (localList == null) return merged;
+  final localById = {
+    for (final entry in localList)
+      if (entry['id'] != null) '${entry['id']}': entry,
+  };
+  final out = <Map<String, Object?>>[];
+  for (final entry in mergedList) {
+    final copy = {...entry};
+    final localEntry = localById['${entry['id']}'];
+    if (localEntry != null) {
+      for (final name in _playlistRuntimeKeys) {
+        if (localEntry.containsKey(name)) copy[name] = localEntry[name];
+      }
+    }
+    out.add(copy);
+  }
+  return merged is String ? jsonEncode(out) : out;
 }
 
 // ---------------------------------------------------------------- value shapes

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../l10n/l10n.dart';
+import '../../services/cloud_sync_service.dart';
 import '../../services/device_memory_service.dart';
 import '../../services/device_transfer_service.dart';
 import '../../services/playlist_manager.dart';
@@ -197,7 +198,10 @@ class _DeviceTransferScreenState extends State<DeviceTransferScreen> {
     } catch (_) {
       // The settings are saved either way; the next launch loads them too.
     } finally {
-      if (mounted) setState(() => _reloading = false);
+      if (mounted) {
+        setState(() => _reloading = false);
+        unawaited(context.read<CloudSyncService>().pushLocalReplace());
+      }
     }
   }
 

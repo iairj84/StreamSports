@@ -248,6 +248,7 @@ Reset sync for every TV
 Reset sync for every TV?
 Restore
 Restore from my phone
+Restore everywhere
 Restore or delete this backup
 Restore the backup from your phone?
 Restoring replaces this device’s playlists, settings, sports picks, favorites, channel links and channel names with the copy in this backup. Anything saved since then is lost.
@@ -318,6 +319,7 @@ Stereo · 2
 Stop
 Stop syncing
 Stop syncing this TV
+Stop sync and restore
 Stop syncing this TV?
 Storage
 Strip the padding providers add to every name — region tags, quality markers and slot numbers. The playlist is never edited: clean names are saved as renames, so a provider update cannot undo them.
@@ -325,6 +327,7 @@ Switch between portrait and landscape
 Sync address
 Sync address saved.
 Sync between TVs
+Sync stopped on this TV.
 Sync was reset. The other TVs join again with a new code from this TV.
 Syncing TVs...
 Tap Check for updates to look for a newer build.
@@ -367,6 +370,8 @@ This is a Dolby Vision video, and this device can't play this kind of Dolby Visi
 This removes "{name}"'s login and cached catalog from this device. Its favorite channels stay in your shared Favorites list, but will no longer play unless you add this playlist back.
 This replaces this device’s playlists, settings, sports picks, favorites, channel links and channel names with the copy the phone sent. Anything saved since that copy was made is lost.
 This TV could not join. Check the address and try a new code.
+This TV follows the household sync. Restoring this backup can replace newer household settings on every TV. Stop sync first to restore only this TV, or restore and replace the household.
+This TV is synced
 This TV joined the sync. Its favorites and settings now match the household.
 This TV keeps its own favorites and settings, but stops following the household. The other TVs are unchanged.
 This TV no longer syncs. Join again any time with a code from another TV.

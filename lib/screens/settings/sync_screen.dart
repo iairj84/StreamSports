@@ -245,6 +245,7 @@ class _SyncScreenState extends State<SyncScreen> {
       await _storage.setSyncServer(server);
       await _storage.setSyncCursor('');
       _sync
+        ..clearCursor()
         ..stop()
         ..start();
       await _sync.flush();
@@ -325,7 +326,7 @@ class _SyncScreenState extends State<SyncScreen> {
       _sync
         ..stop()
         ..start();
-      await _sync.syncBeforeLoad();
+      await _sync.joinHousehold();
       _joinCode.clear();
       _recoveryCode = keys.recoveryCode;
       if (!mounted) return;
@@ -438,23 +439,7 @@ class _SyncScreenState extends State<SyncScreen> {
       _pickupId = null;
     });
     try {
-      final keys = await _currentKeys();
-      final server = _storage.getSyncServer();
-      final device = _storage.getSyncDevice() ?? '';
-      if (keys != null && server.isNotEmpty && device.isNotEmpty) {
-        final client = SyncClient(base: server);
-        try {
-          await client.forgetDevice(keys: keys, deviceId: device);
-        } catch (_) {
-          // Forgetting the slot is best-effort: the store frees silent
-          // devices after 30 days, and this TV must unlink either way.
-        } finally {
-          client.close();
-        }
-      }
-      _sync.stop();
-      await _storage.setSyncSecret(null);
-      await _storage.setSyncCursor('');
+      await _sync.stopSyncing();
       _joinCode.clear();
       if (mounted) {
         setState(() {

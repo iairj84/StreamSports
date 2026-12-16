@@ -69,6 +69,7 @@ class CloudSyncService {
   Timer? _trailing;
   bool _pushing = false;
   bool _pushQueued = false;
+  bool _replacePending = false;
   DateTime _lastPush = DateTime.fromMillisecondsSinceEpoch(0);
 
   SyncSnapshot _base = const SyncSnapshot(values: <String, Object?>{});
@@ -96,13 +97,25 @@ class CloudSyncService {
   /// live and deferred alike, since nothing has read the old values yet. A
   /// slow or failed store leaves local data intact and never blocks the splash
   /// past [budget].
-  Future<SyncRun?> syncBeforeLoad({Duration budget = startupBudget}) async {
+  Future<SyncRun?> syncBeforeLoad({Duration budget = startupBudget}) =>
+      _pull(budget: budget, writeAll: true);
+
+  /// Merge a household this TV just joined while the app is running. Live
+  /// keys apply at once; playlists and settings wait for the next launch, like
+  /// any mid-session pull, so running services are never written underneath.
+  Future<SyncRun?> joinHousehold({Duration budget = startupBudget}) =>
+      _pull(budget: budget, writeAll: false);
+
+  Future<SyncRun?> _pull({
+    required Duration budget,
+    required bool writeAll,
+  }) async {
     final keys = await _loadKeys();
     if (keys == null) return null;
     _restoreCursor();
     final client = SyncClient(base: _storage.getSyncServer());
     try {
-      final run = await _round(client, keys, writeAll: true).timeout(budget);
+      final run = await _round(client, keys, writeAll: writeAll).timeout(budget);
       lastFailure = null;
       return run;
     } on TimeoutException {
@@ -148,9 +161,46 @@ class CloudSyncService {
     await _doPush();
   }
 
+  /// After a backup restore or device transfer replaces this TV's preferences,
+  /// publish that snapshot as the newest household state. Without this, a
+  /// restore that matches the old agreed values is reverted by the next pull,
+  /// and one that differs is merged as if it were an old local edit.
+  Future<void> pushLocalReplace() async {
+    if (!isLinked) return;
+    _replacePending = true;
+    await flush();
+  }
+
+  /// Stop syncing on this TV: free this device's slot when possible, forget
+  /// the secret and cursor, and drop the in-memory cursor. The other TVs keep
+  /// their household snapshot.
+  Future<void> stopSyncing() async {
+    final keys = await _loadKeys();
+    final server = _storage.getSyncServer();
+    final device = _storage.getSyncDevice() ?? '';
+    // Clear this TV first so no tick can push while the slot is forgotten.
+    stop();
+    clearCursor();
+    await _storage.setSyncSecret(null);
+    await _storage.setSyncCursor('');
+    if (keys != null && server.isNotEmpty && device.isNotEmpty) {
+      final client = SyncClient(base: server);
+      try {
+        await client.forgetDevice(keys: keys, deviceId: device);
+      } catch (_) {
+        // Best effort: the store frees silent devices after 30 days.
+      } finally {
+        client.close();
+      }
+    }
+  }
+
   Future<void> _onTick() async {
     if (_pushing) return;
-    if (sameSnapshotContent(_buildOurs().values, _base.values)) return;
+    if (!_replacePending &&
+        sameSnapshotContent(_buildOurs().values, _base.values)) {
+      return;
+    }
     _schedulePush();
   }
 
@@ -181,6 +231,11 @@ class CloudSyncService {
     try {
       do {
         _pushQueued = false;
+        if (_replacePending) {
+          await _replaceRound();
+          if (_replacePending) return;
+          continue;
+        }
         // Nothing moved locally since the last agreement: skip the request
         // entirely, including the 304. A round that only adopts the store's
         // newer snapshot still resets the debounce, so a burst of remote-only
@@ -201,6 +256,58 @@ class CloudSyncService {
       } while (_pushQueued);
     } finally {
       _pushing = false;
+    }
+  }
+
+  /// Publish the preferences as they are now, replacing the household snapshot
+  /// instead of merging into it. Used only after a deliberate local replace
+  /// (backup restore or device transfer), so the restored copy cannot be
+  /// mistaken for an old edit or reverted by the next pull.
+  Future<void> _replaceRound() async {
+    final keys = await _loadKeys();
+    if (keys == null) {
+      _replacePending = false;
+      return;
+    }
+    final prefs = _storage.rawPreferences();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final values = <String, Object?>{};
+    final stamps = <String, int>{};
+    for (final entry in prefs.entries) {
+      if (!isSyncedPreference(entry.key)) continue;
+      values[entry.key] = normalizeSyncedValue(entry.key, entry.value);
+      stamps[entry.key] = now;
+    }
+    final client = SyncClient(base: _storage.getSyncServer());
+    try {
+      final run = await client.sync(
+        keys: keys,
+        deviceId: await _deviceId(),
+        local: SyncSnapshot(values: values, stamps: stamps),
+        base: const SyncSnapshot(values: <String, Object?>{}),
+        version: _version > 0 ? _version : null,
+        deviceName: await _deviceName(),
+        replace: true,
+      );
+      _base = SyncSnapshot(values: run.merged.values, stamps: run.merged.stamps);
+      _version = run.version;
+      final after = _storage.rawPreferences();
+      final applied = <String, String>{};
+      for (final entry in after.entries) {
+        if (!isSyncedPreference(entry.key)) continue;
+        final fingerprint = _fingerprintOf(entry.value);
+        if (fingerprint != null) applied[entry.key] = fingerprint;
+      }
+      _applied = applied;
+      await _persistCursor();
+      _replacePending = false;
+      lastFailure = null;
+    } on SyncException catch (e) {
+      lastFailure = e.failure;
+    } on Exception {
+      lastFailure = SyncFailure.server;
+    } finally {
+      client.close();
     }
   }
 
@@ -227,7 +334,11 @@ class CloudSyncService {
     final toWrite = <String, Object?>{};
     for (final entry in run.merged.values.entries) {
       if (writeAll || syncAppliesLive(entry.key)) {
-        toWrite[entry.key] = entry.value;
+        var value = entry.value;
+        if (transferBaseKey(entry.key) == AppConstants.keyPlaylists) {
+          value = restoreLocalPlaylistRuntime(value, before[entry.key]);
+        }
+        toWrite[entry.key] = value;
       }
     }
     final toRemove = <String>[
@@ -247,14 +358,17 @@ class CloudSyncService {
       }
     }
 
-    // `_applied` tracks what the preferences hold, not what was agreed: a
-    // deferred key keeps its preferences hash until a launch writes it.
-    final applied = Map<String, String>.from(_applied);
-    for (final key in toWrite.keys) {
-      applied[key] = _fingerprintOf(toWrite[key]!)!;
-    }
-    for (final key in toRemove) {
-      applied.remove(key);
+    // `_applied` tracks what the preferences hold after this round, not what
+    // was agreed: a deferred key merged from another TV keeps its old
+    // preference hash until a launch writes it, while a local edit already in
+    // the preferences gets its new hash at once so it is not mistaken for a
+    // fresh edit on the next round.
+    final after = _storage.rawPreferences();
+    final applied = <String, String>{};
+    for (final entry in after.entries) {
+      if (!isSyncedPreference(entry.key)) continue;
+      final fingerprint = _fingerprintOf(entry.value);
+      if (fingerprint != null) applied[entry.key] = fingerprint;
     }
     _applied = applied;
     await _persistCursor();
@@ -292,10 +406,22 @@ class CloudSyncService {
         continue;
       }
       if (current == null) continue; // removed on this TV
-      values[key] = current;
-      stamps[key] = _base.stamps[key] ?? (firstSync ? 0 : now);
+      values[key] = normalizeSyncedValue(key, current);
+      // A key this device has never agreed on is age unknown too: a restored
+      // or stale preference must not outrank the household just because this
+      // TV has it now.
+      stamps[key] = firstSync || !_base.values.containsKey(key) ? 0 : now;
     }
     return SyncSnapshot(values: values, stamps: stamps);
+  }
+
+  /// Drop this TV's in-memory cursor after the stored one was cleared or
+  /// replaced, so the next round starts from what the preferences hold now.
+  void clearCursor() {
+    _base = const SyncSnapshot(values: <String, Object?>{});
+    _version = 0;
+    _applied = const {};
+    _replacePending = false;
   }
 
   /// Re-read what the stored overrides changed and rebuild the guide with the
@@ -368,7 +494,10 @@ class CloudSyncService {
       final stamps = _stringKeyed(decoded['stamps']) ?? const {};
       final applied = _stringKeyed(decoded['applied']) ?? const {};
       _base = SyncSnapshot(
-        values: values,
+        values: {
+          for (final entry in values.entries)
+            entry.key: normalizeSyncedValue(entry.key, entry.value),
+        },
         stamps: {
           for (final entry in stamps.entries)
             if (entry.value is int) entry.key: entry.value as int,

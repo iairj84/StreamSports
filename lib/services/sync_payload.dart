@@ -59,7 +59,8 @@ class SyncPayload {
     final stamps = <String, int>{};
     for (final entry in snapshot.values.entries) {
       if (!isSyncedPreference(entry.key)) continue;
-      values[entry.key] = _withoutLocalParts(entry.key, entry.value);
+      values[entry.key] = normalizeSyncedValue(
+          entry.key, _withoutLocalParts(entry.key, entry.value));
     }
     for (final entry in snapshot.stamps.entries) {
       if (values.containsKey(entry.key)) stamps[entry.key] = entry.value;
@@ -110,7 +111,7 @@ class SyncPayload {
       if (!isSyncedPreference(key)) continue;
       final value = entry.value;
       if (!_validValue(value)) return null;
-      values[key] = value;
+      values[key] = normalizeSyncedValue(key, value);
     }
     final stamps = <String, int>{};
     final rawStamps = json['stamps'];

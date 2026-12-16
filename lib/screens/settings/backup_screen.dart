@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../../l10n/l10n.dart';
 import '../../services/backup_service.dart';
+import '../../services/cloud_sync_service.dart';
 import '../../services/phone_pairing_service.dart';
 import '../../services/playlist_manager.dart';
 import '../../services/storage_service.dart';
@@ -14,6 +15,8 @@ import '../../widgets/phone_pair_panel.dart';
 import '../../widgets/settings_scaffold.dart';
 import '../../widgets/settings_section.dart';
 import '../../utils/tv_theme.dart';
+
+enum _RestoreScope { cancel, localOnly, household }
 
 const List<String> _months = [
   'January',
@@ -103,7 +106,39 @@ class _BackupScreenState extends State<BackupScreen> {
     }
   }
 
+  /// A linked TV must not silently push an old backup over the household.
+  /// Ask first, and offer to stop syncing so the restore stays local.
+  Future<_RestoreScope> _restoreScope(CloudSyncService sync) async {
+    if (!sync.isLinked) return _RestoreScope.household;
+    final choice = await showDialog<_RestoreScope>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(tr('This TV is synced')),
+        content: Text(tr(
+            'This TV follows the household sync. Restoring this backup can replace newer household settings on every TV. Stop sync first to restore only this TV, or restore and replace the household.')),
+        actions: [
+          TextButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_RestoreScope.cancel),
+              child: Text(tr('Cancel'))),
+          TextButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_RestoreScope.localOnly),
+              child: Text(tr('Stop sync and restore'))),
+          FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(_RestoreScope.household),
+              child: Text(tr('Restore everywhere'))),
+        ],
+      ),
+    );
+    return choice ?? _RestoreScope.cancel;
+  }
+
   Future<void> _restore(BackupFile backup) async {
+    final sync = context.read<CloudSyncService>();
+    final scope = await _restoreScope(sync);
+    if (scope == _RestoreScope.cancel || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -112,13 +147,18 @@ class _BackupScreenState extends State<BackupScreen> {
     try {
       final manager = context.read<PlaylistManager>();
       final report = await BackupService.restore(_storage, backup);
+      if (scope == _RestoreScope.localOnly) await sync.stopSyncing();
       // The playlists just changed underneath the loaded channels, so reload
       // them here instead of asking the viewer to close and reopen the app.
       await manager.reloadFromStorage();
+      if (scope == _RestoreScope.household) unawaited(sync.pushLocalReplace());
       await _reload();
       if (!mounted) return;
+      final stopped = scope == _RestoreScope.localOnly
+          ? ' ${tr('Sync stopped on this TV.')}'
+          : '';
       setState(() => _result =
-          '${report.values} settings were restored from ${_describe(backup)}, and the playlists were reloaded.');
+          '${report.values} settings were restored from ${_describe(backup)}, and the playlists were reloaded.$stopped');
     } catch (e) {
       if (!mounted) return;
       setState(() => _error =
@@ -221,6 +261,9 @@ class _BackupScreenState extends State<BackupScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
+    final sync = context.read<CloudSyncService>();
+    final scope = await _restoreScope(sync);
+    if (scope == _RestoreScope.cancel || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -230,11 +273,16 @@ class _BackupScreenState extends State<BackupScreen> {
       final manager = context.read<PlaylistManager>();
       final backup = await BackupService.importBytes(bytes);
       final report = await BackupService.restore(_storage, backup);
+      if (scope == _RestoreScope.localOnly) await sync.stopSyncing();
       await manager.reloadFromStorage();
+      if (scope == _RestoreScope.household) unawaited(sync.pushLocalReplace());
       await _reload();
       if (!mounted) return;
+      final stopped = scope == _RestoreScope.localOnly
+          ? ' ${tr('Sync stopped on this TV.')}'
+          : '';
       setState(() => _result =
-          '${report.values} settings were restored from the backup your phone sent, and the playlists were reloaded.');
+          '${report.values} settings were restored from the backup your phone sent, and the playlists were reloaded.$stopped');
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = e is StateError

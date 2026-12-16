@@ -1,0 +1,472 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:nox_iptv/services/backup_service.dart';
+import 'package:nox_iptv/services/cloud_sync_service.dart';
+import 'package:nox_iptv/services/storage_service.dart';
+import 'package:nox_iptv/services/sync_client.dart';
+import 'package:nox_iptv/services/sync_crypto.dart';
+import 'package:nox_iptv/services/sync_merge.dart';
+import 'package:nox_iptv/utils/constants.dart';
+
+class _Stored {
+  const _Stored(this.version, this.body);
+  final int version;
+  final Uint8List body;
+}
+
+/// The smallest in-memory store that speaks the sync protocol: GET/PUT
+/// `/api/sync/<id>` with ETag and If-Match. No Worker process is needed.
+class _Store {
+  _Store._(this._server);
+
+  final HttpServer _server;
+  final Map<String, _Stored> _snapshots = {};
+
+  String get base => 'http://127.0.0.1:${_server.port}';
+
+  static Future<_Store> start() async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final store = _Store._(server);
+    server.listen((request) async {
+      await store._handle(request);
+    });
+    return store;
+  }
+
+  Future<void> close() => _server.close(force: true);
+
+  Future<void> _handle(HttpRequest request) async {
+    final match = RegExp(r'^/api/sync/([^/]+)$').firstMatch(request.uri.path);
+    if (match == null) {
+      request.response.statusCode = 404;
+      await request.response.close();
+      return;
+    }
+    final id = match.group(1)!;
+    if (request.method == 'GET') {
+      final snapshot = _snapshots[id];
+      if (snapshot == null) {
+        request.response.statusCode = 404;
+        await request.response.close();
+        return;
+      }
+      final known = request.headers.value('if-none-match');
+      request.response.headers.set('etag', '"${snapshot.version}"');
+      if (known == '"${snapshot.version}"') {
+        request.response.statusCode = 304;
+        await request.response.close();
+        return;
+      }
+      request.response.statusCode = 200;
+      request.response.add(snapshot.body);
+      await request.response.close();
+      return;
+    }
+    if (request.method == 'PUT') {
+      final chunks = <int>[];
+      await for (final chunk in request) {
+        chunks.addAll(chunk);
+      }
+      final current = _snapshots[id];
+      final expected = current?.version ?? 0;
+      final ifMatch = request.headers.value('if-match');
+      if (ifMatch != null && ifMatch != '"$expected"') {
+        request.response.statusCode = 412;
+        await request.response.close();
+        return;
+      }
+      final version = expected + 1;
+      _snapshots[id] = _Stored(version, Uint8List.fromList(chunks));
+      request.response.statusCode = 204;
+      request.response.headers.set('etag', '"$version"');
+      await request.response.close();
+      return;
+    }
+    request.response.statusCode = 404;
+    await request.response.close();
+  }
+}
+
+Future<StorageService> _storage() async {
+  SharedPreferences.setMockInitialValues({});
+  final storage = StorageService();
+  await storage.init();
+  return storage;
+}
+
+Future<SyncKeys> _link(StorageService storage, String server) async {
+  final keys = await SyncKeys.generate();
+  await storage.setSyncSecret(base64Encode(keys.secret));
+  await storage.setSyncServer(server);
+  return keys;
+}
+
+Future<SyncRemote> _read(SyncKeys keys, String server) async {
+  final client = SyncClient(base: server);
+  try {
+    return await client.fetch(keys: keys, deviceId: 'test-read-device');
+  } finally {
+    client.close();
+  }
+}
+
+Future<void> _push(
+  SyncKeys keys,
+  String server,
+  SyncSnapshot local, {
+  required SyncSnapshot base,
+  required int version,
+}) async {
+  final client = SyncClient(base: server);
+  try {
+    await client.sync(
+      keys: keys,
+      deviceId: 'test-other-device',
+      local: local,
+      base: base,
+      version: version,
+    );
+  } finally {
+    client.close();
+  }
+}
+
+void main() {
+  test('a local edit keeps a fresh stamp and wins over a concurrent edit',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final storage = await _storage();
+    final keys = await _link(storage, store.base);
+    await storage.setLanguage('en');
+
+    final sync = CloudSyncService(storage);
+    await sync.syncBeforeLoad();
+    sync.stop();
+
+    final remote = await _read(keys, store.base);
+    final baseStamp = remote.snapshot.stamps[AppConstants.keyLanguage]!;
+    expect(baseStamp, greaterThan(0),
+        reason: 'the first upload stamps the key');
+
+    // Another TV changes the same setting from the same base.
+    await _push(
+      keys,
+      store.base,
+      SyncSnapshot(
+        values: {
+          ...remote.snapshot.values,
+          AppConstants.keyLanguage: 'de',
+        },
+        stamps: {
+          ...remote.snapshot.stamps,
+          AppConstants.keyLanguage: baseStamp + 1,
+        },
+      ),
+      base: remote.snapshot,
+      version: remote.version,
+    );
+
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await storage.setLanguage('fr');
+    await sync.flush();
+
+    final stored = await _read(keys, store.base);
+    expect(stored.snapshot.values[AppConstants.keyLanguage], 'fr',
+        reason: 'the newer local edit must not lose to the older remote one');
+  });
+
+  test('a local edit is not pushed back over a newer remote change', () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final storage = await _storage();
+    final keys = await _link(storage, store.base);
+    await storage.setLanguage('en');
+
+    final sync = CloudSyncService(storage);
+    await sync.syncBeforeLoad();
+    await storage.setLanguage('fr');
+    await sync.flush();
+
+    final afterFr = await _read(keys, store.base);
+    expect(afterFr.snapshot.values[AppConstants.keyLanguage], 'fr');
+
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await _push(
+      keys,
+      store.base,
+      SyncSnapshot(
+        values: {
+          ...afterFr.snapshot.values,
+          AppConstants.keyLanguage: 'de',
+        },
+        stamps: {
+          ...afterFr.snapshot.stamps,
+          AppConstants.keyLanguage: DateTime.now().millisecondsSinceEpoch,
+        },
+      ),
+      base: afterFr.snapshot,
+      version: afterFr.version,
+    );
+
+    // A change to another key makes this TV pull and merge the remote one.
+    await storage.setFavorites({'tsn'});
+    await sync.flush();
+    sync.stop();
+
+    // The next launch applies the deferred setting.
+    final next = CloudSyncService(storage);
+    await next.syncBeforeLoad();
+    next.stop();
+
+    expect(storage.rawPreferences()[AppConstants.keyLanguage], 'de',
+        reason: 'the old local value must not overwrite the newer remote one');
+  });
+
+  test('joining mid-session applies live keys now and holds the rest',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final keys = await SyncKeys.generate();
+    final remotePlaylists = jsonEncode([
+      {
+        'id': 'remote',
+        'name': 'Household',
+        'mode': 'm3u',
+        'm3uUrl': 'https://example.test/household.m3u',
+        'sortOrder': 0,
+        'createdAt': '2026-01-01T00:00:00.000',
+      },
+    ]);
+    final seed = SyncSnapshot(
+      values: {
+        AppConstants.keyFavorites: ['tsn'],
+        AppConstants.keyLanguage: 'fr',
+        AppConstants.keyPlaylists: remotePlaylists,
+      },
+      stamps: {
+        AppConstants.keyFavorites: 100,
+        AppConstants.keyLanguage: 100,
+        AppConstants.keyPlaylists: 100,
+      },
+    );
+    await _push(
+      keys,
+      store.base,
+      seed,
+      base: const SyncSnapshot(values: <String, Object?>{}),
+      version: 0,
+    );
+
+    final storage = await _storage();
+    await storage.setSyncSecret(base64Encode(keys.secret));
+    await storage.setSyncServer(store.base);
+    await storage.setFavorites({'local'});
+    await storage.setLanguage('en');
+    final localPlaylists = jsonEncode([
+      {
+        'id': 'local',
+        'name': 'Mine',
+        'mode': 'm3u',
+        'm3uUrl': 'https://example.test/mine.m3u',
+        'sortOrder': 0,
+        'createdAt': '2026-01-01T00:00:00.000',
+      },
+    ]);
+    await storage.replaceRawPreferences(
+      {AppConstants.keyPlaylists: localPlaylists},
+      remove: const [],
+    );
+
+    final sync = CloudSyncService(storage);
+    await sync.joinHousehold();
+    sync.stop();
+
+    expect(storage.getFavorites(), containsAll(['local', 'tsn']),
+        reason: 'live lists apply at once');
+    expect(storage.rawPreferences()[AppConstants.keyLanguage], 'en',
+        reason: 'a setting waits for the next launch');
+    expect(storage.getPlaylists().map((p) => p.id), ['local'],
+        reason: 'playlists wait for the next launch');
+
+    // A running service still holds the old deferred value and saves it back.
+    // That must not look like a fresh edit and overwrite the household.
+    await storage.setLanguage('en');
+    await sync.flush();
+    final stored = await _read(keys, store.base);
+    expect(stored.snapshot.values[AppConstants.keyLanguage], 'fr',
+        reason: 'the old in-memory value must not be pushed over the household');
+
+    final next = CloudSyncService(storage);
+    await next.syncBeforeLoad();
+    next.stop();
+
+    expect(storage.rawPreferences()[AppConstants.keyLanguage], 'fr');
+    expect(storage.getPlaylists().map((p) => p.id),
+        containsAll(['local', 'remote']));
+  });
+
+  test('a stale device does not overwrite a key missing from its cursor',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final keys = await SyncKeys.generate();
+    await _push(
+      keys,
+      store.base,
+      const SyncSnapshot(
+        values: {AppConstants.keyLanguage: 'fr'},
+        stamps: {AppConstants.keyLanguage: 100},
+      ),
+      base: const SyncSnapshot(values: <String, Object?>{}),
+      version: 0,
+    );
+    final remote = await _read(keys, store.base);
+
+    final storage = await _storage();
+    await storage.setSyncSecret(base64Encode(keys.secret));
+    await storage.setSyncServer(store.base);
+    await storage.setLanguage('en');
+    // An old cursor knows the version but has never agreed on the language key.
+    await storage.setSyncCursor(jsonEncode({
+      'version': remote.version,
+      'values': <String, Object?>{},
+      'stamps': <String, int>{},
+      'applied': <String, String>{},
+    }));
+
+    final sync = CloudSyncService(storage);
+    await sync.syncBeforeLoad();
+    sync.stop();
+
+    expect(storage.rawPreferences()[AppConstants.keyLanguage], 'fr',
+        reason: 'an unknown local value must not outrank the household');
+    final stored = await _read(keys, store.base);
+    expect(stored.snapshot.values[AppConstants.keyLanguage], 'fr');
+  });
+
+  test('a backup restore on a linked TV replaces the household snapshot',
+      () async {
+    final temp = await Directory.systemTemp.createTemp('sync-restore-test');
+    addTearDown(() => temp.delete(recursive: true));
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final storage = await _storage();
+    final keys = await _link(storage, store.base);
+    await storage.setLanguage('fr');
+    final backup = await BackupService.create(storage, directory: temp);
+    final sync = CloudSyncService(storage);
+    await sync.syncBeforeLoad();
+    sync.stop();
+
+    // The household moves on after the backup was taken.
+    await storage.setLanguage('de');
+    await sync.flush();
+
+    // Restoring the backup and publishing it makes the restored copy the
+    // household state instead of being reverted by the next pull.
+    await BackupService.restore(storage, backup);
+    await sync.pushLocalReplace();
+
+    final stored = await _read(keys, store.base);
+    expect(stored.snapshot.values[AppConstants.keyLanguage], 'fr',
+        reason: 'the restored snapshot must win over the older store value');
+  });
+
+  test('playlist connection metadata stays local and does not revert edits',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final storage = await _storage();
+    final keys = await _link(storage, store.base);
+    final localPlaylists = jsonEncode([
+      {
+        'id': 'p1',
+        'name': 'Main',
+        'mode': 'm3u',
+        'm3uUrl': 'https://example.test/main.m3u',
+        'sortOrder': 0,
+        'createdAt': '2026-01-01T00:00:00.000',
+        'activeConnections': 4,
+        'lastWorkingServer': 'https://example.test',
+      },
+    ]);
+    await storage.replaceRawPreferences(
+      {AppConstants.keyPlaylists: localPlaylists},
+      remove: const [],
+    );
+
+    final sync = CloudSyncService(storage);
+    await sync.syncBeforeLoad();
+
+    final remote = await _read(keys, store.base);
+    final remoteList = jsonDecode(
+        remote.snapshot.values[AppConstants.keyPlaylists] as String) as List;
+    expect(remoteList.single.containsKey('activeConnections'), isFalse,
+        reason: 'connection metadata never leaves this device');
+
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    final renamed = jsonEncode([
+      {
+        'id': 'p1',
+        'name': 'Living room',
+        'mode': 'm3u',
+        'm3uUrl': 'https://example.test/main.m3u',
+        'sortOrder': 0,
+        'createdAt': '2026-01-01T00:00:00.000',
+      },
+    ]);
+    await _push(
+      keys,
+      store.base,
+      SyncSnapshot(
+        values: {
+          ...remote.snapshot.values,
+          AppConstants.keyPlaylists: renamed,
+        },
+        stamps: {
+          ...remote.snapshot.stamps,
+          AppConstants.keyPlaylists: DateTime.now().millisecondsSinceEpoch,
+        },
+      ),
+      base: remote.snapshot,
+      version: remote.version,
+    );
+
+    // This TV only refreshed its connection count.
+    final refreshed = jsonEncode([
+      {
+        'id': 'p1',
+        'name': 'Main',
+        'mode': 'm3u',
+        'm3uUrl': 'https://example.test/main.m3u',
+        'sortOrder': 0,
+        'createdAt': '2026-01-01T00:00:00.000',
+        'activeConnections': 7,
+        'lastWorkingServer': 'https://example.test',
+      },
+    ]);
+    await storage.replaceRawPreferences(
+      {AppConstants.keyPlaylists: refreshed},
+      remove: const [],
+    );
+    await sync.flush();
+    sync.stop();
+
+    final next = CloudSyncService(storage);
+    await next.syncBeforeLoad();
+    next.stop();
+
+    final saved = jsonDecode(
+        storage.rawPreferences()[AppConstants.keyPlaylists] as String) as List;
+    expect(saved.single['name'], 'Living room');
+    expect(saved.single['activeConnections'], 7,
+        reason: 'local connection metadata is kept when the remote edit lands');
+    expect(saved.single['lastWorkingServer'], 'https://example.test');
+  });
+}
