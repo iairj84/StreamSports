@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.190 — 16 December 2026
+
+- Large playlists and TV guides now load much faster: a 50,000-channel playlist and a 168,000-programme guide refresh finish in about a third of the time, and the screen stays responsive while they load.
+- The guide database now uses SQLite's WAL mode and larger write batches, so guide updates block the guide less.
+- Xtream live channel lists and movie or series categories now decode and build in one background step, which cuts the pause on the main screen.
+
 ## 0.2.189 — 14 December 2026
 
 - Any device on your sync can now rename any other device: tap the pencil on a row, type the name, and it shows on every device. Before, only a device could name itself.
