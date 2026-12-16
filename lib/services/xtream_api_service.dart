@@ -80,7 +80,8 @@ class XtreamApiService extends CatalogApi {
     });
   }
 
-  Future<dynamic> _getJson(String action, [Map<String, String>? extra]) async {
+  Future<Uint8List> _getBytes(String action,
+      [Map<String, String>? extra]) async {
     final http.Response response;
     final client = playlistHttpClient(_headers['User-Agent']);
     try {
@@ -100,10 +101,15 @@ class XtreamApiService extends CatalogApi {
       throw XtreamException(
           'The Xtream server returned HTTP ${response.statusCode}. Check the server address and account details, or try again later.');
     }
+    return response.bodyBytes;
+  }
+
+  Future<dynamic> _getJson(String action, [Map<String, String>? extra]) async {
+    final body = await _getBytes(action, extra);
     // JSON uses UTF-8 even when a panel sends a text/plain content type. Decode
     // bytes and JSON together off the UI isolate; the UTF-8 decoder accepts BOMs.
     try {
-      return await compute(_decodeJsonBody, response.bodyBytes);
+      return await compute(_decodeJsonBody, body);
     } on FormatException {
       throw const XtreamException(
           'The server did not return valid Xtream data. Check that this is the Xtream server URL supplied by your provider.');
@@ -196,14 +202,15 @@ class XtreamApiService extends CatalogApi {
   @override
   Future<List<Channel>> getLiveStreams(
       {required Map<String, String> categoryNames, String? categoryId}) async {
-    final raw = await _getList('get_live_streams',
+    final body = await _getBytes('get_live_streams',
         categoryId == null ? null : {'category_id': categoryId});
-    // Build large channel lists in one background batch. Avoid both synchronous main-isolate
-    // work and spawning one isolate per item.
-    return compute(
-      _buildLiveChannels,
-      _LiveStreamsArgs(
-        raw: raw,
+    // Decode JSON and build large channel lists in one background step: keep
+    // the decoded item maps inside that worker instead of copying the whole
+    // list back to the UI isolate and into a second one.
+    final result = await compute(
+      _decodeAndBuildLiveChannels,
+      _LiveStreamsJson(
+        body: body,
         categoryNames: categoryNames,
         server: server,
         username: username,
@@ -211,6 +218,7 @@ class XtreamApiService extends CatalogApi {
         playlistId: playlistId,
       ),
     );
+    return _expectListResult<Channel>(result);
   }
 
   /// Movies for a single VOD category — call once per category, on demand.
@@ -219,15 +227,16 @@ class XtreamApiService extends CatalogApi {
   @override
   Future<List<Channel>> getVodStreams(
       String categoryId, String categoryName) async {
-    final raw = await _getList('get_vod_streams', {'category_id': categoryId});
+    final body =
+        await _getBytes('get_vod_streams', {'category_id': categoryId});
     // Some providers bundle thousands of items into a single category (the
     // whole reason `PlaylistManager` caps what it keeps in memory) — the
     // full list is still built once here before that cap applies, so this
-    // needs the same off-main-isolate treatment as getLiveStreams.
-    return compute(
-      _buildVodChannels,
-      _VodStreamsArgs(
-        raw: raw,
+    // uses the same single-worker decode/build as getLiveStreams.
+    final result = await compute(
+      _decodeAndBuildVodChannels,
+      _VodStreamsJson(
+        body: body,
         categoryName: categoryName,
         server: server,
         username: username,
@@ -235,6 +244,7 @@ class XtreamApiService extends CatalogApi {
         playlistId: playlistId,
       ),
     );
+    return _expectListResult<Channel>(result);
   }
 
   /// Plot/description for one movie — a separate on-demand call
@@ -300,11 +310,14 @@ class XtreamApiService extends CatalogApi {
   /// series into its playable episodes.
   @override
   Future<List<XtreamSeries>> getSeriesForCategory(String categoryId) async {
-    final raw = await _getList('get_series', {'category_id': categoryId});
+    final body = await _getBytes('get_series', {'category_id': categoryId});
     // Same rationale as getVodStreams above — a single category can hold
     // thousands of series.
-    return compute(_buildSeriesItems,
-        _SeriesArgs(raw: raw, categoryId: categoryId, playlistId: playlistId));
+    final result = await compute(
+      _decodeAndBuildSeriesItems,
+      _SeriesJson(body: body, categoryId: categoryId, playlistId: playlistId),
+    );
+    return _expectListResult<XtreamSeries>(result);
   }
 
   /// Episodes for one series, grouped by season number, plus the series'
@@ -477,6 +490,112 @@ class XtreamApiService extends CatalogApi {
 // Top-level — required by `compute`, which runs this on a separate isolate
 // with no access to instance state.
 dynamic _decodeJsonBody(Uint8List body) => jsonDecode(utf8.decode(body));
+
+// Sent back to the caller instead of throwing across the isolate boundary;
+// the caller turns each marker into the same user-facing XtreamException.
+const String _invalidXtreamJson = '_invalid_xtream_json';
+const String _notXtreamList = '_not_xtream_list';
+
+Object _decodeListBody(Uint8List body) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(utf8.decode(body));
+  } on FormatException {
+    return _invalidXtreamJson;
+  }
+  // An error object is not an empty category: treating it as one would
+  // replace a saved catalogue with no titles during refresh.
+  if (decoded is! List) return _notXtreamList;
+  return decoded.cast<Map<String, dynamic>>();
+}
+
+List<T> _expectListResult<T>(Object result) {
+  if (result is List) return result.cast<T>();
+  if (result == _notXtreamList) {
+    throw const XtreamException(
+        'The server returned an unexpected Xtream catalogue response. Please retry or check with your provider.');
+  }
+  throw const XtreamException(
+      'The server did not return valid Xtream data. Check that this is the Xtream server URL supplied by your provider.');
+}
+
+class _LiveStreamsJson {
+  const _LiveStreamsJson({
+    required this.body,
+    required this.categoryNames,
+    required this.server,
+    required this.username,
+    required this.password,
+    required this.playlistId,
+  });
+  final Uint8List body;
+  final Map<String, String> categoryNames;
+  final String server;
+  final String username;
+  final String password;
+  final String playlistId;
+}
+
+Object _decodeAndBuildLiveChannels(_LiveStreamsJson args) {
+  final raw = _decodeListBody(args.body);
+  if (raw is! List<Map<String, dynamic>>) return raw;
+  return _buildLiveChannels(_LiveStreamsArgs(
+    raw: raw,
+    categoryNames: args.categoryNames,
+    server: args.server,
+    username: args.username,
+    password: args.password,
+    playlistId: args.playlistId,
+  ));
+}
+
+class _VodStreamsJson {
+  const _VodStreamsJson({
+    required this.body,
+    required this.categoryName,
+    required this.server,
+    required this.username,
+    required this.password,
+    required this.playlistId,
+  });
+  final Uint8List body;
+  final String categoryName;
+  final String server;
+  final String username;
+  final String password;
+  final String playlistId;
+}
+
+Object _decodeAndBuildVodChannels(_VodStreamsJson args) {
+  final raw = _decodeListBody(args.body);
+  if (raw is! List<Map<String, dynamic>>) return raw;
+  return _buildVodChannels(_VodStreamsArgs(
+    raw: raw,
+    categoryName: args.categoryName,
+    server: args.server,
+    username: args.username,
+    password: args.password,
+    playlistId: args.playlistId,
+  ));
+}
+
+class _SeriesJson {
+  const _SeriesJson({
+    required this.body,
+    required this.categoryId,
+    required this.playlistId,
+  });
+  final Uint8List body;
+  final String categoryId;
+  final String playlistId;
+}
+
+Object _decodeAndBuildSeriesItems(_SeriesJson args) {
+  final raw = _decodeListBody(args.body);
+  if (raw is! List<Map<String, dynamic>>) return raw;
+  return _buildSeriesItems(_SeriesArgs(
+      raw: raw, categoryId: args.categoryId, playlistId: args.playlistId));
+}
 
 class _LiveStreamsArgs {
   const _LiveStreamsArgs({

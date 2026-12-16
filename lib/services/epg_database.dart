@@ -67,6 +67,12 @@ class EpgDatabase {
   Future<Database> _open(String path) => openDatabase(
         path,
         version: 3,
+        onConfigure: (db) async {
+          // Let the guide's reads run while a refresh writes, and avoid one
+          // full fsync per batch commit. A crash still cannot corrupt the file.
+          await db.rawQuery('PRAGMA journal_mode = WAL');
+          await db.execute('PRAGMA synchronous = NORMAL');
+        },
         onUpgrade: (db, oldVersion, newVersion) async {
           if (oldVersion < 2) {
             await db.execute(
@@ -568,8 +574,8 @@ class EpgDatabase {
   /// each other's row ("last refresh wins") — harmless for display, and
   /// either source's next refresh puts its own version back.
   ///
-  /// Keep batches small (~1000 rows): sqflite has one connection, so a
-  /// long commit would stall the guide's reads behind it.
+  /// WAL mode lets reads run during a commit; batches around 5000 rows keep
+  /// the per-commit overhead small without holding the write lock too long.
   Future<void> insertBatch(List<EpgRow> rows, String sourceUrl, int gen) async {
     if (rows.isEmpty) return;
     final db = await _database;

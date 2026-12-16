@@ -3,8 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:xml/xml_events.dart';
-
 import '../models/epg_program.dart';
 import '../utils/channel_name_matching.dart';
 import '../utils/constants.dart';
@@ -175,7 +173,8 @@ Stream<List<int>> _autoGunzip(Stream<List<int>> input) async* {
   }
 }
 
-/// Parses XMLTV as a stream of events rather than building a full DOM —
+/// Parses XMLTV with a small hand-written streaming scanner rather than
+/// building a full DOM or allocating an event object for every XML token —
 /// full program guides (many channels x many days) are routinely well
 /// over 100MB of XML, and loading that into one String plus a full
 /// [XmlDocument] tree is exactly the kind of allocation that triggers an
@@ -201,7 +200,7 @@ Future<
   required String noTitle,
   required Future<void> Function(List<EpgRow> rows) onRows,
 }) async {
-  const batchSize = 1000;
+  const batchSize = 5000;
   var pending = <EpgRow>[];
   var stored = 0;
   // Every <channel id>'s first <display-name> — never filtered by
@@ -241,8 +240,8 @@ Future<
   // discarding megabytes of titles and descriptions while parsing.
   bool inProgramme = false;
   bool skipProgrammeBody = false;
-  // 'title'/'desc' while inside a <programme>, or 'display-name' while
-  // inside a <channel> — safe to share one flag either way since XMLTV
+  // 'title'/'desc'/'sub-title' while inside one of those, or 'display-name'
+  // while inside a <channel> — safe to share one flag either way since XMLTV
   // never nests one inside the other.
   String? currentTextTag;
   String? title;
@@ -259,9 +258,10 @@ Future<
       subtitlePriority = -1;
 
   void finalizeProgramme() {
+    final id = channelId;
     final start = programmeStart;
     final stop = programmeStop;
-    if (channelId == null || start == null || stop == null) return;
+    if (id == null || start == null || stop == null) return;
     try {
       final cleanTitle =
           title?.trim().isNotEmpty == true ? title!.trim() : noTitle;
@@ -279,8 +279,8 @@ Future<
       }
       final cleanDesc = combined.isEmpty ? null : combined;
       if (!now.isBefore(start) && now.isBefore(stop)) {
-        nowPlaying[channelId] = EpgProgram(
-          channelId: channelId,
+        nowPlaying[id] = EpgProgram(
+          channelId: id,
           title: cleanTitle,
           description: cleanDesc,
           isLive: isLive,
@@ -289,17 +289,17 @@ Future<
         );
       }
       if (knownChannelIds != null &&
-          !knownChannelIds.contains(channelId) &&
-          !namedIds.contains(channelId) &&
-          !(idNamesChannel[channelId] ??=
-              _idNamesPlaylistChannel(channelId, knownChannelNames))) {
+          !knownChannelIds.contains(id) &&
+          !namedIds.contains(id) &&
+          !(idNamesChannel[id] ??=
+              _idNamesPlaylistChannel(id, knownChannelNames))) {
         return;
       }
       final startMs = start.millisecondsSinceEpoch;
       final stopMs = stop.millisecondsSinceEpoch;
       if (stopMs <= minStopMs || startMs >= maxStartMs) return;
       pending.add((
-        channelId: channelId,
+        channelId: id,
         startMs: startMs,
         stopMs: stopMs,
         title: cleanTitle,
@@ -319,177 +319,442 @@ Future<
     await onRows(rows);
   }
 
-  final events = byteStream
-      .transform(const Utf8Decoder(allowMalformed: true))
-      .toXmlEvents()
-      .normalizeEvents()
-      .flatten();
-
-  await for (final event in events) {
-    if (event is XmlStartElementEvent) {
-      if (event.name == 'programme') {
-        inProgramme = true;
-        channelId = null;
-        startRaw = null;
-        stopRaw = null;
-        programmeStart = null;
-        programmeStop = null;
-        skipProgrammeBody = true;
-        title = null;
-        desc = null;
-        subtitle = null;
-        subtitlePriority = -1;
-        titlePriority = -1;
-        descPriority = -1;
-        localizedText = null;
-        isLive = false;
-        currentTextTag = null;
-        for (final attr in event.attributes) {
-          switch (attr.name) {
-            case 'channel':
-              channelId = '$namespace${attr.value.trim().toLowerCase()}';
-            case 'start':
-              startRaw = attr.value;
-            case 'stop':
-              stopRaw = attr.value;
-          }
-        }
-        // Decide retention before handling text. Anything outside the stored
-        // window cannot become a row or the current programme, so leave its
-        // title and description unparsed. When no display-name linking is
-        // possible, programmes for unknown channels need text only if they
-        // are on now; their names are already known to be unlinked.
-        if (channelId != null && startRaw != null && stopRaw != null) {
-          try {
-            final start = _parseXmltvTime(startRaw);
-            final stop = _parseXmltvTime(stopRaw);
-            programmeStart = start;
-            programmeStop = stop;
-            skipProgrammeBody = stop.millisecondsSinceEpoch <= minStopMs ||
-                start.millisecondsSinceEpoch >= maxStartMs;
-            if (!skipProgrammeBody &&
-                knownChannelIds != null &&
-                !knownChannelIds.contains(channelId) &&
-                !namedIds.contains(channelId) &&
-                (knownChannelNames == null || knownChannelNames.isEmpty)) {
-              skipProgrammeBody =
-                  !(idNamesChannel[channelId] ??= _idNamesPlaylistChannel(
-                      channelId, knownChannelNames)) &&
-                  (now.isBefore(start) || !now.isBefore(stop));
-            }
-          } catch (_) {
-            programmeStart = null;
-            programmeStop = null;
-            skipProgrammeBody = true;
-          }
-        }
-        // A self-closing <programme/> has no title/desc children and no
-        // matching end event, so it must be recorded right here.
-        if (event.isSelfClosing && !skipProgrammeBody) finalizeProgramme();
-        if (event.isSelfClosing) inProgramme = false;
-      } else if (event.name == 'live') {
-        if (!inProgramme || !skipProgrammeBody) isLive = true;
-      } else if (event.name == 'channel') {
-        inProgramme = false;
-        catalogChannelId = null;
-        catalogDisplayName = null;
-        currentTextTag = null;
-        for (final attr in event.attributes) {
-          if (attr.name == 'id') {
-            catalogChannelId = '$namespace${attr.value.trim().toLowerCase()}';
-          }
-        }
-      } else if ((event.name == 'title' ||
-              event.name == 'desc' ||
-              event.name == 'sub-title' ||
-              event.name == 'display-name') &&
-          !event.isSelfClosing &&
-          (!inProgramme || !skipProgrammeBody)) {
-        // Self-closing versions of these carry no text — leave
-        // currentTextTag unset so we don't wait on an end event that
-        // will never arrive for them.
-        currentTextTag = event.name;
-        if (preferEnglish &&
-            (event.name == 'title' ||
-                event.name == 'desc' ||
-                event.name == 'sub-title')) {
-          localizedText = '';
-          final lang = event.attributes
-                  .where((a) => a.name == 'lang')
-                  .firstOrNull
-                  ?.value
-                  .toLowerCase() ??
-              '';
-          languagePriority = lang == 'en' || lang.startsWith('en-') ? 2 : 0;
+  void handleStart(
+      String name, bool selfClosing, Map<String, String> attrs) {
+    if (name == 'programme') {
+      inProgramme = true;
+      channelId = null;
+      startRaw = null;
+      stopRaw = null;
+      programmeStart = null;
+      programmeStop = null;
+      skipProgrammeBody = true;
+      title = null;
+      desc = null;
+      subtitle = null;
+      subtitlePriority = -1;
+      titlePriority = -1;
+      descPriority = -1;
+      localizedText = null;
+      isLive = false;
+      currentTextTag = null;
+      for (final entry in attrs.entries) {
+        switch (entry.key) {
+          case 'channel':
+            channelId = '$namespace${entry.value.trim().toLowerCase()}';
+          case 'start':
+            startRaw = entry.value;
+          case 'stop':
+            stopRaw = entry.value;
         }
       }
-    } else if (event is XmlTextEvent) {
+      // Decide retention before handling text. Anything outside the stored
+      // window cannot become a row or the current programme, so leave its
+      // title and description unparsed. When no display-name linking is
+      // possible, programmes for unknown channels need text only if they
+      // are on now; their names are already known to be unlinked.
+      if (channelId != null && startRaw != null && stopRaw != null) {
+        try {
+          final start = _parseXmltvTime(startRaw!);
+          final stop = _parseXmltvTime(stopRaw!);
+          programmeStart = start;
+          programmeStop = stop;
+          skipProgrammeBody = stop.millisecondsSinceEpoch <= minStopMs ||
+              start.millisecondsSinceEpoch >= maxStartMs;
+          if (!skipProgrammeBody &&
+              knownChannelIds != null &&
+              !knownChannelIds.contains(channelId) &&
+              !namedIds.contains(channelId) &&
+              (knownChannelNames == null || knownChannelNames.isEmpty)) {
+            skipProgrammeBody =
+                !(idNamesChannel[channelId!] ??=
+                    _idNamesPlaylistChannel(channelId!, knownChannelNames)) &&
+                (now.isBefore(start) || !now.isBefore(stop));
+          }
+        } catch (_) {
+          programmeStart = null;
+          programmeStop = null;
+          skipProgrammeBody = true;
+        }
+      }
+      // A self-closing <programme/> has no title/desc children and no
+      // matching end tag, so it must be recorded right here.
+      if (selfClosing && !skipProgrammeBody) finalizeProgramme();
+      if (selfClosing) inProgramme = false;
+    } else if (name == 'live') {
+      if (!inProgramme || !skipProgrammeBody) isLive = true;
+    } else if (name == 'channel') {
+      inProgramme = false;
+      catalogChannelId = null;
+      catalogDisplayName = null;
+      currentTextTag = null;
+      for (final entry in attrs.entries) {
+        if (entry.key == 'id') {
+          catalogChannelId =
+              '$namespace${entry.value.trim().toLowerCase()}';
+        }
+      }
+    } else if ((name == 'title' ||
+            name == 'desc' ||
+            name == 'sub-title' ||
+            name == 'display-name') &&
+        !selfClosing &&
+        (!inProgramme || !skipProgrammeBody)) {
+      // Self-closing versions of these carry no text — leave
+      // currentTextTag unset so we don't wait on an end tag that
+      // will never arrive for them.
+      if (name == 'display-name' && catalogDisplayName != null) return;
+      currentTextTag = name;
+      if (preferEnglish &&
+          (name == 'title' || name == 'desc' || name == 'sub-title')) {
+        localizedText = '';
+        final lang = (attrs['lang'] ?? '').toLowerCase();
+        languagePriority = lang == 'en' || lang.startsWith('en-') ? 2 : 0;
+      }
+    }
+  }
+
+  void handleText(String value) {
+    if ((!inProgramme || !skipProgrammeBody) &&
+        preferEnglish &&
+        (currentTextTag == 'title' ||
+            currentTextTag == 'desc' ||
+            currentTextTag == 'sub-title')) {
+      localizedText = (localizedText ?? '') + value;
+    } else if ((!inProgramme || !skipProgrammeBody) &&
+        currentTextTag == 'title') {
+      title = (title ?? '') + value;
+    } else if ((!inProgramme || !skipProgrammeBody) &&
+        currentTextTag == 'sub-title') {
+      subtitle = (subtitle ?? '') + value;
+    } else if ((!inProgramme || !skipProgrammeBody) &&
+        currentTextTag == 'desc') {
+      desc = (desc ?? '') + value;
+    } else if (currentTextTag == 'display-name') {
+      // First <display-name> only — a channel can list several
+      // (language variants, abbreviations); the first is XMLTV's own
+      // convention for "the" name.
+      catalogDisplayName = (catalogDisplayName ?? '') + value;
+    }
+  }
+
+  void handleEnd(String name) {
+    if (name == 'title' || name == 'desc' || name == 'sub-title') {
       if ((!inProgramme || !skipProgrammeBody) &&
           preferEnglish &&
-          (currentTextTag == 'title' ||
-              currentTextTag == 'desc' ||
-              currentTextTag == 'sub-title')) {
-        localizedText = (localizedText ?? '') + event.value;
-      } else if ((!inProgramme || !skipProgrammeBody) &&
-          currentTextTag == 'title') {
-        title = (title ?? '') + event.value;
-      } else if ((!inProgramme || !skipProgrammeBody) &&
-          currentTextTag == 'sub-title') {
-        subtitle = (subtitle ?? '') + event.value;
-      } else if ((!inProgramme || !skipProgrammeBody) &&
-          currentTextTag == 'desc') {
-        desc = (desc ?? '') + event.value;
-      } else if (currentTextTag == 'display-name' &&
-          catalogDisplayName == null) {
-        // First <display-name> only — a channel can list several
-        // (language variants, abbreviations); the first is XMLTV's own
-        // convention for "the" name.
-        catalogDisplayName = event.value;
-      }
-    } else if (event is XmlEndElementEvent) {
-      if (event.name == 'title' ||
-          event.name == 'desc' ||
-          event.name == 'sub-title') {
-        if ((!inProgramme || !skipProgrammeBody) &&
-            preferEnglish &&
-            (localizedText?.trim().isNotEmpty ?? false)) {
-          if (event.name == 'title' && languagePriority > titlePriority) {
-            title = localizedText;
-            titlePriority = languagePriority;
-          } else if (event.name == 'desc' && languagePriority > descPriority) {
-            desc = localizedText;
-            descPriority = languagePriority;
-          } else if (event.name == 'sub-title' &&
-              languagePriority > subtitlePriority) {
-            subtitle = localizedText;
-            subtitlePriority = languagePriority;
-          }
+          (localizedText?.trim().isNotEmpty ?? false)) {
+        if (name == 'title' && languagePriority > titlePriority) {
+          title = localizedText;
+          titlePriority = languagePriority;
+        } else if (name == 'desc' && languagePriority > descPriority) {
+          desc = localizedText;
+          descPriority = languagePriority;
+        } else if (name == 'sub-title' &&
+            languagePriority > subtitlePriority) {
+          subtitle = localizedText;
+          subtitlePriority = languagePriority;
         }
-        localizedText = null;
-        currentTextTag = null;
-      } else if (event.name == 'display-name') {
-        currentTextTag = null;
-      } else if (event.name == 'programme') {
-        if (!skipProgrammeBody) finalizeProgramme();
-        inProgramme = false;
-      } else if (event.name == 'channel') {
-        final id = catalogChannelId;
-        if (id != null && catalogDisplayName != null) {
-          channelNames.putIfAbsent(id, () => catalogDisplayName!.trim());
-          if (knownChannelNames != null && knownChannelNames.isNotEmpty) {
-            final key = canonicalChannelKey(catalogDisplayName);
-            if (key.isNotEmpty && knownChannelNames.contains(key)) {
-              namedIds.add(id);
-            }
+      }
+      localizedText = null;
+      currentTextTag = null;
+    } else if (name == 'display-name') {
+      currentTextTag = null;
+    } else if (name == 'programme') {
+      if (!skipProgrammeBody) finalizeProgramme();
+      inProgramme = false;
+    } else if (name == 'channel') {
+      final id = catalogChannelId;
+      final displayName = catalogDisplayName;
+      if (id != null && displayName != null) {
+        channelNames.putIfAbsent(id, () => displayName.trim());
+        if (knownChannelNames != null && knownChannelNames.isNotEmpty) {
+          final key = canonicalChannelKey(displayName);
+          if (key.isNotEmpty && knownChannelNames.contains(key)) {
+            namedIds.add(id);
           }
         }
       }
     }
-    if (pending.length >= batchSize) await flush();
+  }
+
+  final tagStack = <String>[];
+  final attrScratch = <String, String>{};
+  var buffer = '';
+  await for (final chunk in byteStream.transform(
+      const Utf8Decoder(allowMalformed: true))) {
+    if (chunk.isEmpty) continue;
+    buffer = buffer.isEmpty ? chunk : buffer + chunk;
+    var i = 0;
+    final length = buffer.length;
+    while (i < length) {
+      final lt = buffer.indexOf('<', i);
+      if (lt == -1) {
+        if (currentTextTag != null) {
+          var textEnd = length;
+          final amp = buffer.lastIndexOf('&');
+          if (amp >= i && buffer.indexOf(';', amp + 1) == -1) {
+            // An entity may be split across the next network chunk.
+            textEnd = amp;
+          }
+          if (textEnd > i) {
+            handleText(_decodeXmlEntities(buffer.substring(i, textEnd)));
+            i = textEnd;
+          }
+        } else {
+          i = length;
+        }
+        break;
+      }
+      if (lt > i) {
+        if (currentTextTag != null) {
+          handleText(_decodeXmlEntities(buffer.substring(i, lt)));
+        }
+        i = lt;
+      }
+      final tokenEnd = _scanTokenEnd(buffer, i);
+      if (tokenEnd == -1) break;
+      final c1 = buffer.codeUnitAt(i + 1);
+      if (c1 == 33) {
+        // '!'
+        if (buffer.startsWith('<!--', i)) {
+          // Comment — ignore.
+        } else if (buffer.startsWith('<![CDATA[', i)) {
+          if (currentTextTag != null) {
+            handleText(buffer.substring(i + 9, tokenEnd - 3));
+          }
+        }
+        // DOCTYPE or other declaration — ignore.
+      } else if (c1 == 63) {
+        // Processing instruction — ignore.
+      } else if (c1 == 47) {
+        // '<?' handled above; this is an end tag.
+        final nameEnd = tokenEnd - 1;
+        var q = i + 2;
+        while (q < nameEnd && !_isXmlSpace(buffer.codeUnitAt(q))) {
+          q++;
+        }
+        final name = buffer.substring(i + 2, q);
+        if (name.isEmpty ||
+            tagStack.isEmpty ||
+            tagStack.removeLast() != name) {
+          throw FormatException('Unexpected closing tag </$name>');
+        }
+        handleEnd(name);
+      } else {
+        // Start tag.
+        var p = i + 1;
+        final nameLimit = tokenEnd - 1;
+        while (p < nameLimit &&
+            !_isXmlSpace(buffer.codeUnitAt(p)) &&
+            buffer.codeUnitAt(p) != 47) {
+          p++;
+        }
+        final name = buffer.substring(i + 1, p);
+        if (name.isEmpty || !_isXmlNameStart(name.codeUnitAt(0))) {
+          throw const FormatException('Invalid XML tag');
+        }
+        var close = tokenEnd - 2;
+        while (close >= p && _isXmlSpace(buffer.codeUnitAt(close))) {
+          close--;
+        }
+        final selfClosing = close >= p && buffer.codeUnitAt(close) == 47;
+        final attrEnd = selfClosing ? close : tokenEnd - 1;
+        Map<String, String> attrs = const {};
+        if (name == 'programme' ||
+            name == 'channel' ||
+            (preferEnglish &&
+                (name == 'title' ||
+                    name == 'desc' ||
+                    name == 'sub-title'))) {
+          attrScratch.clear();
+          _parseAttributes(buffer, p, attrEnd, attrScratch);
+          attrs = attrScratch;
+        }
+        if (!selfClosing) tagStack.add(name);
+        handleStart(name, selfClosing, attrs);
+      }
+      i = tokenEnd;
+      if (pending.length >= batchSize) await flush();
+    }
+    buffer = i >= buffer.length ? '' : buffer.substring(i);
+  }
+  if (buffer.isNotEmpty) {
+    if (buffer.codeUnitAt(0) == 60) {
+      throw const FormatException('Unexpected end of XML input');
+    }
+    if (currentTextTag != null) handleText(_decodeXmlEntities(buffer));
+  }
+  if (tagStack.isNotEmpty) {
+    throw const FormatException('Unclosed XML element');
   }
   await flush();
 
   return (stored: stored, channelNames: channelNames, nowPlaying: nowPlaying);
+}
+
+bool _isXmlSpace(int c) => c == 32 || c == 10 || c == 13 || c == 9;
+
+bool _isXmlNameStart(int c) =>
+    (c >= 65 && c <= 90) ||
+    (c >= 97 && c <= 122) ||
+    c == 95 ||
+    c == 58 ||
+    c >= 128;
+
+bool _isXmlNameChar(int c) =>
+    _isXmlNameStart(c) || (c >= 48 && c <= 57) || c == 45 || c == 46;
+
+bool _isPrefixOf(String s, int start, String marker) {
+  final remaining = s.length - start;
+  return remaining < marker.length &&
+      marker.startsWith(s.substring(start));
+}
+
+int _scanTagEnd(String s, int start) {
+  int? quote;
+  for (var i = start + 1; i < s.length; i++) {
+    final c = s.codeUnitAt(i);
+    if (quote != null) {
+      if (c == quote) quote = null;
+    } else if (c == 34 || c == 39) {
+      quote = c;
+    } else if (c == 62) {
+      return i + 1;
+    } else if (c == 60) {
+      throw const FormatException('Unexpected "<" inside a tag');
+    }
+  }
+  return -1;
+}
+
+int _scanDeclarationEnd(String s, int start) {
+  var bracketDepth = 0;
+  int? quote;
+  for (var i = start + 2; i < s.length; i++) {
+    final c = s.codeUnitAt(i);
+    if (quote != null) {
+      if (c == quote) quote = null;
+    } else if (c == 34 || c == 39) {
+      quote = c;
+    } else if (c == 91) {
+      bracketDepth++;
+    } else if (c == 93 && bracketDepth > 0) {
+      bracketDepth--;
+    } else if (c == 62 && bracketDepth == 0) {
+      return i + 1;
+    }
+  }
+  return -1;
+}
+
+/// Returns the exclusive end offset of the XML token starting at [start], or
+/// -1 when more input is needed before the token can be classified.
+int _scanTokenEnd(String s, int start) {
+  if (start + 1 >= s.length) return -1;
+  final c = s.codeUnitAt(start + 1);
+  if (c == 33) {
+    if (s.startsWith('<!--', start)) {
+      final end = s.indexOf('-->', start + 4);
+      return end < 0 ? -1 : end + 3;
+    }
+    if (s.startsWith('<![CDATA[', start)) {
+      final end = s.indexOf(']]>', start + 9);
+      return end < 0 ? -1 : end + 3;
+    }
+    if (_isPrefixOf(s, start, '<!--') ||
+        _isPrefixOf(s, start, '<![CDATA[')) {
+      return -1;
+    }
+    return _scanDeclarationEnd(s, start);
+  }
+  if (c == 63) {
+    final end = s.indexOf('?>', start + 2);
+    return end < 0 ? -1 : end + 2;
+  }
+  return _scanTagEnd(s, start);
+}
+
+void _parseAttributes(String s, int from, int to, Map<String, String> out) {
+  var p = from;
+  while (p < to) {
+    while (p < to && _isXmlSpace(s.codeUnitAt(p))) {
+      p++;
+    }
+    if (p >= to) break;
+    final nameStart = p;
+    if (!_isXmlNameStart(s.codeUnitAt(p))) {
+      throw const FormatException('Invalid XML attribute');
+    }
+    p++;
+    while (p < to && _isXmlNameChar(s.codeUnitAt(p))) {
+      p++;
+    }
+    final name = s.substring(nameStart, p);
+    while (p < to && _isXmlSpace(s.codeUnitAt(p))) {
+      p++;
+    }
+    if (p >= to || s.codeUnitAt(p) != 61) {
+      throw const FormatException('Expected "=" in XML attribute');
+    }
+    p++;
+    while (p < to && _isXmlSpace(s.codeUnitAt(p))) {
+      p++;
+    }
+    if (p >= to) throw const FormatException('Missing XML attribute quote');
+    final quote = s.codeUnitAt(p);
+    if (quote != 34 && quote != 39) {
+      throw const FormatException('Missing XML attribute quote');
+    }
+    p++;
+    final valueStart = p;
+    while (p < to && s.codeUnitAt(p) != quote) {
+      p++;
+    }
+    if (p >= to) {
+      throw const FormatException('Unterminated XML attribute');
+    }
+    out[name] = _decodeXmlEntities(s.substring(valueStart, p));
+    p++;
+  }
+}
+
+String _decodeXmlEntities(String raw) {
+  var amp = raw.indexOf('&');
+  if (amp < 0) return raw;
+  final out = StringBuffer();
+  var start = 0;
+  while (amp >= 0) {
+    out.write(raw.substring(start, amp));
+    final semi = raw.indexOf(';', amp + 1);
+    if (semi < 0) throw const FormatException('Unterminated XML entity');
+    final entity = raw.substring(amp + 1, semi);
+    if (entity == 'amp') {
+      out.write('&');
+    } else if (entity == 'lt') {
+      out.write('<');
+    } else if (entity == 'gt') {
+      out.write('>');
+    } else if (entity == 'quot') {
+      out.write('"');
+    } else if (entity == 'apos') {
+      out.write("'");
+    } else if (entity.startsWith('#')) {
+      final hex = entity.length > 1 &&
+          (entity.codeUnitAt(1) == 120 || entity.codeUnitAt(1) == 88);
+      final code =
+          int.parse(entity.substring(hex ? 2 : 1), radix: hex ? 16 : 10);
+      if (code < 0 || code > 0x10FFFF) {
+        throw const FormatException('Invalid XML character reference');
+      }
+      out.writeCharCode(code);
+    } else {
+      throw FormatException('Unknown XML entity &$entity;');
+    }
+    start = semi + 1;
+    amp = raw.indexOf('&', start);
+  }
+  out.write(raw.substring(start));
+  return out.toString();
 }
 
 /// True when a guide's own channel id text matches a playlist channel name —

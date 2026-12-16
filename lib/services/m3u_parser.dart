@@ -15,7 +15,6 @@ import 'playlist_http_client.dart';
 /// subtitle track via `#EXTVLCOPT:sub-file=`, and catch-up timeshift
 /// (`catchup`, `catchup-days`, `catchup-source`).
 class M3uParser {
-  static final RegExp _attrPattern = RegExp(r'([a-zA-Z0-9_-]+)="([^"]*)"');
 
   /// Streams the response line-by-line rather than buffering the whole body
   /// into one String — Xtream `get.php` playlists with tens of thousands of
@@ -98,6 +97,42 @@ class M3uParser {
     }
     return state.channels;
   }
+
+  /// Scans `key="value"` attributes without a RegExp. The manual scan is
+  /// several times faster on long EXTINF lines and allocates no Match objects.
+  static Map<String, String> _scanAttributes(String line) {
+    final attrs = <String, String>{};
+    final length = line.length;
+    var i = 0;
+    while (i < length) {
+      if (!_isNameChar(line.codeUnitAt(i))) {
+        i++;
+        continue;
+      }
+      final nameStart = i;
+      do {
+        i++;
+      } while (i < length && _isNameChar(line.codeUnitAt(i)));
+      if (i + 1 < length &&
+          line.codeUnitAt(i) == 61 &&
+          line.codeUnitAt(i + 1) == 34) {
+        final valueStart = i + 2;
+        final quote = line.indexOf('"', valueStart);
+        if (quote == -1) break;
+        attrs[line.substring(nameStart, i).toLowerCase()] =
+            line.substring(valueStart, quote);
+        i = quote + 1;
+      }
+    }
+    return attrs;
+  }
+
+  static bool _isNameChar(int c) =>
+      (c >= 48 && c <= 57) ||
+      (c >= 65 && c <= 90) ||
+      (c >= 97 && c <= 122) ||
+      c == 45 ||
+      c == 95;
 }
 
 /// Holds the mutable state needed to parse M3U one line at a time, so the
@@ -120,10 +155,7 @@ class _ParseState {
     if (line.isEmpty) return;
 
     if (line.startsWith('#EXTINF')) {
-      _attrs = {};
-      for (final match in M3uParser._attrPattern.allMatches(line)) {
-        _attrs[match.group(1)!.toLowerCase()] = match.group(2)!;
-      }
+      _attrs = M3uParser._scanAttributes(line);
       // EXTINF's first comma outside quoted attributes starts the display
       // name. Later commas belong to that name, including location names
       // and dated PPV labels whose END/NEXT prefix must be preserved.

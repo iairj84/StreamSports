@@ -2924,3 +2924,28 @@ from "rename" without a second action on the row.
 The lock lives in the slot row the store already keeps, and only a device with
 a slot on the sync may name one, so a leaked write token alone cannot rename
 anything.
+
+## Large playlists and guides load without a parser rewrite (2026-12-16)
+
+A benchmark on synthetic large inputs (50,000-channel M3U, 168,000-programme
+XMLTV, 39,000 rows inside the guide window) showed the existing loaders already
+streamed, used background isolates and cached results. The cost was in three
+places: the `xml` package event pipeline allocated an object for every XML
+token, M3U attribute parsing ran a RegExp on every EXTINF line, and SQLite
+committed every 1,000 rows with the default journal settings.
+
+The XMLTV parser now uses a small hand-written streaming scanner that keeps the
+same retention, channel-name, now-playing and error rules. M3U attributes are
+scanned manually with the same `key="value"` rules. `EpgDatabase` opens in WAL
+mode with `synchronous = NORMAL`, and the parser hands over 5,000-row batches.
+Xtream list calls decode JSON and build channels in one background worker
+instead of passing the decoded list back to the UI isolate and into a second
+worker; that cut the live-list UI pause from roughly 20-50 ms to 7-11 ms on the
+desktop benchmark.
+
+On the same synthetic files, the full XMLTV refresh fell from about 3.9 s to
+1.3 s, and the M3U load from about 750 ms to 230 ms. A Rust parser core was
+measured separately and was faster, but after these Dart fixes it would save
+only a few hundred milliseconds on a full refresh while adding FFI and native
+build complexity, so it was not adopted. These are desktop JIT numbers; phone
+release timings were not measured.

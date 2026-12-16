@@ -139,7 +139,7 @@ void main() {
       noTitle: 'Untitled',
       now: _now,
       onRows: (rows) async {
-        expect(rows.length, lessThanOrEqualTo(1000));
+        expect(rows.length, lessThanOrEqualTo(5000));
         if (++batches == 1) {
           firstBatch.complete();
           await gate.future;
@@ -149,12 +149,12 @@ void main() {
     await firstBatch.future;
     await Future<void>.delayed(const Duration(milliseconds: 30));
     expect(batches, 1);
-    expect(consumed, lessThan(1500),
+    expect(consumed, lessThan(5500),
         reason:
             'Worker must not read the whole guide while a write is blocked');
     gate.complete();
     expect((await parsing).stored, 6000);
-    expect(batches, 6);
+    expect(batches, 2);
   });
 
   test('network and database errors propagate and cancel the input', () async {
@@ -166,7 +166,7 @@ void main() {
     final cancelled = Completer<void>();
     final input = StreamController<List<int>>(onCancel: cancelled.complete);
     input.add(utf8.encode(
-        '<tv>${List.filled(1001, _programme('<title>Sport</title>')).join()}</tv>'));
+        '<tv>${List.filled(5001, _programme('<title>Sport</title>')).join()}</tv>'));
     final database = StateError('database failed');
     await expectLater(
         parseXmltvInBackground(input.stream,
@@ -213,5 +213,58 @@ void main() {
     expect(result.stored, 0);
     expect(result.channelNames, isEmpty);
     expect(result.nowPlaying, isEmpty);
+  });
+
+  test(
+      'scanner handles CDATA, comments, doctype, declarations and quoted attributes',
+      () async {
+    final rows = <EpgRow>[];
+    const xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd" [
+  <!ELEMENT tv ANY>
+]>
+<tv>
+  <!-- comment with <programme channel="ignored"> and &amp; text -->
+  <channel id='A&amp;B'><!-- channel comment --><display-name><![CDATA[Channel <A> & B]]></display-name></channel>
+  <programme channel='a&#38;b' start="20261031110000 +0000" stop='20261031130000 +0000'>
+    <!-- programme comment -->
+    <title>Match<!-- split --> <![CDATA[<A> &amp; B]]></title>
+    <desc>Line &amp; <![CDATA[raw <tag>]]></desc>
+  </programme>
+</tv>''';
+    final result = await parseXmltvInBackground(
+      Stream.value(utf8.encode(xml)),
+      now: _now,
+      noTitle: 'Untitled',
+      onRows: (batch) async => rows.addAll(batch),
+    );
+    expect(result.stored, 1);
+    expect(result.channelNames, {'a&b': 'Channel <A> & B'});
+    expect(rows.single.channelId, 'a&b');
+    expect(rows.single.title, 'Match <A> &amp; B');
+    expect(rows.single.description, 'Line & raw <tag>');
+  });
+
+  test('entities split across chunks decode in text and attributes', () async {
+    final rows = <EpgRow>[];
+    const xml = '<tv><channel id="A&amp;B">'
+        '<display-name>Tom &amp; Jerry</display-name></channel>'
+        '<programme channel="a&#38;b" start="20261031110000 +0000" '
+        'stop="20261031130000 +0000">'
+        '<title>Tom &amp; Jerry &#x1F600; &#38; Co</title>'
+        '<desc>One &lt; two &gt; zero &quot;q&quot; &apos;a&apos;</desc>'
+        '</programme></tv>';
+    final bytes = utf8.encode(xml);
+    final result = await parseXmltvInBackground(
+      Stream.fromIterable(bytes.map((b) => [b])),
+      now: _now,
+      noTitle: 'Untitled',
+      onRows: (batch) async => rows.addAll(batch),
+    );
+    expect(result.stored, 1);
+    expect(result.channelNames, {'a&b': 'Tom & Jerry'});
+    expect(rows.single.channelId, 'a&b');
+    expect(rows.single.title, 'Tom & Jerry 😀 & Co');
+    expect(rows.single.description, 'One < two > zero "q" \'a\'');
   });
 }
