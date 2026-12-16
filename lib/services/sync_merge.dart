@@ -10,6 +10,12 @@ enum SyncKeyKind {
   /// A set: union with removals honoured. Favourites, hidden channels.
   setOfStrings,
 
+  /// A set that a joining device adopts instead of merging: the shown-league
+  /// selection. Once both sides have a base it merges as a set with removals
+  /// honoured, but a TV with no base takes the household's list whole, so its
+  /// seeded defaults do not add every league back to the household.
+  selectionSet,
+
   /// A list whose order *is* the value: group order, My Teams. Both sides
   /// changed → the newer edit wins whole, because interleaving two orders
   /// produces an order neither viewer chose.
@@ -174,6 +180,12 @@ SyncKeyKind defaultSyncKeyKind(String key) {
     AppConstants.keyChannelCleanupWords,
   };
   if (sets.any(hasPrefix)) return SyncKeyKind.setOfStrings;
+  const selections = <String>{
+    AppConstants.keySportsLeagues,
+    AppConstants.keySportsAddedLeagues,
+    'sports_hidden_guide_leagues',
+  };
+  if (selections.any(hasPrefix)) return SyncKeyKind.selectionSet;
   return SyncKeyKind.scalar;
 }
 
@@ -194,6 +206,11 @@ _Merged? _mergeKind(
 }) {
   switch (kind) {
     case SyncKeyKind.setOfStrings:
+      return _Merged(_mergeSet(base, ours, theirs));
+    case SyncKeyKind.selectionSet:
+      // No base: this TV is joining, so the household's selection wins over its
+      // own seeded defaults. With a base the usual set merge applies.
+      if (base == null) return _Merged(theirs);
       return _Merged(_mergeSet(base, ours, theirs));
     case SyncKeyKind.orderedList:
       // Both sides reordered: one of them has to lose, and the viewer is told.

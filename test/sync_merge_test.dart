@@ -118,6 +118,32 @@ void main() {
         SyncKeyKind.jsonEntries);
     expect(defaultSyncKeyKind(AppConstants.keyPlaylists), SyncKeyKind.jsonById);
     expect(defaultSyncKeyKind(AppConstants.keyLanguage), SyncKeyKind.scalar);
+    expect(defaultSyncKeyKind(AppConstants.keySportsLeagues),
+        SyncKeyKind.selectionSet);
+    expect(defaultSyncKeyKind('sports_hidden_guide_leagues'),
+        SyncKeyKind.selectionSet);
+  });
+
+  test('favorite leagues merge as a set: a removal survives an addition', () {
+    const key = AppConstants.keySportsLeagues;
+    final result = merge(
+      {key: ['nfl', 'nba']},
+      {key: ['nfl', 'nba', 'nhl']},
+      {key: ['nba']},
+      oursStamps: {key: 500},
+      theirsStamps: {key: 600},
+    );
+    expect(result.values[key], ['nba', 'nhl']);
+  });
+
+  test('a joining TV adopts the household league list, not its defaults', () {
+    const key = AppConstants.keySportsLeagues;
+    final result = merge(
+      <String, Object?>{},
+      {key: ['nfl', 'nba', 'mlb']},
+      {key: ['nba']},
+    );
+    expect(result.values[key], ['nba']);
   });
 
   test('playlists merge per id: additions from both sides survive', () {

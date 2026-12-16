@@ -3075,3 +3075,16 @@ by the next tick, flush or launch that finds the TV idle. The offline pending
 apply now covers all three held groups and never overwrites a local edit made
 while they waited.
 
+## Favorite leagues merge as a set across TVs (2026-12-16)
+
+A league removed on one TV could still show on the other TV, even after Check
+now. The favorite-league list (`vesper_sports_leagues`) and the related guide
+list (`sports_hidden_guide_leagues`, `vesper_sports_added_leagues`) fell
+through to the scalar merge: when both TVs had changed the list, the newer
+stamp won the whole list, so one TV's removal and the other TV's addition could
+not both survive. They are shown-league sets now: once both TVs have agreed a
+base, the three-way set merge keeps a removal on either side, keeps untouched
+entries in their base order, and adds entries from both sides. A TV joining
+with no base takes the household's list whole, because a fresh install seeds
+its own default league list and merging that in would add every league back.
+

@@ -816,4 +816,69 @@ void main() {
     expect(sportsReloads, 1);
     syncB.stop();
   });
+
+  test('a league removed on one TV leaves the other TV mid-session', () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    await a.setSportsLeagues(['nfl', 'nba']);
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+    var reloadsA = 0;
+    syncA.attachLive(
+        canApplyIdle: () => true, reloadSports: () async => reloadsA += 1);
+
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(store.base);
+    final syncB = CloudSyncService(b);
+    await syncB.syncBeforeLoad();
+    expect(b.getSportsLeagues(), ['nfl', 'nba']);
+    syncB.attachLive(canApplyIdle: () => true);
+
+    // TV B removes NFL.
+    await b.setSportsLeagues(['nba']);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    await syncB.flush();
+    syncB.stop();
+
+    // TV A checks now while idle.
+    await syncA.checkNow();
+    expect(a.getSportsLeagues(), ['nba']);
+    expect(a.getSportsAllLeagues(), isFalse);
+    expect(reloadsA, 1);
+    syncA.stop();
+  });
+
+  test('concurrent league edits on two TVs both survive', () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    await a.setSportsLeagues(['nfl', 'nba']);
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+    syncA.attachLive(canApplyIdle: () => true);
+
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(store.base);
+    final syncB = CloudSyncService(b);
+    await syncB.syncBeforeLoad();
+    syncB.attachLive(canApplyIdle: () => true);
+
+    await a.setSportsLeagues(['nfl', 'nba', 'nhl']);
+    await b.setSportsLeagues(['nba']);
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    await syncA.flush();
+    await syncB.flush();
+    await syncA.checkNow();
+    await syncB.checkNow();
+    expect(a.getSportsLeagues(), ['nba', 'nhl']);
+    expect(b.getSportsLeagues(), ['nba', 'nhl']);
+    syncA.stop();
+    syncB.stop();
+  });
+
 }
