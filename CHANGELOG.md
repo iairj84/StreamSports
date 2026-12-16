@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.196 — 16 December 2026
+
+- Synced settings now apply to a running TV as soon as nothing is playing, without a restart.
+- Synced sports picks, followed teams and sports preferences now update the Sports hub and player scores panel while the app runs.
+- While a stream plays, settings and sports picks wait and are applied on the next idle tick, player exit or launch, like playlists.
+- Household updates pull from the cursor offline too, and local edits made while a change waits are kept.
+
 ## 0.2.195 — 16 December 2026
 
 - A playlist added on one TV now reaches the other TVs without restarting the app:
