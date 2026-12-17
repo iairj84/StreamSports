@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../l10n/l10n.dart';
+import '../../services/app_preferences.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/device_memory_service.dart';
 import '../../services/device_transfer_service.dart';
@@ -189,12 +190,16 @@ class _DeviceTransferScreenState extends State<DeviceTransferScreen> {
     }
   }
 
-  /// A transfer replaces the playlists in storage; load them in place so the
-  /// guide and the tabs show the new ones without closing the app.
+  /// A transfer replaces the playlists and settings in storage; load them in
+  /// place so the guide, tabs, theme and language show the new configuration
+  /// without closing the app.
   Future<void> _reloadPlaylists() async {
     setState(() => _reloading = true);
+    final preferences = context.read<AppPreferences>();
+    final manager = context.read<PlaylistManager>();
     try {
-      await context.read<PlaylistManager>().reloadFromStorage();
+      await preferences.reloadAfterReplace();
+      await manager.reloadFromStorage();
     } catch (_) {
       // The settings are saved either way; the next launch loads them too.
     } finally {

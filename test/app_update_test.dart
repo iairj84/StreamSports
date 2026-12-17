@@ -1,4 +1,10 @@
+import 'dart:io';
+
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:nox_iptv/services/app_update_service.dart';
@@ -131,6 +137,132 @@ void main() {
       expect(storage.hasUpdateChannelChoice(), isTrue);
       await storage.setUpdateChannel(AppConstants.updateChannelStable);
       expect(storage.hasUpdateChannelChoice(), isTrue);
+    });
+  });
+
+  group('published checksum', () {
+    const hex =
+        '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+
+    test('the digest comes out of the mirror and versioned release bodies', () {
+      expect(
+          parseReleaseSha256('Rolling download.\n\n'
+              '- Build: 0.2.61 (2554)\n- Size: 1 bytes\n- SHA-256: $hex'),
+          hex);
+      expect(
+          parseReleaseSha256('## Checksum\n\nSHA-256  ${hex.toUpperCase()}\n'),
+          hex);
+      expect(parseReleaseSha256('Rolling download.\n'), isEmpty);
+    });
+
+    test('a short or non-hex value is not a digest', () {
+      expect(parseReleaseSha256('SHA-256: 1234'), isEmpty);
+      expect(parseReleaseSha256('SHA-256: ${'g' * 64}'), isEmpty);
+    });
+  });
+
+  group('downloaded APK integrity', () {
+    late Directory temp;
+
+    setUp(() async {
+      temp = await Directory.systemTemp
+          .createTemp('streamsports-update-test-');
+    });
+
+    tearDown(() async {
+      if (await temp.exists()) await temp.delete(recursive: true);
+    });
+
+    AppRelease releaseFor(List<int> bytes,
+            {String? digest, int? sizeBytes}) =>
+        AppRelease(
+          tag: 'v0.2.99-9999',
+          version: '0.2.99',
+          buildNumber: 9999,
+          apkUrl: 'https://example.invalid/iptv-app.apk',
+          sizeBytes: sizeBytes ?? bytes.length,
+          notes: '',
+          sha256: digest ?? sha256.convert(bytes).toString(),
+        );
+
+    MockClient serving(List<int> bytes) =>
+        MockClient((request) async => http.Response.bytes(bytes, 200));
+
+    Future<AppUpdateService> serviceFor(AppRelease release) async {
+      SharedPreferences.setMockInitialValues({});
+      final storage = StorageService();
+      await storage.init();
+      final service = AppUpdateService(storage);
+      service.available = release;
+      return service;
+    }
+
+    test('a download that matches the published size and digest succeeds',
+        () async {
+      final bytes = List<int>.generate(1024, (i) => i % 251);
+      final service = await serviceFor(releaseFor(bytes));
+
+      final file = await service.download(
+          client: serving(bytes), directory: temp);
+
+      expect(file, isNotNull);
+      expect(service.error, isNull);
+      expect(await file!.readAsBytes(), bytes);
+    });
+
+    test('bytes that do not match the published digest are refused', () async {
+      final bytes = List<int>.generate(1024, (i) => i % 251);
+      final swapped = List<int>.of(bytes)..[0] = (bytes[0] + 1) % 256;
+      final service = await serviceFor(releaseFor(bytes));
+
+      final file = await service.download(
+          client: serving(swapped), directory: temp);
+
+      expect(file, isNull);
+      expect(service.error, contains('checksum'));
+      expect(temp.listSync(), isEmpty,
+          reason: 'a bad download must not stay beside the installer cache');
+    });
+
+    test('a download shorter than the published size is refused', () async {
+      final bytes = List<int>.generate(1024, (i) => i % 251);
+      final service =
+          await serviceFor(releaseFor(bytes, sizeBytes: bytes.length + 10));
+
+      final file = await service.download(
+          client: serving(bytes), directory: temp);
+
+      expect(file, isNull);
+      expect(service.error, contains('incomplete'));
+      expect(temp.listSync(), isEmpty);
+    });
+
+    test('install refuses a file that changed after download', () async {
+      final bytes = List<int>.generate(1024, (i) => i % 251);
+      final service = await serviceFor(releaseFor(bytes));
+      final file = await service.download(
+          client: serving(bytes), directory: temp);
+      expect(file, isNotNull);
+
+      // Tamper with the cached file, keeping its length, and record whether
+      // Android's installer channel is ever called.
+      final tampered = List<int>.of(bytes)..[1] = (bytes[1] + 1) % 256;
+      await file!.writeAsBytes(tampered);
+      var installerCalls = 0;
+      const channel = MethodChannel('com.nox.nox_iptv/updater');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        installerCalls++;
+        return 'started';
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      final result = await service.install();
+
+      expect(result, AppInstallResult.failed);
+      expect(service.error, contains('checksum'));
+      expect(installerCalls, 0);
     });
   });
 }

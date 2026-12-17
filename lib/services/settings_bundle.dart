@@ -33,6 +33,7 @@ const Set<String> _deviceOnlyKeys = {
   AppConstants.keySyncSecret,
   AppConstants.keySyncDevice,
   AppConstants.keySyncCursor,
+  AppConstants.keyPendingReplace,
   AppConstants.keyLastFullSyncAt,
   AppConstants.keyFavoritesDbReconciled,
   AppConstants.keyMigratedToMultiPlaylist,

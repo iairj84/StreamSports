@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -20,6 +21,22 @@ import '../utils/playback_buffer.dart';
 class StorageService {
   late SharedPreferences _prefs;
   Directory? _cacheDir;
+
+  /// Serializes every read-modify-write of the playlist list, so a settings
+  /// edit and a background server/expiry/connection update cannot each write
+  /// their own snapshot and drop the other's change.
+  Future<void> _playlistWrites = Future<void>.value();
+
+  /// Test seam: called before each preference write while
+  /// [replaceRawPreferences] applies a staged replacement, so a test can
+  /// simulate a storage failure part-way through and prove the rollback.
+  @visibleForTesting
+  void Function(String key, Object? value)? debugBeforeReplaceWrite;
+
+  /// The staged-replacement key, exposed so a test can seed an interrupted
+  /// replace and prove [init] finishes it.
+  @visibleForTesting
+  static const String pendingReplaceKey = AppConstants.keyPendingReplace;
 
   /// Retain the saved namespace from older installs so removing profile management
   /// never hides existing favorites, history or resume positions.
@@ -109,6 +126,7 @@ class StorageService {
 
   Future<void> init() async {
     _prefs = await SharedPreferences.getInstance();
+    await _completePendingReplace();
     // Apply the fork's starting layout once, including existing installs.
     // Subsequent changes in Settings remain the user's choice.
     if (!(_prefs.getBool('iptv_classic_layout_v1') ?? false)) {
@@ -266,6 +284,48 @@ class StorageService {
   Future<void> setPlaylists(List<PlaylistProfile> playlists) =>
       _prefs.setString(AppConstants.keyPlaylists,
           jsonEncode(playlists.map((p) => p.toJson()).toList()));
+
+  /// Read-modify-write the playlist list as one serialized operation. [change]
+  /// receives the freshest stored list, so concurrent writers compose instead
+  /// of overwriting each other. Changes run one at a time in call order.
+  Future<List<PlaylistProfile>> updatePlaylists(
+    List<PlaylistProfile> Function(List<PlaylistProfile> current) change,
+  ) {
+    final completer = Completer<List<PlaylistProfile>>();
+    _playlistWrites = _playlistWrites.then((_) async {
+      try {
+        final current = getPlaylists();
+        final next = change(current);
+        if (!identical(next, current)) await setPlaylists(next);
+        completer.complete(next);
+      } catch (e, stackTrace) {
+        completer.completeError(e, stackTrace);
+      }
+    });
+    return completer.future;
+  }
+
+  /// Serialized single-profile update: [change] receives the freshest stored
+  /// profile and returns the one to save. Returns null when the profile is
+  /// gone (removed by another writer).
+  Future<PlaylistProfile?> updatePlaylist(
+    String id,
+    PlaylistProfile Function(PlaylistProfile current) change,
+  ) async {
+    PlaylistProfile? saved;
+    await updatePlaylists((current) {
+      final index = current.indexWhere((p) => p.id == id);
+      if (index < 0) return current;
+      final next = change(current[index]);
+      saved = next;
+      return [
+        ...current.sublist(0, index),
+        next,
+        ...current.sublist(index + 1),
+      ];
+    });
+    return saved;
+  }
 
   bool getMigratedToMultiPlaylist() =>
       _prefs.getBool(AppConstants.keyMigratedToMultiPlaylist) ?? false;
@@ -1307,30 +1367,135 @@ class StorageService {
   /// Returns false when [isCancelled] reports a timeout before the first
   /// change, leaving every preference untouched. Once a write starts the batch
   /// finishes, so a timeout cannot leave a half-applied configuration.
+  ///
+  /// The replacement is staged in one commit first and rolled back if a write
+  /// fails; a process killed part-way is finished by [init] on the next
+  /// launch, so the device lands on all-old or all-new, never a mix.
   Future<bool> replaceRawPreferences(
     Map<String, Object?> values, {
     required Iterable<String> remove,
     bool Function()? isCancelled,
   }) async {
     if (isCancelled?.call() ?? false) return false;
+    final normalized = <String, Object?>{};
+    for (final entry in values.entries) {
+      if (!_isValidPreferenceValue(entry.value)) {
+        throw ArgumentError('Unsupported preference value for ${entry.key}');
+      }
+      final value = entry.value;
+      normalized[entry.key] =
+          value is List ? value.whereType<String>().toList() : value;
+    }
+    final removeList = remove.toList();
+    final before = rawPreferences();
+    await _prefs.setString(
+      AppConstants.keyPendingReplace,
+      jsonEncode({'values': normalized, 'remove': removeList}),
+    );
+    try {
+      await _applyRawReplacement(
+        normalized,
+        removeList,
+        onBeforeWrite: debugBeforeReplaceWrite,
+      );
+    } catch (_) {
+      await _restoreRawPreferences(before);
+      await _prefs.remove(AppConstants.keyPendingReplace);
+      rethrow;
+    }
+    await _prefs.remove(AppConstants.keyPendingReplace);
+    return true;
+  }
+
+  static bool _isValidPreferenceValue(Object? value) =>
+      value is String ||
+      value is bool ||
+      value is int ||
+      value is double ||
+      (value is List && value.every((v) => v is String));
+
+  Future<void> _completePendingReplace() async {
+    final raw = _prefs.getString(AppConstants.keyPendingReplace);
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) {
+        await _prefs.remove(AppConstants.keyPendingReplace);
+        return;
+      }
+      final values = decoded['values'];
+      final remove = decoded['remove'];
+      if (values is! Map || remove is! List) {
+        await _prefs.remove(AppConstants.keyPendingReplace);
+        return;
+      }
+      final normalized = <String, Object?>{};
+      var valid = true;
+      for (final entry in values.entries) {
+        final key = entry.key;
+        if (key is! String || !_isValidPreferenceValue(entry.value)) {
+          valid = false;
+          break;
+        }
+        final value = entry.value;
+        normalized[key] =
+            value is List ? value.whereType<String>().toList() : value;
+      }
+      if (!valid) {
+        await _prefs.remove(AppConstants.keyPendingReplace);
+        return;
+      }
+      await _applyRawReplacement(normalized, remove.whereType<String>());
+      await _prefs.remove(AppConstants.keyPendingReplace);
+    } catch (e) {
+      // Keep the marker so the next launch tries again; the app still starts
+      // with whatever is stored now.
+      debugPrint('StorageService: could not finish a pending configuration '
+          'replace (${e.runtimeType}).');
+    }
+  }
+
+  Future<void> _applyRawReplacement(
+    Map<String, Object?> values,
+    Iterable<String> remove, {
+    void Function(String key, Object? value)? onBeforeWrite,
+  }) async {
     for (final key in remove) {
       await _prefs.remove(key);
     }
     for (final entry in values.entries) {
-      final key = entry.key;
-      final value = entry.value;
-      if (value is String) {
-        await _prefs.setString(key, value);
-      } else if (value is bool) {
-        await _prefs.setBool(key, value);
-      } else if (value is int) {
-        await _prefs.setInt(key, value);
-      } else if (value is double) {
-        await _prefs.setDouble(key, value);
-      } else if (value is List) {
-        await _prefs.setStringList(key, value.whereType<String>().toList());
-      }
+      onBeforeWrite?.call(entry.key, entry.value);
+      await _writePreference(entry.key, entry.value);
     }
-    return true;
+  }
+
+  Future<void> _writePreference(String key, Object? value) async {
+    if (value is String) {
+      await _prefs.setString(key, value);
+    } else if (value is bool) {
+      await _prefs.setBool(key, value);
+    } else if (value is int) {
+      await _prefs.setInt(key, value);
+    } else if (value is double) {
+      await _prefs.setDouble(key, value);
+    } else if (value is List) {
+      await _prefs.setStringList(key, value.whereType<String>().toList());
+    } else {
+      throw ArgumentError('Unsupported preference value for $key');
+    }
+  }
+
+  Future<void> _restoreRawPreferences(Map<String, Object?> snapshot) async {
+    try {
+      for (final key in _prefs.getKeys().toList()) {
+        if (!snapshot.containsKey(key)) await _prefs.remove(key);
+      }
+      for (final entry in snapshot.entries) {
+        await _writePreference(entry.key, entry.value);
+      }
+    } catch (e) {
+      debugPrint('StorageService: could not roll back a replaced '
+          'configuration (${e.runtimeType}).');
+    }
   }
 }

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../l10n/l10n.dart';
+import '../../services/app_preferences.dart';
 import '../../services/backup_service.dart';
 import '../../services/cloud_sync_service.dart';
 import '../../services/phone_pairing_service.dart';
@@ -146,11 +147,15 @@ class _BackupScreenState extends State<BackupScreen> {
     });
     try {
       final manager = context.read<PlaylistManager>();
+      final preferences = context.read<AppPreferences>();
       final report = await BackupService.restore(_storage, backup);
       if (scope == _RestoreScope.localOnly) await sync.stopSyncing();
       // The playlists just changed underneath the loaded channels, so reload
       // them here instead of asking the viewer to close and reopen the app.
       await manager.reloadFromStorage();
+      // Settings, theme and language also changed; reload them in place so
+      // the running device shows the restored configuration now.
+      await preferences.reloadAfterReplace();
       if (scope == _RestoreScope.household) unawaited(sync.pushLocalReplace());
       await _reload();
       if (!mounted) return;
@@ -271,10 +276,12 @@ class _BackupScreenState extends State<BackupScreen> {
     });
     try {
       final manager = context.read<PlaylistManager>();
+      final preferences = context.read<AppPreferences>();
       final backup = await BackupService.importBytes(bytes);
       final report = await BackupService.restore(_storage, backup);
       if (scope == _RestoreScope.localOnly) await sync.stopSyncing();
       await manager.reloadFromStorage();
+      await preferences.reloadAfterReplace();
       if (scope == _RestoreScope.household) unawaited(sync.pushLocalReplace());
       await _reload();
       if (!mounted) return;

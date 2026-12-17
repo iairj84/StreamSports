@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show Digest, sha256;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -21,6 +22,7 @@ class AppRelease {
     required this.sizeBytes,
     required this.notes,
     this.isEarly = false,
+    this.sha256 = '',
   });
 
   /// The release tag exactly as published (`v0.1.5-2470`).
@@ -32,6 +34,10 @@ class AppRelease {
   final String apkUrl;
   final int sizeBytes;
   final String notes;
+
+  /// Published SHA-256 of the APK in lowercase hex, or empty when the release
+  /// body carries none. Compared against the downloaded bytes before install.
+  final String sha256;
 
   /// True when this build came from the `beta-latest` rolling release rather
   /// than `stable-latest`, so the offer can name its channel.
@@ -73,6 +79,38 @@ int _compareVersions(String a, String b) {
     if (l != r) return l.compareTo(r);
   }
   return 0;
+}
+
+/// Published SHA-256 of the APK, from either the mirror body
+/// (`- SHA-256: <hex>`) or a versioned release body (`SHA-256  <hex>`).
+/// Empty when the body carries no 64-character hex digest.
+String parseReleaseSha256(String body) {
+  final match = RegExp(r'SHA-256[:\s]+([0-9a-fA-F]{64})\b').firstMatch(body);
+  return match?.group(1)?.toLowerCase() ?? '';
+}
+
+/// Lowercase hex SHA-256 of [file], read in chunks so a 60 MB APK does not sit
+/// in memory all at once.
+Future<String> fileSha256(File file) async {
+  final collector = _DigestCollector();
+  final input = sha256.startChunkedConversion(collector);
+  await for (final chunk in file.openRead()) {
+    input.add(chunk);
+  }
+  input.close();
+  return (collector.value ?? sha256.convert(const [])).toString();
+}
+
+class _DigestCollector implements Sink<Digest> {
+  Digest? value;
+
+  @override
+  void add(Digest data) {
+    value = data;
+  }
+
+  @override
+  void close() {}
 }
 
 /// What happened when a downloaded APK was handed to the package installer.
@@ -295,6 +333,7 @@ class AppUpdateService extends ChangeNotifier {
     final body = (entry['body'] as String? ?? '').trim();
     final parsed = parseMirrorBuild(body);
     if (parsed.version.isEmpty || parsed.build <= 0) return null;
+    var digest = parseReleaseSha256(body);
     String notes = body;
     try {
       final response = await http
@@ -311,7 +350,10 @@ class AppUpdateService extends ChangeNotifier {
         final decoded = jsonDecode(response.body);
         if (decoded is Map<String, dynamic>) {
           final versioned = (decoded['body'] as String? ?? '').trim();
-          if (versioned.isNotEmpty) notes = versioned;
+          if (versioned.isNotEmpty) {
+            notes = versioned;
+            if (digest.isEmpty) digest = parseReleaseSha256(versioned);
+          }
         }
       }
     } catch (_) {
@@ -325,25 +367,29 @@ class AppUpdateService extends ChangeNotifier {
       sizeBytes: (apk['size'] as num?)?.toInt() ?? 0,
       notes: notes,
       isEarly: includeEarly,
+      sha256: digest,
     );
   }
 
   /// Downloads [available] into the cache directory. Returns null on failure,
-  /// leaving [error] set for the UI.
-  Future<File?> download() async {
+  /// leaving [error] set for the UI. [client] and [directory] are test seams;
+  /// the app passes neither.
+  Future<File?> download({http.Client? client, Directory? directory}) async {
     final release = available;
     if (release == null || downloading) return _downloaded;
     downloading = true;
     downloadProgress = 0;
     error = null;
     notifyListeners();
-    final client = http.Client();
+    final ownClient = client == null;
+    final httpClient = client ?? http.Client();
     IOSink? sink;
     try {
-      final directory = Directory('${(await getTemporaryDirectory()).path}/updates');
-      await directory.create(recursive: true);
+      final dir = directory ??
+          Directory('${(await getTemporaryDirectory()).path}/updates');
+      await dir.create(recursive: true);
       // Cache is reclaimable by the OS anyway; never keep two installers.
-      for (final stale in directory.listSync()) {
+      for (final stale in dir.listSync()) {
         try {
           stale.deleteSync();
         } catch (_) {
@@ -352,10 +398,10 @@ class AppUpdateService extends ChangeNotifier {
         }
       }
       final safeTag = release.tag.replaceAll(RegExp(r'[^A-Za-z0-9._-]'), '-');
-      final file = File('${directory.path}/StreamSports-$safeTag.apk');
+      final file = File('${dir.path}/StreamSports-$safeTag.apk');
       final request = http.Request('GET', Uri.parse(release.apkUrl))
         ..headers['User-Agent'] = AppConstants.appName;
-      final response = await client.send(request).timeout(
+      final response = await httpClient.send(request).timeout(
             const Duration(seconds: 30),
           );
       if (response.statusCode != 200) {
@@ -379,6 +425,11 @@ class AppUpdateService extends ChangeNotifier {
       await sink.flush();
       await sink.close();
       sink = null;
+      final problem = await _integrityError(file, release);
+      if (problem != null) {
+        await file.delete();
+        throw AppUpdateException(problem);
+      }
       _downloaded = file;
       downloadProgress = 1;
       return file;
@@ -394,17 +445,46 @@ class AppUpdateService extends ChangeNotifier {
       } catch (_) {
         // Partial file is deleted by the next download attempt.
       }
-      client.close();
+      if (ownClient) httpClient.close();
       downloading = false;
       notifyListeners();
     }
   }
 
+  /// Why [file] does not match [release]'s published size or digest, or null
+  /// when it matches (or the release carries no digest to compare).
+  static Future<String?> _integrityError(File file, AppRelease? release) async {
+    if (release == null) return null;
+    final length = await file.length();
+    if (release.sizeBytes > 0 && length != release.sizeBytes) {
+      return 'The update download was incomplete. Nothing was installed. '
+          'Download it again.';
+    }
+    final expected = release.sha256.toLowerCase();
+    if (expected.isEmpty) return null;
+    final digest = await fileSha256(file);
+    if (digest != expected) {
+      return 'The update download did not match its published checksum. '
+          'Nothing was installed. Download it again.';
+    }
+    return null;
+  }
+
   /// Hands the downloaded APK to Android's package installer.
   Future<AppInstallResult> install() async {
     final file = _downloaded;
+    if (file == null || !file.existsSync()) {
+      return isAndroid ? AppInstallResult.missingFile : AppInstallResult.failed;
+    }
+    // Check the bytes against the published size and digest before opening
+    // the installer, so a truncated or swapped download stops here with a
+    // clear message instead of at Android's package check.
+    final problem = await _integrityError(file, available);
+    if (problem != null) {
+      error = problem;
+      return AppInstallResult.failed;
+    }
     if (!isAndroid) return AppInstallResult.failed;
-    if (file == null || !file.existsSync()) return AppInstallResult.missingFile;
     try {
       final result =
           await _channel.invokeMethod<String>('installApk', {'path': file.path});

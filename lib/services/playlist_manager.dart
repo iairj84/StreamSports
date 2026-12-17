@@ -506,13 +506,13 @@ class PlaylistManager extends ChangeNotifier {
   Future<void> migrateStartupRefreshToPlaylists() async {
     if (_storage.getStartupRefreshMigrated()) return;
     final inherited = _storage.getUpdatePlaylistsAtStartup();
-    final profiles = _storage.getPlaylists();
-    if (profiles.isNotEmpty) {
-      await _storage.setPlaylists([
-        for (final profile in profiles)
+    await _storage.updatePlaylists((current) {
+      if (current.isEmpty) return current;
+      return [
+        for (final profile in current)
           profile.copyWith(refreshAtStartup: inherited),
-      ]);
-    }
+      ];
+    });
     await _storage.setStartupRefreshMigrated();
   }
 
@@ -549,7 +549,10 @@ class PlaylistManager extends ChangeNotifier {
         syncFrequencyHours: _storage.getLegacySyncFrequencyDays() * 24,
         createdAt: DateTime.now(),
       );
-      await _storage.setPlaylists([profile]);
+      await _storage.updatePlaylists((current) => [
+            ...current.where((p) => p.id != migratedId),
+            profile,
+          ]);
       await _storage.setHiddenGroups(
           migratedId, _storage.getLegacyHiddenGroups());
       await _storage.setFavoritedGroups(
@@ -671,8 +674,7 @@ class PlaylistManager extends ChangeNotifier {
   // --- Add / update / remove / enable ---------------------------------------
 
   Future<void> addPlaylist(PlaylistProfile profile) async {
-    final updated = [..._storage.getPlaylists(), profile];
-    await _storage.setPlaylists(updated);
+    await _storage.updatePlaylists((current) => [...current, profile]);
     _sessions.add(PlaylistSession(
       profile: profile,
       storage: _storage,
@@ -703,20 +705,33 @@ class PlaylistManager extends ChangeNotifier {
   }
 
   Future<void> updatePlaylist(PlaylistProfile profile) async {
-    final previous = _storage.getPlaylists();
-    final before = previous.where((p) => p.id == profile.id).firstOrNull;
-    if (before == null ||
-        before.categoryLayout != profile.categoryLayout ||
-        before.enabled != profile.enabled ||
-        before.sortOrder != profile.sortOrder) {
-      _profileRevision++;
-    }
-    final updated = previous
-        .map((p) => p.id == profile.id ? profile : p)
-        .toList();
-    await _storage.setPlaylists(updated);
+    PlaylistProfile saved = profile;
+    await _storage.updatePlaylists((current) {
+      final index = current.indexWhere((p) => p.id == profile.id);
+      if (index < 0) return current;
+      final before = current[index];
+      if (before.categoryLayout != profile.categoryLayout ||
+          before.enabled != profile.enabled ||
+          before.sortOrder != profile.sortOrder) {
+        _profileRevision++;
+      }
+      // Provider-observed fields belong to the freshest stored record, so a
+      // background update that landed while this edit was being made is not
+      // rolled back by the edit's older snapshot.
+      final merged = profile.copyWith();
+      merged.lastWorkingServer = before.lastWorkingServer;
+      merged.expiresAt = before.expiresAt;
+      merged.maxConnections = before.maxConnections;
+      merged.activeConnections = before.activeConnections;
+      saved = merged;
+      return [
+        ...current.sublist(0, index),
+        merged,
+        ...current.sublist(index + 1),
+      ];
+    });
     final session = _sessionFor(profile.id);
-    if (session != null) session.profile = profile;
+    if (session != null) session.profile = saved;
     notifyListeners();
   }
 
@@ -728,13 +743,11 @@ class PlaylistManager extends ChangeNotifier {
     }
     final session = _sessionFor(id);
     if (session == null) return;
-    final profile = session.profile.copyWith(userAgent: value);
-    if (profile.userAgent == session.profile.userAgent) return;
-    await _storage.setPlaylists([
-      for (final saved in _storage.getPlaylists())
-        saved.id == id ? profile : saved,
-    ]);
-    session.profile = profile;
+    if (value == session.profile.userAgent) return;
+    final saved = await _storage.updatePlaylist(
+        id, (stored) => stored.copyWith(userAgent: value));
+    if (saved == null) return;
+    session.profile = saved;
     _publishNotification();
   }
 
@@ -767,18 +780,16 @@ class PlaylistManager extends ChangeNotifier {
   /// does.
   Future<void> setCategoryPriority(
       String tabCategory, List<String> orderedPlaylistIds) async {
-    final all = _storage.getPlaylists();
-    final updated = all.map((p) {
-      final index = orderedPlaylistIds.indexOf(p.id);
-      if (index == -1) return p;
-      return switch (tabCategory) {
-        'tv' => p.copyWith(liveSortOrder: index),
-        'vod' => p.copyWith(vodSortOrder: index),
-        'series' => p.copyWith(seriesSortOrder: index),
-        _ => p,
-      };
-    }).toList();
-    await _storage.setPlaylists(updated);
+    final updated = await _storage.updatePlaylists((all) => all.map((p) {
+          final index = orderedPlaylistIds.indexOf(p.id);
+          if (index == -1) return p;
+          return switch (tabCategory) {
+            'tv' => p.copyWith(liveSortOrder: index),
+            'vod' => p.copyWith(vodSortOrder: index),
+            'series' => p.copyWith(seriesSortOrder: index),
+            _ => p,
+          };
+        }).toList());
     for (final profile in updated) {
       final session = _sessionFor(profile.id);
       if (session != null) session.profile = profile;
@@ -787,9 +798,8 @@ class PlaylistManager extends ChangeNotifier {
   }
 
   Future<void> removePlaylist(String playlistId) async {
-    final updated =
-        _storage.getPlaylists().where((p) => p.id != playlistId).toList();
-    await _storage.setPlaylists(updated);
+    await _storage.updatePlaylists(
+        (current) => current.where((p) => p.id != playlistId).toList());
     _sessionFor(playlistId)?.catalogApi?.dispose();
     await _storage.setPortalCacheIdentity(playlistId, null);
     _sessions.removeWhere((s) => s.profile.id == playlistId);
@@ -856,8 +866,15 @@ class PlaylistManager extends ChangeNotifier {
         profile.backupServers.contains(normalized)) {
       return;
     }
-    profile.backupServers = [...profile.backupServers, normalized];
-    await updatePlaylist(profile);
+    final saved = await _storage.updatePlaylist(playlistId, (stored) {
+      if (normalized == stored.xtreamServer ||
+          stored.backupServers.contains(normalized)) {
+        return stored;
+      }
+      stored.backupServers = [...stored.backupServers, normalized];
+      return stored;
+    });
+    if (saved != null) session.profile = saved;
   }
 
   /// Records which server actually answered, so the next connect starts
@@ -869,21 +886,26 @@ class PlaylistManager extends ChangeNotifier {
     final session = _sessionFor(playlistId);
     if (session == null) return;
     if (session.profile.lastWorkingServer == server) return;
-    session.profile.lastWorkingServer = server;
-    await updatePlaylist(session.profile);
+    final saved = await _storage.updatePlaylist(playlistId, (stored) {
+      stored.lastWorkingServer = server;
+      return stored;
+    });
+    if (saved != null) session.profile = saved;
   }
 
   Future<void> removeBackupServer(String playlistId, String server) async {
     final session = _sessionFor(playlistId);
     if (session == null) return;
-    final profile = session.profile;
-    profile.backupServers =
-        profile.backupServers.where((s) => s != server).toList();
-    // Whatever this playlist last connected through has to go too if it
-    // was the server just removed, or the next connect would keep
-    // preferring a hostname the user deliberately deleted.
-    if (profile.lastWorkingServer == server) profile.lastWorkingServer = null;
-    await updatePlaylist(profile);
+    final saved = await _storage.updatePlaylist(playlistId, (stored) {
+      stored.backupServers =
+          stored.backupServers.where((s) => s != server).toList();
+      // Whatever this playlist last connected through has to go too if it
+      // was the server just removed, or the next connect would keep
+      // preferring a hostname the user deliberately deleted.
+      if (stored.lastWorkingServer == server) stored.lastWorkingServer = null;
+      return stored;
+    });
+    if (saved != null) session.profile = saved;
   }
 
   /// Runs this playlist's fresh network load (Xtream login or M3U fetch),

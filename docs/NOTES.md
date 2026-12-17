@@ -3150,3 +3150,54 @@ on the other TV quickly (and sometimes at all):
 
 No wire format change and no Worker change.
 
+## Restore, transfer and sync reload everything a replaced configuration changes (2026-12-17)
+
+A backup restore or a device transfer could replace a running device's
+settings and still leave the old theme, clock format, language, resume pill
+and playback buffer on screen until the next launch: only the playlists
+reloaded. `AppPreferences.reloadAfterReplace()` now re-reads the cached
+settings, re-applies the language, and updates the resume pill and buffer
+preset; backup restore (file and phone), device transfer and household sync
+all call it.
+
+## Update downloads are checked before install (2026-12-17)
+
+The release body publishes the APK's SHA-256 and byte size, and the updater
+now parses and checks both. `download()` streams the file, compares its length
+and SHA-256 against the release, and deletes a file that does not match instead
+of caching it. `install()` repeats the check before opening Android's
+installer, so a truncated or swapped download fails with a clear message and
+never reaches the installer. Releases without a published digest keep the size
+check only.
+
+## A configuration replace is staged and rollback-safe (2026-12-17)
+
+A restore or transfer used to delete keys and write new values one commit at
+a time, so a failed write or a killed process could leave old and new settings
+mixed. `replaceRawPreferences` now validates every value first, stages the
+full replacement under one device-only marker key
+(`vesper_pending_replace_v1`, excluded from sync and transfer), then applies
+the keys. A write failure restores the snapshot and clears the marker; a
+process killed after staging has the replacement finished by
+`StorageService.init()` on the next launch. The device lands on all-old or
+all-new, never a mix.
+
+## Playlist profile writes are serialized (2026-12-17)
+
+Profile mutations wrote the whole playlist list from a snapshot read before
+the async write, so a background update (working server, expiry, connection
+counts) and a settings edit could overwrite each other. All writers now go
+through `StorageService.updatePlaylists` / `updatePlaylist`, a single queue
+that reads the freshest list immediately before each change. A user edit
+(`updatePlaylist`) keeps the provider-observed fields from the stored record,
+and backup-server add/remove and `rememberWorkingServer` apply field-level
+changes to the fresh profile so an intentional clear still sticks.
+
+## CI gates the privacy audit and matches the release Flutter version (2026-12-17)
+
+The privacy scan and tools unit tests ran only from an unbundled workflow, and
+CI analyzed/tested with Flutter 3.47.4 while releases built with 3.47.7.
+`ci.yaml` now has a `privacy` job running `tools/audit_repository.py` and the
+tools unit tests, and pins `FLUTTER_VERSION` to 3.47.7.
+docs/development.md no longer asks for a manual workflow copy.
+

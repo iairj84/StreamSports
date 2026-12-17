@@ -35,7 +35,7 @@ python3 -m unittest discover -s tools/tests
 
 Use focused tests while editing. Optional fixture/device tests skip when their inputs are unavailable. Routine tests must use synthetic data, not subscription streams.
 
-For GitHub Actions, copy [the privacy-check workflow](../tools/source-audit.workflow.yml) to `.github/workflows/source-audit.yml` using a login with workflow permissions. The checks above also run locally.
+CI's `privacy` job runs `tools/audit_repository.py` and the tools unit tests on every push and pull request, alongside the analyzer and the four test shards on Flutter 3.47.7 ([ci.yaml](../.github/workflows/ci.yaml)). [The standalone privacy-check workflow](../tools/source-audit.workflow.yml) is kept for repositories that cannot edit CI. The checks above also run locally.
 
 ## Code map
 

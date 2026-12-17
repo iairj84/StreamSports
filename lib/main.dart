@@ -330,11 +330,7 @@ class _NoxIptvAppState extends State<NoxIptvApp>
                 !(_playbackServiceInstance?.isPlayingSomething ?? false) &&
                 !(_playlistManagerInstance?.isLoading ?? false),
             reloadPlaylists: () => _playlistManager.reloadFromStorage(),
-            reloadSettings: () async {
-              await _preferences.reloadFromStorage();
-              LiveResumeHint.pillEnabled.value = _storage.getShowResumePill();
-              applyPlaybackBufferPreset(_storage.getPlaybackBuffer());
-            },
+            reloadSettings: () => _preferences.reloadAfterReplace(),
             reloadSports: () async => SportsService.notifyPreferencesChanged())
         ..start();
       // The dictionary's first build scans the whole programme table in one

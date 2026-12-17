@@ -388,6 +388,12 @@ class AppConstants {
   static const String keySyncDeviceName = 'vesper_sync_device_name';
   static const String keySyncCursor = 'vesper_sync_cursor';
 
+  /// One in-flight configuration replacement (backup restore or device
+  /// transfer), staged before any key is touched so a killed process can
+  /// finish the replacement on the next launch instead of leaving a mix of
+  /// old and new settings. Device-only: never travels in a transfer or sync.
+  static const String keyPendingReplace = 'vesper_pending_replace_v1';
+
   /// Where the sync store lives. Defaults to the hosted relay so a TV just
   /// works — the Sync screen's address field stays as an override for a
   /// self-hosted Worker or a Pi on the LAN. Override the default at build

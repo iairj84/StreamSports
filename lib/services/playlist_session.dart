@@ -978,11 +978,11 @@ class PlaylistSession {
   Future<void> _rememberWorkingServer(String server) async {
     if (profile.lastWorkingServer == server) return;
     profile.lastWorkingServer = server;
-    final updated = storage
-        .getPlaylists()
-        .map((p) => p.id == profile.id ? profile : p)
-        .toList();
-    await storage.setPlaylists(updated);
+    final saved = await storage.updatePlaylist(profile.id, (stored) {
+      stored.lastWorkingServer = server;
+      return stored;
+    });
+    if (saved != null) profile = saved;
   }
 
   Future<void>? _connectionCheckFlight;
@@ -1012,11 +1012,11 @@ class PlaylistSession {
   Future<void> _storeActiveConnections(int? value) async {
     if (value == profile.activeConnections) return;
     profile.activeConnections = value;
-    final updated = storage
-        .getPlaylists()
-        .map((p) => p.id == profile.id ? profile : p)
-        .toList();
-    await storage.setPlaylists(updated);
+    final saved = await storage.updatePlaylist(profile.id, (stored) {
+      stored.activeConnections = value;
+      return stored;
+    });
+    if (saved != null) profile = saved;
   }
 
   Future<void> _commitPortalCache({bool keepLibraryMetadata = false}) async {
@@ -1063,22 +1063,22 @@ class PlaylistSession {
         // distinguish "not specified" from "a provider stopped
         // reporting one," so it could never actually clear a stale value.
         profile.expiresAt = api.expiryDate;
-        final updated = storage
-            .getPlaylists()
-            .map((p) => p.id == profile.id ? profile : p)
-            .toList();
-        await storage.setPlaylists(updated);
+        final saved = await storage.updatePlaylist(profile.id, (stored) {
+          stored.expiresAt = api.expiryDate;
+          return stored;
+        });
+        if (saved != null) profile = saved;
       }
       // Same reasoning/pattern as expiresAt just above — see
       // PlaylistProfile.maxConnections' own doc comment for why this is
       // worth persisting and surfacing to the user at all.
       if (api.maxConnections != profile.maxConnections) {
         profile.maxConnections = api.maxConnections;
-        final updated = storage
-            .getPlaylists()
-            .map((p) => p.id == profile.id ? profile : p)
-            .toList();
-        await storage.setPlaylists(updated);
+        final saved = await storage.updatePlaylist(profile.id, (stored) {
+          stored.maxConnections = api.maxConnections;
+          return stored;
+        });
+        if (saved != null) profile = saved;
       }
       // How many connections the panel had open at this login — including
       // streams other devices hold. A panel that stops reporting the field

@@ -3,7 +3,9 @@ import '../l10n/l10n.dart';
 import '../models/cyberpunk_palette.dart';
 import '../models/surface_style.dart';
 import '../utils/constants.dart';
+import '../utils/playback_buffer.dart';
 import '../utils/time_format.dart';
+import '../widgets/live_resume_hint.dart';
 import 'storage_service.dart';
 
 /// App-wide UI/behavior preferences (theme, clock, layout mode, whether
@@ -94,6 +96,16 @@ class AppPreferences extends ChangeNotifier {
     guideFullVideo = _storage.getGuideFullVideo();
     await L10n.apply(_storage.getLanguage());
     notifyListeners();
+  }
+
+  /// Re-read every setting after a backup restore, device transfer or sync
+  /// replaced the stored configuration — including the two values read once
+  /// at startup (the resume pill and the playback buffer preset) so the
+  /// running device shows the new setup without a restart.
+  Future<void> reloadAfterReplace() async {
+    await reloadFromStorage();
+    LiveResumeHint.pillEnabled.value = _storage.getShowResumePill();
+    applyPlaybackBufferPreset(_storage.getPlaybackBuffer());
   }
 
   Future<void> setPalette(CyberpunkPalette value) async {

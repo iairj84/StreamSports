@@ -12,7 +12,7 @@ env:
   # instead made analysis fail on deprecations introduced in newer releases
   # (Flutter 3.50 deprecates package:flutter/material.dart) that the app does
   # not build against yet. Bump this together with the build machine.
-  FLUTTER_VERSION: 3.47.4
+  FLUTTER_VERSION: 3.47.7
 
 jobs:
   analyze:
@@ -27,6 +27,14 @@ jobs:
           cache: true
       - run: flutter pub get
       - run: flutter analyze
+
+  privacy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/audit_repository.py
+      - run: python3 -m unittest discover -s tools/tests
 
   test:
     runs-on: ubuntu-latest
