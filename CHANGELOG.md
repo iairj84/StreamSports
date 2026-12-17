@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.200 — 17 December 2026
+
+- Restoring a backup or receiving a transfer now applies the restored theme, clock format, language, resume pill and buffering setting at once, without restarting the app.
+- The in-app updater now checks the downloaded APK size and SHA-256 checksum before installing it, and refuses a file that does not match.
+- A restore or transfer interrupted part-way no longer leaves a mix of old and new settings on the device.
+- Editing a playlist no longer loses a connection update (working server, expiry or connection count) that happened at the same time.
+- CI now runs the source privacy scan and tool tests on every push, and uses the same Flutter 3.47.7 version as releases.
+
 ## 0.2.199 — 17 December 2026
 
 - A team or sports pick added on one TV now reaches the other TVs within about a minute: the app checks every 20 seconds and sends a change after 10 seconds instead of waiting up to 2 minutes.
