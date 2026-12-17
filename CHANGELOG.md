@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.201 — 17 December 2026
+
+- A playlist's Live TV, Movies or Series choices no longer reset when its connection details refresh. This fixes a regression in 0.2.200.
+- Playlist edits and background connection updates both survive when they happen at the same time.
+
 ## 0.2.200 — 17 December 2026
 
 - Restoring a backup or receiving a transfer now applies the restored theme, clock format, language, resume pill and buffering setting at once, without restarting the app.
