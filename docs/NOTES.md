@@ -3113,3 +3113,40 @@ store:
 
 Same-tick and player-exit flushes are unchanged; no wire format change.
 
+## Household sync catches up within a minute (2026-12-17)
+
+Four remaining delays and blind spots kept a team added on one TV from showing
+on the other TV quickly (and sometimes at all):
+
+- **Timing.** Change detection ran every 60 seconds and a push waited up to two
+  minutes behind the previous one, so the worst case was about three to four
+  minutes. The tick is now 20 seconds and the push debounce is 10 seconds, so a
+  local edit normally leaves on the tick that notices it and arrives on the
+  other TV on its next tick. The Worker rate cap is 1200 requests per hour per
+  address; a 20-second poll is 180 per TV per hour, so a household of several
+  TVs stays well under it.
+- **Fresh edits after a failed startup round.** The baseline that tells a fresh
+  local edit from a stale local value only existed after a round completed. If
+  the startup pull failed or hit its four-second budget, a team list added
+  before the next good round was stamped 0 ("age unknown") and lost to the
+  household's older stamped list. The baseline is now captured before the first
+  request (and at the start of any first round), and a key that appears after
+  it is a fresh edit even when no round has completed and even on a first
+  sync. Keys that were present at the baseline still keep stamp 0, so a joining
+  TV with factory defaults still adopts the household's values.
+- **Sports picks and teams while a stream plays.** Sports keys were deferred
+  with settings and playlists until nothing was playing and the playlist
+  manager was idle. A TV on a live preview or an auto-resumed channel never
+  became idle, so Check now did not apply teams either. Sports picks, followed
+  teams and related sports preferences now apply live at any time; they never
+  touch playback and the Sports views and scores panel re-read them from
+  storage. Playlists and settings still wait for idle. `onResume()` now applies
+  pending live keys and pulls from the store when the app returns to the
+  foreground, and Check now applies pending live keys before its round.
+- **Quick startup retry.** A failed startup pull waited a full tick (now 20
+  seconds, formerly 60) before trying again. `start()` now arms a five-second
+  retry when the startup pull failed; it repeats until one round succeeds, and
+  stops with the service.
+
+No wire format change and no Worker change.
+

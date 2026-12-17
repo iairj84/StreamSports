@@ -138,6 +138,14 @@ Future<SyncKeys> _link(StorageService storage, String server) async {
   return keys;
 }
 
+/// An address that refuses connections, for a failed startup pull.
+Future<String> _deadServer() async {
+  final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+  final port = socket.port;
+  await socket.close();
+  return 'http://127.0.0.1:$port';
+}
+
 SyncSnapshot _favs(List<String> values) =>
     SyncSnapshot(values: {AppConstants.keyFavorites: values});
 
@@ -772,7 +780,7 @@ void main() {
     syncB.stop();
   });
 
-  test('settings and sports picks wait while a stream runs and apply once idle',
+  test('sports picks and teams apply while a stream runs; settings wait until idle',
       () async {
     final store = await _Store.start();
     addTearDown(store.close);
@@ -806,18 +814,18 @@ void main() {
     await syncB.checkNow();
     expect(b.getShowClock(), isTrue,
         reason: 'a setting never changes under a playing stream');
-    expect(b.getSportsChannelPicks(), isNot(contains('channel-1')));
-    expect(b.getSportsFollowedTeams(), isEmpty);
+    expect(b.getSportsChannelPicks(), contains('channel-1'),
+        reason: 'sports picks do not disturb playback and apply at once');
+    expect(b.getSportsFollowedTeams(), ['nfl|SF']);
     expect(settingsReloads, 0);
-    expect(sportsReloads, 0);
+    expect(sportsReloads, 1);
 
     playing = false;
     await syncB.flush();
     expect(b.getShowClock(), isFalse);
-    expect(b.getSportsChannelPicks(), contains('channel-1'));
-    expect(b.getSportsFollowedTeams(), ['nfl|SF']);
     expect(settingsReloads, 1);
-    expect(sportsReloads, 1);
+    expect(sportsReloads, 1,
+        reason: 'the sports keys were already applied');
     syncB.stop();
   });
 
@@ -947,4 +955,175 @@ void main() {
     syncA.stop();
   });
 
+  test('an edit is pushed by the next tick within the shorter timings',
+      () async {
+    expect(CloudSyncService.tickEvery,
+        lessThanOrEqualTo(const Duration(seconds: 20)));
+    expect(CloudSyncService.pushDebounce,
+        lessThanOrEqualTo(const Duration(seconds: 10)));
+
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+    syncA.attachLive(canApplyIdle: () => true);
+
+    // No flush and no Check now: one routine tick finds the edit and sends it.
+    await a.setSportsFollowedTeams(['nfl|KC', 'nfl|BUF']);
+    await syncA.tick();
+    var storedTeams = const <Object?>[];
+    for (var i = 0; i < 80; i += 1) {
+      final stored = await _read(keys, store.base);
+      final value = stored.snapshot.values[AppConstants.keySportsFollowedTeams];
+      storedTeams = value is List ? value : const [];
+      if (storedTeams.isNotEmpty) break;
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    expect(storedTeams, ['nfl|KC', 'nfl|BUF'],
+        reason: 'a local edit reaches the store from a routine tick');
+    syncA.stop();
+  });
+
+  test('a fresh team list survives a failed startup round', () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    await _push(
+      keys,
+      store.base,
+      SyncSnapshot(
+        values: {
+          AppConstants.keySportsFollowedTeams: ['nfl|SF'],
+        },
+        stamps: {
+          AppConstants.keySportsFollowedTeams:
+              DateTime.now().millisecondsSinceEpoch - 60000,
+        },
+      ),
+      base: const SyncSnapshot(values: <String, Object?>{}),
+      version: 0,
+    );
+
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(await _deadServer());
+    final syncB = CloudSyncService(b);
+    expect(await syncB.syncBeforeLoad(budget: const Duration(seconds: 1)),
+        isNull,
+        reason: 'the store is unreachable at startup');
+
+    await b.setSyncServer(store.base);
+    syncB.attachLive(canApplyIdle: () => true);
+    // The viewer adds teams before any round has completed on this launch.
+    await b.setSportsFollowedTeams(['nfl|KC', 'nfl|BUF']);
+    await syncB.flush();
+
+    expect(b.getSportsFollowedTeams(), ['nfl|KC', 'nfl|BUF'],
+        reason: 'the fresh edit must not lose to the older household list');
+    final stored = await _read(keys, store.base);
+    expect(stored.snapshot.values[AppConstants.keySportsFollowedTeams],
+        ['nfl|KC', 'nfl|BUF'],
+        reason: 'the fresh edit reaches the store');
+    syncB.stop();
+  });
+
+  test('Check now and resume apply sports picks and teams while a stream runs',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+    syncA.attachLive(canApplyIdle: () => true);
+
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(store.base);
+    final syncB = CloudSyncService(b);
+    await syncB.syncBeforeLoad();
+    const playing = true;
+    var sportsReloads = 0;
+    var settingsReloads = 0;
+    syncB.attachLive(
+      canApplyIdle: () => !playing,
+      reloadSettings: () async => settingsReloads += 1,
+      reloadSports: () async => sportsReloads += 1,
+    );
+
+    await a.setSportsFollowedTeams(['nfl|SF']);
+    await a.setSportsChannelPicks(
+        '{"teams":{"nfl:SF":"channel-1"},"events":{},"rejected":{}}');
+    await a.setShowClock(false);
+    await syncA.flush();
+
+    await syncB.checkNow();
+    expect(b.getSportsFollowedTeams(), ['nfl|SF'],
+        reason: 'Check now applies teams while a stream runs');
+    expect(b.getSportsChannelPicks(), contains('channel-1'));
+    expect(b.getShowClock(), isTrue,
+        reason: 'a setting still waits while a stream runs');
+    expect(sportsReloads, 1);
+    expect(settingsReloads, 0);
+
+    // TV A changes teams while TV B sits in the background.
+    await a.setSportsFollowedTeams(['nfl|SF', 'nfl|KC']);
+    await syncA.flush();
+
+    await syncB.onResume();
+    expect(b.getSportsFollowedTeams(), ['nfl|SF', 'nfl|KC'],
+        reason: 'resume pulls and applies teams without waiting for a tick');
+    expect(b.getShowClock(), isTrue);
+    expect(sportsReloads, 2);
+    expect(settingsReloads, 0);
+    syncA.stop();
+    syncB.stop();
+  });
+
+  test('a failed startup pull retries quickly once the services are attached',
+      () async {
+    final store = await _Store.start();
+    addTearDown(store.close);
+    final a = await _storage();
+    final keys = await _link(a, store.base);
+    final syncA = CloudSyncService(a);
+    await syncA.syncBeforeLoad();
+    syncA.attachLive(canApplyIdle: () => true);
+    await a.setSportsFollowedTeams(['nfl|SF']);
+    await syncA.flush();
+
+    final b = await _storage();
+    await b.setSyncSecret(base64Encode(keys.secret));
+    await b.setSyncServer(await _deadServer());
+    final syncB = CloudSyncService(b);
+    expect(await syncB.syncBeforeLoad(budget: const Duration(seconds: 1)),
+        isNull);
+    await b.setSyncServer(store.base);
+    var sportsReloads = 0;
+    syncB.attachLive(
+      canApplyIdle: () => true,
+      reloadSports: () async => sportsReloads += 1,
+    );
+
+    // Runs far sooner than one 20-second tick.
+    syncB.start(retryDelay: const Duration(milliseconds: 30));
+    var arrived = false;
+    for (var i = 0; i < 80; i += 1) {
+      if (b.getSportsFollowedTeams().contains('nfl|SF') &&
+          syncB.lastFailure == null) {
+        arrived = true;
+        break;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    expect(arrived, isTrue,
+        reason: 'the quick startup retry pulls the household team list');
+    expect(syncB.lastFailure, isNull);
+    expect(sportsReloads, greaterThanOrEqualTo(1));
+    syncA.stop();
+    syncB.stop();
+  });
 }

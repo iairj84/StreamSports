@@ -18,26 +18,30 @@ import 'sync_merge.dart';
 import 'sync_payload.dart';
 
 /// Keys applied the moment they arrive, while the app runs: everything that is
-/// curation rather than configuration, plus the theme. Services read these
-/// through hooks that re-read storage (`applyActiveViewer`,
-/// `applyChannelNames`, the palette setters), so a value written underneath
-/// them cannot be saved back over.
+/// curation rather than configuration, plus the theme and the sports picks.
+/// Services read these through hooks that re-read storage (`applyActiveViewer`,
+/// `applyChannelNames`, the palette setters, `SportsService.preferencesRevision`),
+/// so a value written underneath them cannot be saved back over.
 ///
-/// Playlists, settings and sports picks apply at once too when nothing is
-/// playing and the playlist manager is idle, so a TV that joins or checks now
+/// Sports picks and followed teams apply even while a stream plays: they never
+/// touch playback, and the Sports views and scores panel re-read them from
+/// storage. Playlists and settings apply at once when nothing is playing and
+/// the playlist manager is idle, so a TV that joins, checks now or resumes
 /// matches the household without a restart. While a stream runs they wait for
-/// the next tick, flush or launch that finds the TV idle.
+/// the next tick, resume, flush or launch that finds the TV idle.
 bool syncAppliesLive(String key) {
   final base = transferBaseKey(key);
   if (base == AppConstants.keyPaletteId ||
       base == AppConstants.keySurfaceStyle) {
     return true;
   }
-  return transferSectionOf(key) == TransferSection.lists;
+  final section = transferSectionOf(key);
+  return section == TransferSection.lists ||
+      section == TransferSection.sports;
 }
 
 /// Keys that are merged and held while a stream runs, then written as soon as
-/// the TV is idle: playlists, settings and sports picks.
+/// the TV is idle: playlists and settings.
 bool syncAppliesWhenIdle(String key) => !syncAppliesLive(key);
 
 /// Household cloud sync: one pull at startup before the services load, a
@@ -59,13 +63,18 @@ class CloudSyncService {
   /// A slow store never blocks the splash past this.
   static const Duration startupBudget = Duration(seconds: 4);
 
-  /// At most one push per two minutes, with the trailing change always flushed.
-  static const Duration pushDebounce = Duration(minutes: 2);
+  /// At most one push per ten seconds, with the trailing change always flushed.
+  /// Short enough that an edit reaches the store within one tick plus one push.
+  static const Duration pushDebounce = Duration(seconds: 10);
 
   /// Change detection is a local fingerprint, not a hook in every writer: fold
   /// the synced keys' names and value identities and compare. Nothing is
   /// encoded and nothing is sent unless it moved.
-  static const Duration tickEvery = Duration(seconds: 60);
+  static const Duration tickEvery = Duration(seconds: 20);
+
+  /// A failed startup pull is retried this soon after the services attach,
+  /// instead of waiting a full tick for the first check.
+  static const Duration startupRetry = Duration(seconds: 5);
 
   PlaylistManager? _lists;
   AppPreferences? _prefs;
@@ -75,6 +84,7 @@ class CloudSyncService {
   Future<void> Function()? _reloadSports;
 
   Timer? _tick;
+  Timer? _startupRetry;
   Timer? _trailing;
   bool _pushing = false;
   bool _pushQueued = false;
@@ -86,10 +96,15 @@ class CloudSyncService {
   int _version = 0;
   Map<String, String> _applied = const {};
 
-  /// Synced preference keys that held a value at the start of the last round.
-  /// A key that appears after that round ran is a fresh local edit, not a
-  /// stale value from before this TV joined the household.
+  /// Synced preference keys that held a value at the start of the last round,
+  /// or at startup when no round has completed yet. A key that appears after
+  /// that snapshot is a fresh local edit, not a stale value from before this
+  /// TV joined the household.
   Set<String>? _prefsAtLastRound;
+
+  /// Set when the startup pull failed or timed out. [start] arms a quick retry
+  /// for it so a TV that opened before the network was ready catches up fast.
+  bool _startupFailed = false;
 
   /// The last named stopping state, for the Sync screen. Null while the last
   /// round converged.
@@ -148,27 +163,40 @@ class CloudSyncService {
     final keys = await _loadKeys();
     if (keys == null) return null;
     _restoreCursor();
+    // Capture the fresh-edit baseline before the first request, so an edit
+    // made after a failed startup round still counts as new on the next try.
+    _prefsAtLastRound ??= {
+      for (final key in _storage.rawPreferences().keys)
+        if (isSyncedPreference(key)) key,
+    };
     final client = SyncClient(base: _storage.getSyncServer());
     try {
       final remaining = deadline.difference(DateTime.now());
-      if (remaining <= Duration.zero) return null;
+      if (remaining <= Duration.zero) {
+        if (writeAll) _startupFailed = true;
+        return null;
+      }
       final run = await _round(
         client,
         keys,
         writeAll: writeAll,
         deadline: deadline,
       ).timeout(remaining);
+      if (writeAll) _startupFailed = false;
       lastFailure = null;
       return run;
     } on TimeoutException {
-      // A slow store never blocks the splash; the tick retries later.
+      // A slow store never blocks the splash; the quick retry or tick follows.
+      if (writeAll) _startupFailed = true;
       return null;
     } on SyncException catch (e) {
+      if (writeAll) _startupFailed = true;
       lastFailure = e.failure;
       return null;
     } on Exception catch (e) {
       // Startup must survive the sync, not the other way round.
       debugPrint('Cloud sync: startup round failed: ${e.runtimeType}');
+      if (writeAll) _startupFailed = true;
       lastFailure = SyncFailure.server;
       return null;
     } finally {
@@ -178,16 +206,37 @@ class CloudSyncService {
 
   /// Start the fingerprint tick. Only while linked; an idle tick asks the store
   /// for changes with `If-None-Match` and a local change schedules a push.
-  void start() {
+  /// [retryDelay] is when a failed startup pull is retried while the app is
+  /// running; tests pass a short delay.
+  void start({Duration retryDelay = startupRetry}) {
     if (!isLinked || _tick != null) return;
     _tick = Timer.periodic(tickEvery, (_) => unawaited(_onTick()));
+    if (_startupFailed) _scheduleStartupRetry(retryDelay);
   }
 
   void stop() {
     _tick?.cancel();
     _tick = null;
+    _startupRetry?.cancel();
+    _startupRetry = null;
     _trailing?.cancel();
     _trailing = null;
+  }
+
+  void _scheduleStartupRetry(Duration delay) {
+    _startupRetry?.cancel();
+    _startupRetry = Timer(delay, () {
+      _startupRetry = null;
+      unawaited(_retryStartup(delay));
+    });
+  }
+
+  Future<void> _retryStartup(Duration delay) async {
+    if (!isLinked || _tick == null) return;
+    await _onTick();
+    if (_startupFailed && isLinked && _tick != null) {
+      _scheduleStartupRetry(delay);
+    }
   }
 
   /// Push now when something changed: the backgrounding flush and the
@@ -215,7 +264,17 @@ class CloudSyncService {
     }
     _trailing?.cancel();
     _trailing = null;
+    await _applyPendingIfAllowed();
     await _pullIdle();
+  }
+
+  /// The app returned to the foreground: write any agreed live keys and ask
+  /// the store now, so a TV that sat in the background catches up without
+  /// waiting for the next tick.
+  Future<void> onResume() async {
+    if (!isLinked) return;
+    await _applyPendingIfAllowed();
+    await checkNow();
   }
 
   /// After a backup restore or device transfer replaces this TV's preferences,
@@ -280,6 +339,7 @@ class CloudSyncService {
         final run =
             await _round(client, keys, writeAll: false, allowCreate: false);
         if (run.changed) _lastPush = DateTime.now();
+        _startupFailed = false;
         lastFailure = null;
       } on SyncException catch (e) {
         lastFailure = e.failure;
@@ -346,6 +406,7 @@ class CloudSyncService {
         try {
           final run = await _round(client, keys, writeAll: false);
           if (run.uploaded || run.changed) _lastPush = DateTime.now();
+          _startupFailed = false;
           lastFailure = null;
         } on SyncException catch (e) {
           lastFailure = e.failure;
@@ -404,6 +465,7 @@ class CloudSyncService {
       };
       await _persistCursor();
       _replacePending = false;
+      _startupFailed = false;
       lastFailure = null;
     } on SyncException catch (e) {
       lastFailure = e.failure;
@@ -415,9 +477,9 @@ class CloudSyncService {
   }
 
   /// One pull-merge-push round against [client]. `writeAll` is startup only:
-  /// mid-session, deferred keys are merged and persisted but not written, so
-  /// they reach the preferences at the next launch instead of under a running
-  /// service.
+  /// mid-session, live keys (lists, theme, sports picks and teams) are written
+  /// at once; playlists and settings only when the TV is idle, so they stay in
+  /// the cursor until a later tick, resume, flush or launch writes them.
   Future<SyncRun> _round(SyncClient client, SyncKeys keys,
       {required bool writeAll,
       bool allowCreate = true,
@@ -433,6 +495,10 @@ class CloudSyncService {
     // network call is in flight must not be swallowed by the round's bookkeeping
     // nor overwritten by the merged value this round computed without it.
     final prefsAtStart = _storage.rawPreferences();
+    _prefsAtLastRound ??= {
+      for (final key in prefsAtStart.keys)
+        if (isSyncedPreference(key)) key,
+    };
     final ours = _buildOurs();
     final device = await _deviceId();
     checkDeadline();
@@ -565,22 +631,26 @@ class CloudSyncService {
     }
   }
 
-  /// Write the agreed playlists, settings and sports picks that were held while
-  /// something played, now that nothing is playing, and reload their services.
-  /// Works offline: the agreed values already live in the cursor.
+  /// Write the agreed values that were held because the TV was busy: live keys
+  /// (sports picks and teams) apply at any time, while playlists and settings
+  /// wait until nothing plays and the playlist manager is idle. Reloads the
+  /// services that own them. Works offline: the agreed values already live in
+  /// the cursor.
   Future<bool> _applyPendingIfAllowed() async {
-    if (_replacePending || !_idleApplyNow()) return false;
+    if (_replacePending) return false;
+    final idle = _idleApplyNow();
     final raw = _storage.rawPreferences();
     final keys = <String>{
       for (final key in _base.values.keys)
-        if (syncAppliesWhenIdle(key)) key,
+        if (isSyncedPreference(key)) key,
       for (final key in raw.keys)
-        if (isSyncedPreference(key) && syncAppliesWhenIdle(key)) key,
+        if (isSyncedPreference(key)) key,
     };
     final toWrite = <String, Object?>{};
     final toRemove = <String>[];
     final changed = <String>[];
     for (final key in keys) {
+      if (!syncAppliesLive(key) && !idle) continue;
       final current = raw[key];
       // A local edit made while the key was held must still look like one on
       // the next round, so it is not overwritten by the agreed value.
@@ -620,12 +690,14 @@ class CloudSyncService {
 
   /// Our side of the merge: the agreed value everywhere the viewer has not
   /// touched, the preference with a fresh stamp everywhere they have — except
-  /// on a first sync, where every local value is stamped 0 ("age unknown").
-  /// A TV joining with factory defaults must adopt the household's theme, not
-  /// outrank it with a newer stamp on a value nobody chose.
+  /// for keys already present at the startup snapshot or the last completed
+  /// round that have never been agreed on: those keep stamp 0 ("age unknown"),
+  /// so a TV joining with factory defaults adopts the household's values
+  /// instead of outranking them. A key that appears after that snapshot is a
+  /// fresh edit made on this TV, even across a failed startup round, and
+  /// carries the current stamp.
   SyncSnapshot _buildOurs() {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final firstSync = _version == 0 && _base.isEmpty;
     final prefs = _storage.rawPreferences();
     final values = <String, Object?>{};
     final stamps = <String, int>{};
@@ -650,17 +722,12 @@ class CloudSyncService {
       values[key] = normalizeSyncedValue(key, current);
       // A key this device has never agreed on is age unknown too: a restored
       // or stale preference must not outrank the household just because this
-      // TV has it now. But a key that appeared while this TV was already
-      // syncing, after a completed round found it absent, is a fresh edit made
-      // here now, so it must carry the current stamp.
-      final freshHere = !firstSync &&
-          _version > 0 &&
-          _prefsAtLastRound != null &&
+      // TV has it now. But a key that appeared after the baseline snapshot is
+      // a fresh edit made on this TV, so it carries the current stamp even if
+      // the first round never completed.
+      final freshEdit = _prefsAtLastRound != null &&
           !_prefsAtLastRound!.contains(key);
-      stamps[key] = firstSync ||
-              (!_base.values.containsKey(key) && !freshHere)
-          ? 0
-          : now;
+      stamps[key] = !_base.values.containsKey(key) && !freshEdit ? 0 : now;
     }
     return SyncSnapshot(values: values, stamps: stamps);
   }

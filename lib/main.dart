@@ -182,6 +182,9 @@ class _NoxIptvAppState extends State<NoxIptvApp>
       // A phone unlocked after hours is the other case the launch schedule
       // cannot cover: its interval may have passed while the app was open.
       _refreshDuePlaylists();
+      // A TV that sat in the background catches up on the household now
+      // instead of waiting for the next tick.
+      unawaited(_cloudSyncInstance?.onResume());
     }
   }
 
