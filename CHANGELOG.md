@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.199 — 17 December 2026
+
+- A team or sports pick added on one TV now reaches the other TVs within about a minute: the app checks every 20 seconds and sends a change after 10 seconds instead of waiting up to 2 minutes.
+- A team list added on a TV whose startup sync failed is no longer replaced by the older household list.
+- Sports picks and followed teams now apply on a running TV even while a stream plays, and on Check now and when the app returns to the foreground.
+- A failed startup sync now retries after 5 seconds instead of waiting for the next check.
+
 ## 0.2.198 — 16 December 2026
 
 - Team favorites added on one TV now reach the other TVs. Two sync bugs dropped the new teams before they were uploaded: an older household team list could win over a fresh edit, and an edit made while a sync check was running was never uploaded.
