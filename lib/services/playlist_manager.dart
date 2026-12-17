@@ -744,10 +744,11 @@ class PlaylistManager extends ChangeNotifier {
     final session = _sessionFor(id);
     if (session == null) return;
     if (value == session.profile.userAgent) return;
+    final updated = session.profile.copyWith(userAgent: value);
     final saved = await _storage.updatePlaylist(
         id, (stored) => stored.copyWith(userAgent: value));
     if (saved == null) return;
-    session.profile = saved;
+    session.profile = updated;
     _publishNotification();
   }
 
@@ -874,7 +875,9 @@ class PlaylistManager extends ChangeNotifier {
       stored.backupServers = [...stored.backupServers, normalized];
       return stored;
     });
-    if (saved != null) session.profile = saved;
+    if (saved != null) {
+      session.profile.backupServers = [...saved.backupServers];
+    }
   }
 
   /// Records which server actually answered, so the next connect starts
@@ -886,11 +889,11 @@ class PlaylistManager extends ChangeNotifier {
     final session = _sessionFor(playlistId);
     if (session == null) return;
     if (session.profile.lastWorkingServer == server) return;
-    final saved = await _storage.updatePlaylist(playlistId, (stored) {
+    session.profile.lastWorkingServer = server;
+    await _storage.updatePlaylist(playlistId, (stored) {
       stored.lastWorkingServer = server;
       return stored;
     });
-    if (saved != null) session.profile = saved;
   }
 
   Future<void> removeBackupServer(String playlistId, String server) async {
@@ -905,7 +908,10 @@ class PlaylistManager extends ChangeNotifier {
       if (stored.lastWorkingServer == server) stored.lastWorkingServer = null;
       return stored;
     });
-    if (saved != null) session.profile = saved;
+    if (saved != null) {
+      session.profile.backupServers = [...saved.backupServers];
+      session.profile.lastWorkingServer = saved.lastWorkingServer;
+    }
   }
 
   /// Runs this playlist's fresh network load (Xtream login or M3U fetch),
