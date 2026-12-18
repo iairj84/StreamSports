@@ -859,9 +859,13 @@ class PlaylistSession {
 
   /// Load live channels on demand and share the in-flight Future with all callers.
   /// Awaiting callers must wait for the same load rather than search a still-empty list;
-  /// completed loads return immediately.
+  /// completed loads return immediately. A library-only playlist has no live
+  /// catalogue: reading its old live cache would put channels back into Live TV
+  /// and Sports until the next refresh cleared them again.
   Future<void> ensureLiveChannelsLoaded() {
-    if (!hasCatalog || liveChannels.isNotEmpty) return Future<void>.value();
+    if (!hasCatalog || !profile.includeLive || liveChannels.isNotEmpty) {
+      return Future<void>.value();
+    }
     return liveChannelsFuture ??= _loadLiveChannelsOnce();
   }
 

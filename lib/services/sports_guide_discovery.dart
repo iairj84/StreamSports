@@ -12,6 +12,13 @@ class SportsGuideDiscovery {
   final DateTime? validUntil;
 }
 
+/// The guide revisions the Sports screen keys on: the change and current guide
+/// revisions, without `lastUpdated`. A refresh that changes nothing advances
+/// `lastUpdated` but not matching evidence, so discovery progress must compare
+/// against those two values, not the worker snapshot's three-field version.
+Object? sportsGuideEvidenceVersion(Object? evidence) =>
+    evidence is (int, int, DateTime?) ? (evidence.$1, evidence.$2) : evidence;
+
 Future<void> _prepareGuideCatalogue(
     SportsChannelMatcher matcher, List<Channel> channels) async {
   final byId = <String, int>{}, byGuide = <String, List<int>>{};

@@ -61,6 +61,18 @@ void main() {
         List.generate(8, (i) => 'picker$i'));
   });
 
+  test('reports queued work while a job is running', () async {
+    final queue = SportsWorkQueue(), gate = Completer<void>();
+    expect(queue.hasPending, isFalse);
+    final running = queue.run(() => gate.future);
+    expect(queue.hasPending, isFalse);
+    final queued = queue.run(() async {});
+    expect(queue.hasPending, isTrue);
+    gate.complete();
+    await Future.wait([running, queued]);
+    expect(queue.hasPending, isFalse);
+  });
+
   test('a failed request does not poison the queue', () async {
     final queue = SportsWorkQueue();
     await expectLater(

@@ -188,6 +188,13 @@ void main() {
     ));
   });
 
+  test('screen guide evidence ignores a changed freshness timestamp', () {
+    final updated = DateTime(2026, 12, 18, 12);
+    expect(sportsGuideEvidenceVersion((2, 3, updated)), (2, 3));
+    expect(sportsGuideEvidenceVersion((2, 3)), (2, 3));
+    expect(sportsGuideEvidenceVersion(null), isNull);
+  });
+
   test('oversized guide catalogue falls back without losing exact coverage',
       () async {
     guide.rows['one'] =

@@ -8,6 +8,9 @@ class SportsWorkQueue {
   bool _draining = false;
   int _interactiveStreak = 0;
 
+  /// True while another job is waiting behind the one that is running.
+  bool get hasPending => _pending.isNotEmpty;
+
   Future<T> run<T>(Future<T> Function() action,
       {bool interactive = false, bool barrier = false}) {
     final result = Completer<T>();

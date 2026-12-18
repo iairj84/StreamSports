@@ -116,7 +116,7 @@ List<EpgProgram> _untangle(List<EpgRow> rows) {
 ///
 /// The getters stay synchronous so no caller had to change:
 /// - [getCurrentProgram]/[getNextProgram] read [_soon] — every channel's
-///   programmes for the next few hours, preloaded at startup in one query.
+///   current and next programme, preloaded at startup in one query.
 /// - [getPrograms] (the Timeline guide) returns a cached full window for a
 ///   channel, or queues a batched load for the channels being built and
 ///   returns the [_soon] slice meanwhile; [guideRowsLoaded] ticks when the
@@ -152,14 +152,15 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
   /// Background sports title-dictionary build; see
   /// [EpgDatabase.warmSportsSearch]. Joins the service init so any caller
   /// can use it without racing the database open.
-  Future<void> warmSportsSearch({bool Function()? cancelled}) async {
+  Future<void> warmSportsSearch(
+      {bool Function()? cancelled, bool pruneStale = false}) async {
     await init();
-    await _db.warmSportsSearch(cancelled: cancelled);
+    await _db.warmSportsSearch(cancelled: cancelled, pruneStale: pruneStale);
   }
   bool _disposed = false;
 
-  /// How far ahead [_soon] reaches — comfortably past "next" for any
-  /// channel, and reloaded every [_soonReloadEvery] so it never runs dry.
+  /// How far ahead the sports slice reads — comfortably past "next" for any
+  /// channel. The all-channel [_soon] preload now keeps only current and next.
   static const _soonAhead = Duration(hours: 4);
   static const _soonReloadEvery = Duration(minutes: 15);
 
@@ -168,13 +169,16 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
   Map<String, List<EpgProgram>> _soon = {};
   final _full = GuideProgrammeCache();
   Set<String> _withData = {};
+  // True when [_soon] and [_withData] reflect a completed load; clearing also
+  // makes the empty map authoritative. Before the first preload finishes (or
+  // after it fails), a missing id still gets an on-demand read.
+  bool _preloadComplete = false;
 
   final Set<String> _pendingLoads = {};
   final Set<String> _inFlightLoads = {};
   bool _loadScheduled = false;
   bool _loadingRows = false;
   bool _databaseReady = false;
-  bool _initialDirectoryPending = false;
 
   /// Bumped whenever the database changes under the caches, so a load that
   /// was in flight across a refresh doesn't put old rows back into [_full].
@@ -238,10 +242,10 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
   /// whatever was true when the timer was first started.
   List<EpgSource> Function()? _sourcesProvider;
 
-  /// Opens the database and preloads the small always-in-memory slices.
-  /// Idempotent: `main.dart` starts it during the splash and awaits the same
-  /// future after the splash. SQLite reads and large conversions run off the
-  /// UI isolate; the channel directory is available before the full snapshot.
+  /// Opens the database and preloads each channel's current and next
+  /// programme. Idempotent: `main.dart` starts it during the splash and awaits
+  /// the same future after the splash. SQLite reads and large conversions run
+  /// off the UI isolate.
   Future<void> init() => _initFuture ??= _init();
 
   /// Join an initial cache load already started by app startup. This never
@@ -251,8 +255,8 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
   Future<void>? _openFuture;
 
   /// Opens the store without joining the all-channel now/next preload.
-  /// Sports matching reads its own window from here so a large guide in
-  /// another playlist cannot hold up the sports hub.
+  /// Used by [sportsGuideSlice]'s fallback when no preload has run (or it
+  /// failed).
   Future<void> _openDatabase() => _openFuture ??= _openDatabaseOnce();
 
   Future<void> _openDatabaseOnce() async {
@@ -266,12 +270,15 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
     }
   }
 
-  /// The now/next window for [channelIds], read straight from the store.
+  /// Current+next programmes for [channelIds].
   ///
-  /// Sports matching joins this instead of [initialCacheReady]: the latter also
-  /// waits for the all-channel preload, whose cost grows with every provider's
-  /// four-hour slice. Same horizon as the preload, but only for the channels
-  /// asked for, and each one through its primary key.
+  /// When the startup/periodic now+next preload has run, this is served from
+  /// that in-memory map: it already holds every channel's current and next
+  /// programme, so a second all-channel scan for the Sports Hub was pure
+  /// duplicate work (measured ~10 s on a 16k-channel guide, long enough to hit
+  /// the hub's slice timeout). If a preload is in flight, join it. Only when
+  /// no preload has been started (or it failed) does this read the store
+  /// directly for the requested channels.
   Future<Map<String, List<EpgProgram>>> sportsGuideSlice(
       Iterable<String> channelIds) async {
     try {
@@ -281,6 +288,16 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
           if (id.trim().isNotEmpty) normalizeEpgId(id)
       }.toList(growable: false);
       if (ids.isEmpty) return const {};
+      final init = _initFuture;
+      if (!_preloadComplete && init != null) await init;
+      if (_preloadComplete) {
+        final result = <String, List<EpgProgram>>{};
+        for (final id in ids) {
+          final rows = _soon[id];
+          if (rows != null) result[id] = rows;
+        }
+        return result;
+      }
       final now = DateTime.now();
       final result = <String, List<EpgProgram>>{};
       const chunk = 400;
@@ -304,7 +321,6 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
   }
 
   Future<void> _init() async {
-    _initialDirectoryPending = true;
     lastUpdated = _storage.getEpgLastUpdated();
     // Leftover from the pre-database JSON cache — tens of MB on a big feed.
     unawaited(_storage
@@ -315,8 +331,6 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
       await _reloadCaches(initial: true);
     } catch (e) {
       debugPrint('EpgService.init: ${e.runtimeType}');
-    } finally {
-      _initialDirectoryPending = false;
     }
     if (_disposed) return;
     _soonTimer = Timer.periodic(_soonReloadEvery, (_) async {
@@ -327,32 +341,20 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
     notifyListeners();
   }
 
-  /// Reloads [_soon]/[_withData]. Later reloads invalidate [_full]; startup
-  /// retains visible rows already read from the same database. Returns
-  /// whether any now/next evidence actually changed — callers only notify
-  /// (and so restart matching) when it did.
+  /// Reloads [_soon]/[_withData] from one current+next query. Later reloads
+  /// invalidate [_full]; startup retains visible rows already read from the
+  /// same database. Returns whether any now/next evidence actually changed —
+  /// callers only notify (and so restart matching) when it did.
   Future<bool> _reloadCaches({bool initial = false}) async {
     final epoch = _cacheEpoch;
     final now = DateTime.now();
-    Set<String>? available;
-    if (initial) {
-      // Publish the small channel directory first. Visible guide rows can use
-      // indexed, bounded reads while the all-channel now/next snapshot loads.
-      available = await _db.channelIdsWithData(now.millisecondsSinceEpoch);
-      if (_disposed || epoch != _cacheEpoch) return false;
-      _initialDirectoryPending = false;
-      _withData = available;
-      // Availability changed, but no programme evidence has been replaced.
-      _notifyStatus();
-    }
-    final soon = await _db.programmesBetween(
-        now.millisecondsSinceEpoch, now.add(_soonAhead).millisecondsSinceEpoch);
-    final withData =
-        available ?? await _db.channelIdsWithData(now.millisecondsSinceEpoch);
+    final soon = await _db.programmesNowNext(now.millisecondsSinceEpoch);
+    final withData = soon.keys.toSet();
     final converted = soon.length < 128
         ? _toPrograms(soon)
         : await compute(_toPrograms, soon);
     if (_disposed || (initial && epoch != _cacheEpoch)) return false;
+    _preloadComplete = true;
     if (!initial &&
         setEquals(_withData, withData) &&
         _soonEvidence(_soon, now) == _soonEvidence(converted, now)) {
@@ -627,8 +629,9 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
       if (portalId == null) _scheduleFailedRetry();
       // New titles arrive un-encoded and stay on the exact path until the
       // dictionary absorbs them; schedule that pass once the post-refresh
-      // reload and UI rebuild have settled.
-      if (anySucceeded) warmSportsSearchSoon();
+      // reload and UI rebuild have settled. Also prune stale titles then, not
+      // on every cold launch.
+      if (anySucceeded) warmSportsSearchSoon(pruneStale: true);
       if (evidenceChanged) {
         notifyListeners();
       } else {
@@ -642,12 +645,17 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
   /// reschedule rather than pile up, and overlapping builds coalesce
   /// inside the index. Used after the first painted frame (delay zero) and
   /// after guide refreshes (once the reload and UI rebuild have settled).
-  void warmSportsSearchSoon({Duration delay = const Duration(seconds: 30)}) {
+  bool _warmPruneStale = false;
+  void warmSportsSearchSoon(
+      {Duration delay = const Duration(seconds: 30), bool pruneStale = false}) {
+    _warmPruneStale |= pruneStale;
     _searchWarmupTimer?.cancel();
     _searchWarmupTimer = Timer(delay, () async {
       if (_disposed) return;
+      final prune = _warmPruneStale;
+      _warmPruneStale = false;
       try {
-        await warmSportsSearch();
+        await warmSportsSearch(pruneStale: prune);
       } catch (_) {
         // Optional acceleration; searches stay exact without it.
       }
@@ -666,7 +674,7 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
     _soon = {};
     _withData = {};
     _full.clear();
-    _initialDirectoryPending = false;
+    _preloadComplete = true;
     _pendingLoads.clear();
     _cacheEpoch++;
     notifyListeners();
@@ -884,9 +892,10 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
     final id = normalizeEpgId(channelId);
     final full = _full[id];
     if (full != null) return full;
-    // Before the directory arrives, absence is unknown. Only requested rows
-    // get an indexed lookup; empty results use the same bounded row cache.
-    if (!_withData.contains(id) && !_initialDirectoryPending) {
+    // Once the preload knows the whole guide, absence needs no disk read.
+    // Earlier, only requested rows get an indexed lookup; empty results use the
+    // same bounded row cache.
+    if (_preloadComplete && !_withData.contains(id)) {
       return _soon[id] ?? const [];
     }
     if (!_inFlightLoads.contains(id)) {

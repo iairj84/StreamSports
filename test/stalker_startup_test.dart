@@ -46,11 +46,7 @@ class _Guide extends EpgDatabase {
   @override
   Future<void> open() async {}
   @override
-  Future<Set<String>> channelIdsWithData(int from) async =>
-      inserted.map((r) => r.channelId).toSet();
-  @override
-  Future<Map<String, List<EpgRow>>> programmesBetween(int from, int to) async =>
-      {};
+  Future<Map<String, List<EpgRow>>> programmesNowNext(int now) async => {};
   @override
   Future<void> insertBatch(List<EpgRow> rows, String source, int gen) async {
     expect(rows.length, lessThanOrEqualTo(512));

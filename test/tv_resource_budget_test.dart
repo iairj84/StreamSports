@@ -39,11 +39,8 @@ class QueuedGuide extends EpgDatabase {
   @override
   Future<void> open() async {}
   @override
-  Future<Map<String, List<EpgRow>>> programmesBetween(int from, int to) async =>
-      {};
-  @override
-  Future<Set<String>> channelIdsWithData(int from) async =>
-      {for (var i = 0; i < 100; i++) '$i'};
+  Future<Map<String, List<EpgRow>>> programmesNowNext(int now) async =>
+      {for (var i = 0; i < 100; i++) '$i': <EpgRow>[]};
   @override
   Future<Map<String, List<EpgRow>>> programmesFor(List<String> ids, int from) {
     batches.add(ids);

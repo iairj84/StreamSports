@@ -135,6 +135,46 @@ void main() {
     playlist.dispose();
   });
 
+  test('library-only playlist never loads its old live channel cache on demand',
+      () async {
+    final dir = await Directory.systemTemp.createTemp('iptv-library-live-');
+    addTearDown(() => dir.delete(recursive: true));
+    final channel = Channel(
+        id: 'fixture::old',
+        rawId: 'old',
+        playlistId: 'fixture',
+        name: 'Old live channel',
+        group: 'Sports',
+        url: 'https://example.invalid/never-play');
+    final file = File('${dir.path}/live.json');
+    await file.writeAsString(jsonEncode([channel.toJson()]));
+    final store = _DelayedStorage();
+    await store.init();
+    await store.setPlaylists([
+      PlaylistProfile(
+        id: 'fixture',
+        name: 'Library only',
+        mode: 'xtream',
+        xtreamServer: 'https://example.invalid',
+        xtreamUsername: 'test',
+        xtreamPassword: 'test',
+        sortOrder: 0,
+        createdAt: DateTime(2026),
+        includeLive: false,
+      )
+    ]);
+    final playlist = PlaylistManager(store, CatalogDatabase());
+    await playlist.init();
+    final load = playlist.ensureLiveChannelsLoaded();
+    store.cache.complete(file.path);
+    await load;
+    expect(playlist.channels, isEmpty);
+    expect(playlist.visibleLiveChannels, isEmpty);
+    expect(store.reads, 0,
+        reason: 'A library-only playlist must not read its old live cache');
+    playlist.dispose();
+  });
+
   test(
       'cached curated playlist migrates to organised without provider requests',
       () async {

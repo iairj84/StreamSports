@@ -7,25 +7,20 @@ import 'package:nox_iptv/services/storage_service.dart';
 
 class StartupGuide extends EpgDatabase {
   Completer<void>? opening;
-  Completer<Set<String>>? directory;
   final snapshot = Completer<Map<String, List<EpgRow>>>();
   final rows = Completer<Map<String, List<EpgRow>>>();
   final started = Completer<void>();
   int reads = 0;
-  List<String> expectedIds = ['visible'];
+  List<String> expectedIds = ['visible', 'absent'];
   @override
   Future<void> open() async {
     await opening?.future;
   }
 
   @override
-  Future<Set<String>> channelIdsWithData(int from) async =>
-      directory == null ? {'visible', 'other'} : await directory!.future;
+  Future<Map<String, List<EpgRow>>> programmesNowNext(int now) => snapshot.future;
   @override
   Future<void> clearAll() async {}
-  @override
-  Future<Map<String, List<EpgRow>>> programmesBetween(int from, int to) =>
-      snapshot.future;
   @override
   Future<Map<String, List<EpgRow>>> programmesFor(List<String> ids, int from) {
     reads++;
@@ -43,14 +38,13 @@ class StartupStorage extends StorageService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   test(
-      'visible requests wait only for database open, not the channel directory',
+      'visible requests wait only for database open, not the all-channel preload',
       () async {
     SharedPreferences.setMockInitialValues({});
     final storage = StartupStorage();
     await storage.init();
     final db = StartupGuide()
       ..opening = Completer<void>()
-      ..directory = Completer<Set<String>>()
       ..expectedIds = ['visible', 'absent'];
     final guide = EpgService(storage, database: db);
     addTearDown(guide.dispose);
@@ -86,25 +80,26 @@ void main() {
     expect(ready, isFalse);
     expect(
         guide.getPrograms('visible').single.title, 'Visible before directory');
-    for (var i = 0; i < 10; i++) {
-      expect(guide.getPrograms('absent'), isEmpty);
-    }
-    db.directory!.complete({'visible'});
-    db.snapshot.complete({});
+    db.snapshot.complete({
+      'visible': <EpgRow>[]
+    });
     await init;
     expect(
         guide.getPrograms('visible').single.description, 'Full cached details');
+    expect(guide.getPrograms('absent'), isEmpty);
+    expect(guide.hasPrograms('visible'), isTrue);
+    expect(guide.hasPrograms('absent'), isFalse);
     expect(db.reads, 1,
         reason: 'Repeated and missing IDs share one bounded lookup');
   });
 
   test(
-      'clear invalidates early rows still in flight before directory readiness',
+      'clear invalidates early rows still in flight before preload finishes',
       () async {
     SharedPreferences.setMockInitialValues({});
     final storage = StartupStorage();
     await storage.init();
-    final db = StartupGuide()..directory = Completer<Set<String>>();
+    final db = StartupGuide()..expectedIds = ['visible'];
     final guide = EpgService(storage, database: db);
     addTearDown(guide.dispose);
     final init = guide.init();
@@ -125,51 +120,59 @@ void main() {
         )
       ]
     });
-    db.directory!.complete({'visible'});
     db.snapshot.complete({});
     await init;
     await Future<void>.delayed(Duration.zero);
     expect(guide.getPrograms('visible'), isEmpty);
     expect(guide.hasPrograms('visible'), isFalse);
   });
-  for (final clearDuringDirectory in [true, false]) {
-    test(
-        'clearing during startup cannot restore old guide data: '
-        '$clearDuringDirectory', () async {
-      SharedPreferences.setMockInitialValues({});
-      final storage = StartupStorage();
-      await storage.init();
-      final db = StartupGuide();
-      if (clearDuringDirectory) db.directory = Completer<Set<String>>();
-      final guide = EpgService(storage, database: db);
-      addTearDown(guide.dispose);
-      final init = guide.init();
-      await Future<void>.delayed(Duration.zero);
-      await guide.clearAll();
-      db.directory?.complete({'visible'});
-      db.snapshot.complete({});
-      await init;
-      expect(guide.hasPrograms('visible'), isFalse);
-      expect(guide.getPrograms('visible'), isEmpty);
-      await Future<void>.delayed(Duration.zero);
-      expect(db.reads, 0);
+
+  test('clearing while preload is pending cannot restore old guide data',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = StartupStorage();
+    await storage.init();
+    final db = StartupGuide();
+    final guide = EpgService(storage, database: db);
+    addTearDown(guide.dispose);
+    final init = guide.init();
+    await Future<void>.delayed(Duration.zero);
+    await guide.clearAll();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    db.snapshot.complete({
+      'visible': [
+        (
+          channelId: 'visible',
+          startMs: now - 1000,
+          stopMs: now + 3600000,
+          title: 'Old listing',
+          description: null,
+          isLive: false
+        )
+      ]
     });
-  }
+    await init;
+    await Future<void>.delayed(Duration.zero);
+    expect(guide.hasPrograms('visible'), isFalse);
+    expect(guide.getPrograms('visible'), isEmpty);
+    expect(db.reads, 0);
+  });
+
   for (final finishRowsFirst in [true, false]) {
     test(
-        'visible guide reads finish around snapshot completion: $finishRowsFirst',
+        'visible guide reads finish around preload completion: $finishRowsFirst',
         () async {
       SharedPreferences.setMockInitialValues({});
       final storage = StartupStorage();
       await storage.init();
-      final db = StartupGuide();
+      final db = StartupGuide()..expectedIds = ['visible', 'absent'];
       final guide = EpgService(storage, database: db);
       addTearDown(guide.dispose);
       var ready = false;
       final init = guide.init().then((_) => ready = true);
       await Future<void>.delayed(Duration.zero);
       expect(ready, isFalse);
-      expect(guide.hasPrograms('visible'), isTrue);
+      expect(guide.hasPrograms('visible'), isFalse);
       expect(guide.getPrograms('visible'), isEmpty);
       expect(guide.getPrograms('absent'), isEmpty);
       await Future<void>.delayed(Duration.zero);
@@ -196,7 +199,9 @@ void main() {
         await loaded.future;
         expect(ready, isFalse);
       }
-      db.snapshot.complete({});
+      db.snapshot.complete({
+        'visible': <EpgRow>[]
+      });
       await init;
       if (!finishRowsFirst) {
         db.rows.complete(data);
@@ -208,7 +213,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(db.reads, 1,
           reason:
-              'Initial snapshot must retain visible rows and in-flight reads');
+              'Initial preload must retain visible rows and in-flight reads');
     });
   }
 }

@@ -3201,3 +3201,107 @@ CI analyzed/tested with Flutter 3.47.4 while releases built with 3.47.7.
 tools unit tests, and pins `FLUTTER_VERSION` to 3.47.7.
 docs/development.md no longer asks for a manual workflow copy.
 
+## SQL and preload work for a 60,000-channel guide
+
+A 60,000-channel playlist with a full XMLTV guide made the first paint wait
+for every current programme in a four-hour window. The measurements below use
+a disposable synthetic database of 60,000 channels x 26 hourly slots (1.56M
+programme rows, 578MB) through `sqflite_common_ffi` on the desktop. They are
+relative measurements, not a claim about a specific Android TV box.
+
+- **One current+next preload instead of two queries.** Startup used to run
+  `channelIdsWithData` (1.2 s) and then `programmesBetween(now, now+4h)`
+  (5.1 s, 300,000 rows, followed by about 3.2 s of conversion).
+  `EpgDatabase.programmesNowNext` uses a recursive skip-scan over the
+  `(channel_id, start)` primary key to return each channel's current row(s)
+  and its first non-ended future row in one query (120,000 rows).
+  `_withData` is now the returned keys, which removes the separate directory
+  query. Full `EpgService.init()` fell from about 10.4 s to 7.5 s. The next
+  programme is no longer capped at four hours, so a channel with a long gap
+  still has a next answer and still counts as having guide data. The trade-off
+  is that `_soon` now holds current+next rather than every row in the next
+  four hours; the guide's full timeline still loads on demand through
+  `programmesFor`, and the sports slice now reuses this loaded map (see
+  below), falling back to `programmesForWindow` when no preload ran.
+- **The forced start index sorted the whole preload.** `programmesBetween`
+  used `INDEXED BY idx_programme_start` and then sorted the result by
+  `channel_id, start`. The table's primary key is already in that order; the
+  forced plan took 2.5 s of SQLite time for a four-hour slice against 0.85 s
+  for an ordered primary-key scan. Schema v4 drops `idx_programme_start` and
+  removes the hint. The v3->v4 migration only drops one index (about 0.3 s),
+  and the stop index is left unchanged so existing guides do not pay a full
+  index rebuild on update.
+- **Multi-row writes.** Android compiles each distinct SQL string in a
+  sqflite batch, so a refresh of millions of rows paid that cost per row.
+  `insertBatch` now sends 100 rows per `INSERT OR REPLACE` statement (800
+  bound parameters, under the 999 limit on older Android SQLite). In-memory
+  benchmark: 20,000 rows fell from 931 ms to 223 ms. Duplicate keys inside a
+  batch still resolve last-row-wins.
+- **No full-guide prune on every launch.** `SportsGuideSearchIndex` pruned
+  stale titles whenever the dictionary held over 100,000 titles, and that
+  check ran on cold startup as well as after refreshes, scanning the whole
+  programme table on the guide's single connection. Pruning now runs only
+  when a successful guide refresh requests it (`warmSportsSearchSoon(pruneStale: true)`); startup still fills in pending titles. A separate idea,
+  changing the tracking trigger to `INSERT OR IGNORE`, was reverted: SQLite
+  applies the outer `INSERT OR REPLACE` conflict action inside the trigger, so
+  replacing a programme replaced its dictionary row instead of ignoring it.
+  The `WHERE NOT EXISTS` trigger stays.
+
+On an onn 4K Pro (Android 14, armeabi-v7a) with the user's large cached playlist (StrongMod, 19,859 channels) and its stored guide (16,416 channels with listings, 32,460 now/next rows, 78,256 distinct title tokens), temporary release-build timers measured three cold starts each:
+
+- Stock 0.2.201: guide preload finished 28.3-33.6 s after `EpgService.init`
+  started (33.6 / 28.3 / 28.7 s). The old four-hour `programmesBetween` query
+  alone took 22.9-27.8 s for 57,115 rows, after a separate directory query of
+  0.5-4.4 s, and conversion took about 1.2 s. From Android's `START` line to
+  preload completion was 34.3-39.6 s.
+- New code: 17.3-22.0 s after init started (22.0 s on the first run, which
+  included the 0.67 s v3->v4 migration and 1.9 s database open; then 18.3 s
+  and 17.3 s). `programmesNowNext` took 13.8-18.4 s for 32,460 rows and
+  conversion took 1.0-3.4 s. From `START` to preload completion was 23.3-27.8 s.
+  Startup warming did not prune stale titles (`prune=false`).
+- The device's guide holds 16k channels, not 60k; the 19,859-channel cache is
+  the largest live playlist loaded there. The preload saves about 10-11 s per
+  cold start on that data. Refresh parse/insert timing was not measured on the
+  device because the guide was not due to refresh during the benchmark.
+
+### Sports Hub guide wait
+
+On the same onn 4K Pro, opening Sports Hub right after cold start used to take
+about 70 s until all 8 events were checked. Temporary `IPTV_PROFILE_SPORTS`
+timers showed three full guide-slice reads for the hub: two concurrent
+`sportsGuideSlice(24636)` calls took 9.9-10.2 s each, one hit the worker's
+10 s timeout and cooldown, and a child guide-only worker then read the slice
+again (6.2 s). The slice repeated the four-hour window read even though
+startup preload had already built the now/next map for every channel.
+
+- `EpgService.sportsGuideSlice` now returns the already-loaded `_soon` entries
+  for the requested ids after preload completes, joins a preload that is in
+  flight, and falls back to `programmesForWindow` only when no preload ran or
+  it failed. Device slice reads dropped from about 10 s to 36-214 ms.
+- `_BackgroundSportsMatcher._sharedLightGuide` now streams progress updates to
+  every attached listener, including one added after warm-up already started
+  the guide-only scan, so guide cards can appear while the scan continues.
+- Tap to all 8 events checked dropped from about 70 s to 45-59 s across three
+  cold runs, with some variation from system load. The final clean build
+  finished at 59 s and showed all channels checked / "Ready to browse". An
+  experimental fast-path change that skipped waiting for guide discovery before
+  matching took about 50 s and caused an extra discovery pass, so it was
+  reverted. The remaining waits are mostly channel index build (~12-17 s),
+  guide discovery scan (~8-10 s), title queries (~1.2-3.0 s) and matching
+  (~2-5 s) on the 29,901-channel sports catalogue.
+
+### Sports Hub large-catalogue waits
+
+Profiling the remaining Sports Hub wait on the onn 4K Pro (build 0.2.202+2706, `IPTV_PROFILE_SPORTS=true`) found a library-only playlist (`includeLive=false`, 57,637 cached live channels) leaking its old live cache into the sports catalogue.
+
+- `PlaylistSession.ensureLiveChannelsLoaded` loaded the cached live channels even when the active profile had live channels disabled. Sports then indexed a 29,901-channel catalogue; the background playlist restore cleared those live channels, bumped `liveRevision`, and invalidated the first pass's index, discovery scan and matches. The guard now returns early when `!profile.includeLive`, so the first pass starts with the final 20,499-channel catalogue (one pass, one index build, one discovery scan). Regression test: `library-only playlist never loads its old live channel cache on demand`. Tap to saved dropped from about 58 s to 43 s on that run.
+- A second discovery scan still started after the first batch of 7 events. `SportsScreen._guideVersion` is `(changeRevision, currentGuideRevision)`, but the discovery worker reports `evidenceVersion` as `(changeRevision, currentGuideRevision, lastUpdated)`. The equality checks rejected every progress update, so discovery stayed pending and triggered another scan. `sportsGuideEvidenceVersion` now drops `lastUpdated` before the comparison; test: `screen guide evidence ignores a changed freshness timestamp`.
+- Final cold run (build 0.2.202+2707): tap at 17:21:07, all 8 events saved at 17:21:40 (~33 s). Channel text cache reused 20,313 of 20,499 channels; warm-up index finished in 2.6 s; guide slice wait 6.9 s; one discovery scan (14.2 s on that run, 8.7 s on the previous run); all 8 events checked in one batch; screenshot showed all channels checked and "Ready to browse". A warm-up reindex was seen after that save; see the review follow-up below.
+- Remaining measured waits: guide slice wait for preload (6.7-6.9 s), discovery scan (8.7-14.2 s), title queries and matching (~2.5-4.5 s). The 3.4 s warm-up index build no longer blocks the pass because it starts before the screen pass.
+
+### Sports Hub large-catalogue waits (review follow-up)
+
+- Review fixes: `EpgService` now marks the preload complete only after the clear/epoch guard, and `clearAll` marks the empty map as authoritative; the dead `_initialDirectoryPending` field is gone. The new recursive CTE in `programmesNowNext` is named `guide_channels` so it cannot be mistaken for a table. In the worker, a memory-pressure trim now waits one event-loop turn and only stops the isolate when the queue stays empty, so the warm-up and Live Sports follow-up jobs keep the prepared index.
+- Build 0.2.202+2708, two cold runs: tap-to-saved was 30.3 s and 29.5 s, with one pass, one 20,499-channel index and one discovery scan (8.9-9.0 s). The guide slice wait was 5.1-5.2 s; titles took about 3.1 s and matching 4.8 s. No extra index build ran after the save.
+- Build 0.2.202+2710 under forced memory pressure (`am send-trim-memory <pid> RUNNING_LOW` 8 s after the tap): the worker stayed alive through the queued pass, trimmed only after all queued jobs finished, and did not rebuild the index. Tap-to-saved was about 29 s (guide slice 5.3 s; fallback discovery 9.1 s). Build 2709 under the same forced trim rebuilt the index for about 2 s just after discovery.
+- Warm-up reindex cause: the extra index build after the first save in build 2707 came from a memory-pressure trim stopping the worker between queued jobs (`_workerPrepared=false`); `(channel_text reused=20313/20499)` then rebuilt it on the next job. The signature did not change. The worker now defers the trim instead of stopping between queued jobs.

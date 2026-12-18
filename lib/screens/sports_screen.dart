@@ -1497,7 +1497,9 @@ class _SportsScreenState extends State<SportsScreen>
                   _publishGuideDiscovery(update.games,
                       scope: scope,
                       revision: revision,
-                      guideVersion: update.evidenceVersion ?? _guideVersion,
+                      guideVersion: sportsGuideEvidenceVersion(
+                              update.evidenceVersion) ??
+                          _guideVersion,
                       matches: update.matches,
                       complete: update.complete,
                       validUntil: update.validUntil);
@@ -1596,8 +1598,8 @@ class _SportsScreenState extends State<SportsScreen>
     }
 
     void publishGuideProgress(SportsGuideDiscovery update) {
-      if (update.evidenceVersion != null &&
-          update.evidenceVersion != guideVersion) {
+      final evidence = sportsGuideEvidenceVersion(update.evidenceVersion);
+      if (evidence != null && evidence != guideVersion) {
         return;
       }
       publishDiscovery(update.games,

@@ -228,6 +228,51 @@ void main() {
     expect(guide.cachedUpcomingProgrammes(now.add(const Duration(minutes: 40))),
         isEmpty);
   });
+  test('programmesNowNext returns current and next, never later or expired',
+      () async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final dir = await Directory.systemTemp.createTemp('epg-now-next-');
+    const method = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(method, (_) async => dir.path);
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(method, null);
+      await databaseFactory.deleteDatabase('${dir.path}/vesper_epg.db');
+      await dir.delete(recursive: true);
+    });
+    final db = EpgDatabase();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    const hour = 3600000;
+    EpgRow row(String id, int start, int stop, String title) => (
+          channelId: id,
+          startMs: now + start * hour,
+          stopMs: now + stop * hour,
+          title: title,
+          description: null,
+          isLive: false
+        );
+    await db.insertBatch([
+      row('live', -1, 1, 'Now'),
+      row('live', 1, 2, 'Next'),
+      row('live', 2, 3, 'Later'),
+      row('live', -5, -4, 'Expired'),
+      row('gap', 5, 6, 'After a long gap'),
+      row('ended', -5, -4, 'Ended'),
+      row('overlap', -2, 1, 'First current'),
+      row('overlap', -1, 2, 'Second current'),
+    ], 'fixture', 1);
+    final nowNext = await db.programmesNowNext(now);
+    expect(nowNext.keys.toSet(), {'live', 'gap', 'overlap'});
+    expect(nowNext['live']!.map((r) => r.title), ['Now', 'Next']);
+    expect(nowNext['gap']!.single.title, 'After a long gap');
+    expect(nowNext['overlap']!.map((r) => r.title),
+        ['First current', 'Second current']);
+    expect(nowNext.containsKey('ended'), isFalse);
+    expect(await db.programmesNowNext(now + 6 * hour), isEmpty);
+  });
+
   test('programmesForWindow keeps only rows overlapping the requested window',
       () async {
     sqfliteFfiInit();
@@ -570,8 +615,47 @@ void main() {
     expect(guide.currentGuideRevision, evidenceBefore + 1);
     expect(snapshot.single, same(guide.getCurrentProgram('sport')));
   });
-  test(
-      'paged guide reads retain every overlapping row across page/channel boundaries',
+  test('multi-row batches keep duplicate keys and bulk rows intact', () async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final dir = await Directory.systemTemp.createTemp('epg-multi-row-');
+    const method = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(method, (_) async => dir.path);
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(method, null);
+      await databaseFactory.deleteDatabase('${dir.path}/vesper_epg.db');
+      await dir.delete(recursive: true);
+    });
+    final db = EpgDatabase();
+    final rows = <EpgRow>[
+      for (var i = 0; i < 250; i++)
+        (
+          channelId: 'ch${i % 7}',
+          startMs: i * 1000,
+          stopMs: i * 1000 + 900,
+          title: 'Programme $i',
+          description: 'Details $i',
+          isLive: false
+        ),
+      (
+        channelId: 'ch0',
+        startMs: 0,
+        stopMs: 900,
+        title: 'Replacement 0',
+        description: null,
+        isLive: true
+      ),
+    ];
+    await db.insertBatch(rows, 'fixture', 1);
+    final stored = await db.programmesFor(['ch0'], 0);
+    expect(stored['ch0']!.first.title, 'Replacement 0');
+    expect(stored['ch0']!.first.isLive, isTrue);
+    expect(stored['ch0']!.length, 36);
+  });
+
+  test('paged guide reads retain every overlapping row across page/channel boundaries',
       () async {
     sqfliteFfiInit();
     databaseFactory = databaseFactoryFfi;
@@ -658,5 +742,48 @@ void main() {
         from, from + 3600000, ['tennis'],
         channelIds: ['feed1']);
     expect(restricted.single.channelId, 'feed1');
+  });
+  test('sports guide slice reuses the loaded now/next map', () async {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    final dir = await Directory.systemTemp.createTemp('sports-slice-memory-');
+    const method = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(method, (_) async => dir.path);
+    SharedPreferences.setMockInitialValues({});
+    final storage = StorageService();
+    await storage.init();
+    final db = EpgDatabase();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    const minute = 60000;
+    await db.insertBatch([
+      for (final row in [
+        ('watched', -30, 30, 'Live game'),
+        ('watched', 30, 90, 'Next game'),
+        ('watched', 300, 360, 'Later game'),
+      ])
+        (
+          channelId: row.$1,
+          startMs: now + row.$2 * minute,
+          stopMs: now + row.$3 * minute,
+          title: row.$4,
+          description: null,
+          isLive: false
+        )
+    ], 'fixture', 1);
+    final guide = EpgService(storage, database: db);
+    addTearDown(() async {
+      guide.dispose();
+      messenger.setMockMethodCallHandler(method, null);
+      await databaseFactory.deleteDatabase('${dir.path}/vesper_epg.db');
+      await dir.delete(recursive: true);
+    });
+    await guide.init();
+    final sql = await openDatabase('${dir.path}/vesper_epg.db');
+    await sql.close(); // The slice must use memory, not open another read.
+    final slice = await guide.sportsGuideSlice(['WATCHED']);
+    expect(slice['watched']!.map((p) => p.title), ['Live game', 'Next game']);
+    expect(slice['watched']!.map((p) => p.title), isNot(contains('Later game')));
   });
 }

@@ -14,6 +14,7 @@ class SportsGuideSearchIndex {
       : _encodeBatch = encodeBatch;
 
   Future<void>? _maintenance;
+  bool _pruneStaleNext = false;
   final _titleFilter = SportsTitleFilter();
   final TitleBatchEncoder? _encodeBatch;
   _EncodeWorker? _encoder;
@@ -48,9 +49,14 @@ class SportsGuideSearchIndex {
   /// Called after visible work, not awaited by the first sports screen.
   /// Overlapping runs share one pass. Logs what the pass encoded for
   /// payoff measurement; searches stay exact while it is in flight.
-  Future<void> maintain(Database db, {bool Function()? cancelled}) =>
-      _maintenance ??=
-          _maintain(db, cancelled).whenComplete(() => _maintenance = null);
+  /// [pruneStale] scans the whole guide, so cold startup leaves it off and a
+  /// completed guide refresh turns it on.
+  Future<void> maintain(Database db,
+      {bool Function()? cancelled, bool pruneStale = false}) {
+    if (pruneStale) _pruneStaleNext = true;
+    return _maintenance ??=
+        _maintain(db, cancelled).whenComplete(() => _maintenance = null);
+  }
 
   Future<void> _maintain(Database db, bool Function()? cancelled) async {
     final clock = Stopwatch()..start();
@@ -102,7 +108,9 @@ class SportsGuideSearchIndex {
               await db.rawQuery('SELECT COUNT(*) FROM sports_title_doc')) ??
           0;
       total = count;
-      if (count > 100000) {
+      final pruneStale = _pruneStaleNext;
+      _pruneStaleNext = false;
+      if (pruneStale && count > 100000) {
         await db.transaction((txn) async {
           await txn.execute('CREATE TEMP TABLE sports_title_stale AS '
               'SELECT id FROM sports_title_doc WHERE title NOT IN (SELECT DISTINCT title FROM programme)');

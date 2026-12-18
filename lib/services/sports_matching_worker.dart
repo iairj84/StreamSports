@@ -29,6 +29,7 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
   // first match batches share that flight instead of rescanning. Completed
   // results are version-keyed so later batches skip the scan entirely.
   Future<List<SportsGame>?>? _discoveryInFlight;
+  final _lightGuideListeners = <void Function(SportsGuideDiscovery)>[];
   Object? _discoveryCompletedKey;
   List<SportsGame>? _discoveryCompletedGames;
 
@@ -82,7 +83,13 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
         _running = false;
         if (!_closed) {
           if (_trimAfterJob) {
-            _stop();
+            // Keep the prepared index for queued work (the guide warm-up and
+            // Live Sports follow the first pass). Stopping between them would
+            // make the very next job rebuild the index in the middle of a low
+            // memory trim. Wait one turn and trim only when the queue stays
+            // empty, so a caller queuing its next step right after an await
+            // keeps the worker.
+            if (!_jobs.hasPending) _scheduleTrim();
           } else {
             // Keep the channel index, guide snapshot and cached matches
             // alive between hub visits: returning from a game must not
@@ -97,6 +104,14 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
         }
       }
     }, interactive: interactive, barrier: barrier);
+  }
+
+  void _scheduleTrim() {
+    _idle?.cancel();
+    _idle = Timer(Duration.zero, () {
+      _idle = null;
+      if (!_closed && !_running && !_jobs.hasPending) _stop();
+    });
   }
 
   Future<void> _start() async {
@@ -251,11 +266,8 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
     _discoveryCatalogueKey = null;
     _discoveryChannels = null;
     _discoveryWorker?.didHaveMemoryPressure();
-    if (!_running) {
-      _stop();
-    } else {
-      _trimAfterJob = true;
-    }
+    _trimAfterJob = true;
+    if (!_running && !_jobs.hasPending) _scheduleTrim();
   }
 
   @override
@@ -585,10 +597,14 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
   /// Collapse every concurrent discovery scan onto one flight: prepare,
   /// match batches and the discovery fallback all share the in-flight scan
   /// (or its version-keyed result) instead of each rescanning the guide.
-  /// Callers only waiting for the outcome still get the final games; the
-  /// first caller's progress callback streams the intermediate updates.
+  /// Callers only waiting for the outcome still get the final games; every
+  /// caller's progress callback streams the intermediate updates, including
+  /// one attached after the warm-up already started the scan.
   Future<List<SportsGame>?> _sharedLightGuide(
       {void Function(SportsGuideDiscovery)? onProgress}) {
+    if (onProgress != null && !_lightGuideListeners.contains(onProgress)) {
+      _lightGuideListeners.add(onProgress);
+    }
     final inFlight = _discoveryInFlight;
     if (inFlight != null) {
       Object currentKey() => (
@@ -600,10 +616,17 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
       final version = currentKey();
       return inFlight.then((games) => version == currentKey() ? games : null);
     }
-    final future = _discoverLightGuide(onProgress: onProgress);
+    final future = _discoverLightGuide(onProgress: (update) {
+      for (final listener in List.of(_lightGuideListeners)) {
+        listener(update);
+      }
+    });
     _discoveryInFlight = future;
     void clear() {
-      if (identical(_discoveryInFlight, future)) _discoveryInFlight = null;
+      if (identical(_discoveryInFlight, future)) {
+        _discoveryInFlight = null;
+        _lightGuideListeners.clear();
+      }
     }
     return future.whenComplete(clear);
   }

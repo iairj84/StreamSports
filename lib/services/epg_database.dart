@@ -42,9 +42,12 @@ class EpgDatabase {
   Future<void> _scopedTitleRead = Future<void>.value();
 
   /// Encodes sports title tokens in the background; searches stay exact
-  /// while it runs.
-  Future<void> warmSportsSearch({bool Function()? cancelled}) async =>
-      _sportsSearch.maintain(await _database, cancelled: cancelled);
+  /// while it runs. Stale-title pruning scans the whole store, so it is kept
+  /// for callers that just refreshed the guide, not cold startup.
+  Future<void> warmSportsSearch(
+          {bool Function()? cancelled, bool pruneStale = false}) async =>
+      _sportsSearch.maintain(await _database,
+          cancelled: cancelled, pruneStale: pruneStale);
 
   Future<Database> get _database async {
     final existing = _db;
@@ -66,7 +69,7 @@ class EpgDatabase {
 
   Future<Database> _open(String path) => openDatabase(
         path,
-        version: 3,
+        version: 4,
         onConfigure: (db) async {
           // Let the guide's reads run while a refresh writes, and avoid one
           // full fsync per batch commit. A crash still cannot corrupt the file.
@@ -78,9 +81,17 @@ class EpgDatabase {
             await db.execute(
                 'ALTER TABLE programme ADD COLUMN live INTEGER NOT NULL DEFAULT 0');
           }
-          if (oldVersion < 3) {
+          if (oldVersion < 4) {
+            // The start index forced a range scan plus a temp sort for the
+            // all-channel preload. The primary key is already ordered by
+            // (channel_id, start); dropping this index lets the planner scan
+            // it in order. Existing v3 guides keep their stop index, so this
+            // migration only drops one index instead of rebuilding one.
+            await db.execute('DROP INDEX IF EXISTS idx_programme_start');
             await db.execute(
-                'CREATE INDEX IF NOT EXISTS idx_programme_start ON programme(start)');
+                'CREATE INDEX IF NOT EXISTS idx_programme_stop ON programme(stop)');
+            await db.execute(
+                'CREATE INDEX IF NOT EXISTS idx_programme_source ON programme(source_url, gen)');
           }
         },
         onCreate: (db, version) async {
@@ -103,8 +114,6 @@ class EpgDatabase {
           ''');
           await db
               .execute('CREATE INDEX idx_programme_stop ON programme(stop)');
-          await db
-              .execute('CREATE INDEX idx_programme_start ON programme(start)');
           await db.execute(
               'CREATE INDEX idx_programme_source ON programme(source_url, gen)');
         },
@@ -145,9 +154,8 @@ class EpgDatabase {
     return result;
   }
 
-  /// Every channel's programmes overlapping [fromMs, toMs) — the small
-  /// "now / next" slice `EpgService` preloads for *all* channels at startup
-  /// (a few rows per channel instead of the whole window).
+  /// Every channel's programmes overlapping [fromMs, toMs). Retained for
+  /// callers that need the whole window; startup uses [programmesNowNext].
   Future<Map<String, List<EpgRow>>> programmesBetween(
       int fromMs, int toMs) async {
     final db = await _database;
@@ -155,13 +163,12 @@ class EpgDatabase {
     // Retain one native cursor. Repeating a sorted range query for every page
     // can repeatedly scan/sort the guide; bounded cursor transfers keep the UI
     // responsive without repeating the database work.
-    // Seek the window through the start index instead of walking every
-    // programme that has not ended yet — on a 36-hour guide that walk is the
-    // whole store, while `start < toMs` touches only the retained past plus
-    // the next [toMs] hours. The predicate is unchanged, so the rows are too.
+    // Scan the primary key in (channel_id, start) order instead of seeking a
+    // start index and sorting the entire window. On a 60k-channel guide the
+    // old forced index plan took 2.5s for a 4-hour slice on a desktop, against
+    // 0.85s for the ordered primary-key scan.
     final cursor = await db.rawQueryCursor(
         'SELECT channel_id, start, stop, title, descr, live FROM programme '
-        'INDEXED BY idx_programme_start '
         'WHERE start < ? AND stop > ? ORDER BY channel_id,start',
         [toMs, fromMs],
         bufferSize: 512);
@@ -189,11 +196,69 @@ class EpgDatabase {
     return result;
   }
 
+  /// Each channel's current programme(s) and its next programme that has not
+  /// ended, in one pass over the primary key. This is the startup/periodic
+  /// preload: on a 60k-channel guide, loading a 4-hour window for every
+  /// channel returned 300k rows, while current+next is about 120k rows. The
+  /// next programme is not capped at four hours, so a channel with a long gap
+  /// still has a next answer and still appears in the directory.
+  Future<Map<String, List<EpgRow>>> programmesNowNext(int nowMs) async {
+    final db = await _database;
+    final result = <String, List<EpgRow>>{};
+    const current = 'SELECT p.channel_id, p.start, p.stop, p.title, p.descr, '
+        'p.live FROM guide_channels JOIN programme p '
+        'ON p.channel_id = guide_channels.id '
+        'WHERE p.start <= ? AND p.stop > ?';
+    const next = 'SELECT p.channel_id, p.start, p.stop, p.title, p.descr, '
+        'p.live FROM guide_channels JOIN programme p '
+        'ON p.channel_id = guide_channels.id '
+        'WHERE p.start = (SELECT MIN(q.start) FROM programme q '
+        'WHERE q.channel_id = guide_channels.id AND q.start > ? '
+        'AND q.stop > ?)';
+    // The recursive CTE jumps channel to channel through the primary key, so
+    // it does not sort or deduplicate every future programme row.
+    final cursor = await db.rawQueryCursor(
+        'WITH RECURSIVE guide_channels(id) AS ('
+        'SELECT MIN(channel_id) FROM programme '
+        'UNION ALL '
+        'SELECT (SELECT MIN(channel_id) FROM programme '
+        'WHERE channel_id > guide_channels.id) FROM guide_channels '
+        'WHERE guide_channels.id IS NOT NULL) '
+        '$current UNION ALL $next',
+        [nowMs, nowMs, nowMs, nowMs],
+        bufferSize: 512);
+    final slice = Stopwatch()..start();
+    try {
+      while (await cursor.moveNext()) {
+        final r = cursor.current;
+        final id = r['channel_id'] as String;
+        (result[id] ??= []).add((
+          channelId: id,
+          startMs: r['start'] as int,
+          stopMs: r['stop'] as int,
+          title: r['title'] as String,
+          description: r['descr'] as String?,
+          isLive: r['live'] == 1,
+        ));
+        if (slice.elapsedMilliseconds >= 2) {
+          await Future<void>.delayed(Duration.zero);
+          slice.reset();
+        }
+      }
+    } finally {
+      await cursor.close();
+    }
+    for (final rows in result.values) {
+      if (rows.length > 1) rows.sort((a, b) => a.startMs.compareTo(b.startMs));
+    }
+    return result;
+  }
+
   /// The now/next window for a chosen set of channels — rows that start
   /// before [beforeMs] and end after [afterMs]. Each channel is a primary-key
   /// range seek, so this stays small even when the store holds days of listings
-  /// for providers the caller does not care about. Sports matching uses it to
-  /// avoid waiting for the all-channel startup preload.
+  /// for providers the caller does not care about. Sports matching falls back
+  /// to it only when the all-channel preload has not run.
   Future<Map<String, List<EpgRow>>> programmesForWindow(
       List<String> channelIds, int afterMs, int beforeMs) async {
     final db = await _database;
@@ -510,7 +575,8 @@ class EpgDatabase {
   Future<Set<String>> channelIdsWithData(int minStopMs) async {
     final db = await _database;
     final cursor = await db.rawQueryCursor(
-        'SELECT DISTINCT channel_id FROM programme WHERE stop > ?', [minStopMs],
+        'SELECT DISTINCT channel_id FROM programme WHERE stop > ?',
+        [minStopMs],
         bufferSize: 256);
     final ids = <String>{};
     final slice = Stopwatch()..start();
@@ -580,12 +646,19 @@ class EpgDatabase {
     if (rows.isEmpty) return;
     final db = await _database;
     final batch = db.batch();
-    for (final r in rows) {
-      batch.rawInsert(
-        'INSERT OR REPLACE INTO programme '
-        '(channel_id, start, stop, title, descr, live, source_url, gen) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [
+    // Android's SQLiteDatabase compiles each distinct SQL string for a
+    // batch operation. Sending one row per statement meant tens of thousands
+    // of compiles per refresh; multi-row VALUES keep 800 bound parameters per
+    // statement (below the 999 limit on older Android SQLite).
+    const rowsPerStatement = 100;
+    const values = '(?, ?, ?, ?, ?, ?, ?, ?)';
+    for (var offset = 0; offset < rows.length; offset += rowsPerStatement) {
+      final end = (offset + rowsPerStatement).clamp(0, rows.length);
+      final count = end - offset;
+      final args = <Object?>[];
+      for (var i = offset; i < end; i++) {
+        final r = rows[i];
+        args.addAll([
           r.channelId,
           r.startMs,
           r.stopMs,
@@ -593,8 +666,14 @@ class EpgDatabase {
           r.description,
           r.isLive ? 1 : 0,
           sourceUrl,
-          gen
-        ],
+          gen,
+        ]);
+      }
+      batch.rawInsert(
+        'INSERT OR REPLACE INTO programme '
+        '(channel_id, start, stop, title, descr, live, source_url, gen) '
+        'VALUES ${List.filled(count, values).join(', ')}',
+        args,
       );
     }
     await batch.commit(noResult: true);
