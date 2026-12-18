@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.204 — 18 December 2026
+
+- Hourly guide updates now recheck only Sports cards whose guide channels changed, including later programmes and removed listings; the recheck runs quietly and the rest of the board stays checked and stable.
+- Checked guide-only events on the Events board: events in a selected guide league appear, while events from hidden or unselected guide leagues stay filtered out. No filter change was needed.
+
 ## 0.2.203 — 18 December 2026
 
 - The Sports Hub board and its guide coverage now restore from disk on a cold open in about 240 ms after the screen opens, then recheck in the background instead of running the full guide scan again.
