@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.202 — 17 December 2026
+
+- Guide preload now reads each channel's current and next programme in one pass, and guide refreshes write rows in larger SQLite batches, so large guides start and update faster.
+- Stale sports search titles are pruned only after a guide refresh, not on every launch.
+- Sports Hub now reuses the loaded guide map, avoids a duplicate channel index and second discovery scan, and no longer loads old live channels from a library-only playlist. A cold Sports Hub start on the onn 4K Pro dropped from about 58 seconds to about 30 seconds.
+- Memory-pressure trims now wait for queued Sports work, so the prepared channel index is kept instead of rebuilt.
+
 ## 0.2.201 — 17 December 2026
 
 - A playlist's Live TV, Movies or Series choices no longer reset when its connection details refresh. This fixes a regression in 0.2.200.
