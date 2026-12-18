@@ -1,5 +1,128 @@
 # Design notes
 
+## Sports Hub answers channel-name matchups before the guide
+
+Most event channels name the matchup in their channel name. The Sports Hub
+now runs a channel-name-only pass as soon as the channel list is ready,
+before it reads the guide snapshot, waits for guide discovery or sends title
+queries. A confident `MatchReason.name`, `MatchReason.teamFeed` or saved pick
+is a complete answer, so the card shows its channel at once. Broadcaster,
+listing, category and other hints stay provisional and keep the old guide
+check.
+
+When every fixture on the board has an answer, the pass finishes without
+starting guide setup or waiting for discovery. Otherwise the guide pass runs
+only for the cards that still need it; name-answered cards are not batched
+again, while the guide still adds guide-only events for today in the
+background and improves the remaining cards. Guide refreshes invalidate
+completed evidence as before, so a later pass can validate or replace name
+answers.
+
+Measured cold on the onn 4K Pro on 18 December 2026, using a temporary
+diagnostic profile build that cleared both the board file and the shared
+board map before startup. From the tap at 11:03:05.693, the name pass started
+at 11:03:10.319 and published 21/21 answers by 11:03:10.615
+(`early_published ... ms=279`, `name_pass_done ... ms=295`). The first
+completed board saved at 11:03:10.688, 5.0 seconds after the tap, writing
+68,583 bytes with `guide=0 discovery=false`. Cards already showed channels
+while the footer still read updating / `Channels: waiting`, before guide setup
+finished (`guide_catalogue ms=463`, `guide_prepared ms=996`). One background
+discovery scan (`worker=guideEvents ms=9276`) finished at 11:03:21.700 and
+saved at 11:03:21.760 with `events=21 guide=45 checked=21 version=(1,1)
+discovery=true`, writing 115,040 bytes; no second scan ran in the next
+minute. The 0.2.202 cold baseline was about 30 seconds tap-to-saved.
+
+Shared live feeds stay safe across the split passes: the presentation
+session applies the same conflict rule as the matcher after every publish,
+so a guide match that arrives later for another live fixture downgrades an
+already completed name match on that feed instead of leaving both cards
+confident. Trade-off: a name answer is accepted without guide validation
+until the next guide or fixture refresh, matching the existing high-
+confidence ranking where a channel name outranks a guide programme. Tests:
+`a channel-name matchup answers before the guide request is made`,
+`a name-answered board still adds a guide-only event in the background`,
+`a later guide match downgrades a completed name match on its feed`, plus
+the existing guide-wait and discovery tests.
+
+## Per-day Sports Hub mappings follow the household
+
+The Sports Hub can match a board on the phone and show the same channels on the
+TV. A completed pass writes a compact per-day mapping to the synced preference
+`vesper_sports_board_map`. The value is JSON keyed by local day and event key;
+each event stores its fixture identity, expiry and up to eight channel rows
+with the channel id, raw id, EPG id and exact name. Scores, descriptions,
+stream URLs and provider details stay out of the sync value.
+
+Household sync treats the value as `jsonEntries`, the same per-entry merge as
+sports picks, so two devices can contribute different days or events for the
+same day without replacing each other. It rides the existing live sports sync
+section: the receiving TV writes the preference and notifies open Sports views
+through `SportsService.preferencesRevision`.
+
+When the TV opens or reloads a day, shared rows are applied only when the event
+identity matches the TV's own fixture and the row has not expired. They are
+published as stale completed answers, so the card shows channels at once while
+the normal background pass validates them. Local picks and rejections still
+filter the rows. Channel lookup tries the exact channel id first, then a unique
+raw channel id, EPG id or exact channel name, because the same provider added
+separately on two devices has different playlist prefixes. Ambiguous or missing
+channels are skipped for the background pass to fix. Writes keep current other
+days and events, prune old days, and never write an empty map.
+
+The per-viewer key keeps mappings for the active viewer, like sports picks. The
+mapping is advice, not a saved pick: a different fixture identity or a changed
+guide slot skips it and lets local matching decide.
+
+## The Sports Hub board opens from disk, then rechecks in the background
+
+A cold Sports Hub open used to wait for scores, the guide scan and channel matching
+before showing a full board: about 30 seconds tap-to-saved in the 0.2.202
+measurements. A completed board and its guide coverage are now written to
+`sports-board-v1.json` under app support and restored before the guide preload
+and scores finish.
+
+Only completed, non-empty snapshots are written. The file stores channel IDs, not
+stream URLs or provider details; restore resolves each ID against the live
+playlist and clears the file when a channel is missing. Writes and clears are
+atomic (temp file plus rename), capped at 8 MB, and `clearDisk` waits for an
+in-flight write before deleting so an old snapshot cannot reappear.
+
+The disk key is the local day, preferred playlist, viewer ID, online-extras
+setting, the persisted guide timestamp and a catalogue fingerprint: the enabled
+playlist configuration plus channel count. A full channel-list hash was rejected
+because a background playlist probe replaces one channel shortly after startup on
+every cold launch, so that hash would make every next restore miss. Restored
+matches are marked stale and rechecked in the background; ended guide games,
+expired discovery and stale matches are pruned on restore. The file is cleared
+on a guide timestamp change, a playlist change, a day change, a corrupt file or a
+missing channel.
+
+Guide discovery completion is saved only with a complete scan and a
+`guideDiscoveryUntil` boundary. On startup `EpgService.init` publishes its first
+guide revision after preload; a scan that began before that revision is accepted
+only when the stored guide timestamp has not changed, so a real guide refresh
+still clears the file. A shared warm guide scan that finishes before a listener
+attaches now publishes its cached completion to the late listener, so the saved
+snapshot keeps `guideDiscovery=true` instead of forcing a rescan on the next
+cold open.
+
+Measured on the onn 4K Pro with the profile build on 18 December 2026 (adb
+timed from screen open): `disk_hit events=21 guide=17 discovery=true` and
+`disk_restored ... read_ms=238 open_ms=239`, against about 30 seconds tap-to-
+saved before this change. The restored board showed cards and Fox Sports
+channels immediately. The silent background pass skipped the 8-second guide
+scan and finished its 21 checks in 20.8 seconds (`batch=done events=20
+checked=21/21 ms=20769`); the status then read Ready to browse, Events: loaded,
+Channels: checked. In that run the discovery window ended at the 08:46:00
+programme boundary during the pass, so the next save dropped the expired
+discovery marker and the following open pays for a fresh scan, as intended.
+Other observed cold restores read 213-301 ms; with `discovery=false` the pass
+still ran the guide scan (8.0-8.9 seconds) before finishing the recheck. The
+final cleanup build measured a valid restore at 09:11:47 (`read_ms=270
+open_ms=271`, `discovery=true`), skipped the guide scan, and finished the
+background recheck in 20.0 seconds; the 09:12 programme boundary then expired
+the discovery marker on the next save.
+
 ## A guide that failed is retried on its own, not with its neighbours
 
 An hourly refresh used to be all-or-nothing per source: a guide that returned

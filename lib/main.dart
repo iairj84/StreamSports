@@ -25,6 +25,7 @@ import 'services/live_sports_channels.dart';
 import 'services/persistent_image_cache.dart';
 import 'services/playback_service.dart';
 import 'services/playlist_manager.dart';
+import 'services/sports_browse_cache.dart';
 import 'services/sports_channel_matcher.dart';
 import 'services/sports_service.dart';
 import 'services/storage_service.dart';
@@ -61,6 +62,8 @@ Future<void> main() async {
   // Keep image files and their cache index in persistent storage so OS cleanup cannot leave
   // valid index entries pointing to missing posters.
   CachedNetworkImageProvider.defaultCacheManager = persistentImageCacheManager;
+  // Let a cold Sports Hub open show the last completed board while it rechecks.
+  SportsBrowseCache.shared.enableDisk();
   runApp(const NoxIptvApp());
 }
 

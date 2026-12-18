@@ -110,6 +110,25 @@ void main() {
     expect(session.apply(batch([strong]), identities, 1, now, complete: true),
         false);
   });
+  test('a later guide match downgrades a completed name match on its feed',
+      () {
+    final other = game(id: 'two');
+    session.updateInputs([game(), other], _Picks(), 1, now);
+    final nameMatch = ChannelMatch(channel, MatchReason.name, 420);
+    final guideMatch = ChannelMatch(channel, MatchReason.guide, 500);
+    session.apply({'eng.1:one': [nameMatch]}, session.identities, 1, now,
+        complete: true);
+    expect(session.checked, {'eng.1:one'});
+    session.apply({'eng.1:two': [guideMatch]}, session.identities, 1, now,
+        complete: true);
+    for (final key in ['eng.1:one', 'eng.1:two']) {
+      final row = session.matches[key]!.single;
+      expect(row.isConfident, isFalse, reason: key);
+      expect(row.detail, 'Shared feed · match uncertain', reason: key);
+    }
+    expect(session.checked, {'eng.1:one', 'eng.1:two'});
+  });
+
   test('a rebound fixture keeps published channels while the recheck runs',
       () {
     final slotA = EpgProgram(

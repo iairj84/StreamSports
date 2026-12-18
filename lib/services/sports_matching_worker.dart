@@ -32,6 +32,8 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
   final _lightGuideListeners = <void Function(SportsGuideDiscovery)>[];
   Object? _discoveryCompletedKey;
   List<SportsGame>? _discoveryCompletedGames;
+  Object? _discoveryCompletedEvidence;
+  DateTime? _discoveryCompletedUntil;
 
   Isolate? _worker;
   ReceivePort? _messages, _faults;
@@ -649,7 +651,16 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
           _source.lastUpdated,
         );
     final version = sourceKey();
-    if (_discoveryCompletedKey == version) return _discoveryCompletedGames;
+    if (_discoveryCompletedKey == version) {
+      final evidence = version is (String, int, int, DateTime?)
+          ? (version.$2, version.$3, version.$4)
+          : null;
+      onProgress?.call(SportsGuideDiscovery(
+          _discoveryCompletedGames ?? const [], const {}, complete: true,
+          evidenceVersion: _discoveryCompletedEvidence ?? evidence,
+          validUntil: _discoveryCompletedUntil));
+      return _discoveryCompletedGames;
+    }
     final guideSlice = await _readGuideSlice();
     // Current/next eligibility can only shrink as time advances over the same
     // rows. Keep this bounded superset until rows/catalogue change; snapshots
@@ -701,12 +712,21 @@ class _BackgroundSportsMatcher extends SportsChannelMatcher
       debugPrint('IPTV_SPORTS guide_prepared ms=${audit.elapsedMilliseconds}');
     }
     if (version != sourceKey()) return null;
+    Object? completedEvidence;
+    DateTime? completedUntil;
     final games = await worker.discoverGuideEvents(onProgress: (update) {
-      if (version == sourceKey()) onProgress?.call(update);
+      if (version != sourceKey()) return;
+      if (update.complete) {
+        completedEvidence = update.evidenceVersion;
+        completedUntil = update.validUntil;
+      }
+      onProgress?.call(update);
     });
     if (version != sourceKey()) return null;
     _discoveryCompletedKey = version;
     _discoveryCompletedGames = games;
+    _discoveryCompletedEvidence = completedEvidence;
+    _discoveryCompletedUntil = completedUntil;
     return games;
   }
 

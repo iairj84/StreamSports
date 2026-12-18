@@ -164,6 +164,26 @@ void main() {
     expect(fallback.map((g) => g.id), expected!.games.map((g) => g.id));
   });
 
+  test('warm light-guide cache notifies a late progress listener', () async {
+    final channels = List.generate(4096, (i) => _channel('$i'));
+    guide.rows['0'] =
+        _programme('0', 'Live Badminton World Tour', live: true);
+    final worker = SportsChannelMatcher.background(guide, clock: () => _now);
+    addTearDown(worker.dispose);
+    await worker.prepare(channels);
+    final warm = await worker.discoverGuideEvents();
+    expect(warm, hasLength(1));
+    final updates = <SportsGuideDiscovery>[];
+    final cached = await worker.discoverGuideEvents(onProgress: updates.add);
+    expect(cached, hasLength(1));
+    expect(updates, hasLength(1));
+    expect(updates.single.complete, isTrue);
+    expect(updates.single.games.map((g) => g.id), warm.map((g) => g.id));
+    expect(updates.single.validUntil, isNotNull);
+    expect(updates.single.evidenceVersion,
+        (guide.changeRevision, guide.currentGuideRevision, guide.lastUpdated));
+  });
+
   test(
       'guide changes during early catalogue selection fall back to fresh evidence',
       () async {

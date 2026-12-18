@@ -695,6 +695,183 @@ void main() {
     prefs.dispose();
   });
 
+  testWidgets('a channel-name matchup answers before the guide request is made',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    setLayoutPreferences({'sports_online_extras': false});
+    final storage = StorageService();
+    await storage.init();
+    await storage.setSportsAddedLeagues(['nhl']);
+    await storage.setSportsLeagues(['nhl']);
+    await storage.setSportsChannelFilter('possible');
+    final prefs = AppPreferences(storage);
+    await prefs.init();
+    prefs.isTelevision = true;
+    final playlist = LayoutPlaylist(storage, CatalogDatabase());
+    playlist.fixtureChannels
+      ..clear()
+      ..add(Channel(
+          id: 'demo::event',
+          rawId: 'event',
+          playlistId: 'demo',
+          name: 'NHL: Boston Bruins vs Toronto Maple Leafs',
+          group: 'Sports',
+          epgIdOverride: 'event',
+          url: 'https://example.invalid/never-play'));
+    final playback = LayoutPlayback(storage, playlist);
+    final epg = LayoutSlowGuide(storage);
+    final scores = LayoutRowScores(counts: {'nhl': 1}, namedTeams: true);
+    await tester.pumpWidget(MultiProvider(
+        providers: [
+          Provider.value(value: storage),
+          ChangeNotifierProvider.value(value: prefs),
+          ChangeNotifierProvider<PlaylistManager>.value(value: playlist),
+          ChangeNotifierProvider<PlaybackService>.value(value: playback),
+          ChangeNotifierProvider<EpgService>.value(value: epg),
+        ],
+        child: MaterialApp(
+            theme: buildAppTheme(prefs.palette),
+            navigatorObservers: [appRouteObserver],
+            home: SportsScreen(scores: scores, clock: () => scores.start))));
+    final card = find.byKey(const ValueKey('card-nhl:row-0'));
+    ChannelMatch? match() => card.evaluate().isEmpty
+        ? null
+        : (tester.widget(card) as dynamic).match as ChannelMatch?;
+    for (var i = 0; i < 250 && match()?.isConfident != true; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    for (var i = 0;
+        i < 100 && find.textContaining('Channels: checked').evaluate().isEmpty;
+        i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 10));
+    }
+    expect(match()?.channel.id, 'demo::event');
+    expect(match()?.reason, MatchReason.name);
+    expect(match()?.isConfident, isTrue);
+    expect(find.text('Watch · NHL: Boston Bruins vs Toronto Maple Leafs'),
+        findsOneWidget);
+    expect(find.textContaining('Channels: checked'), findsOneWidget);
+    expect(epg.requests, isEmpty,
+        reason: 'a channel name that names both teams needs no guide query');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    SportsChannelMatcher.disposeShared();
+    playback.dispose();
+    playlist.dispose();
+    epg.dispose();
+    prefs.dispose();
+  });
+
+  testWidgets(
+      'a name-answered board still adds a guide-only event in the background',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    setLayoutPreferences({'sports_online_extras': false});
+    final storage = StorageService();
+    await storage.init();
+    await storage.setSportsAddedLeagues(['nhl', 'guide.badminton']);
+    await storage.setSportsLeagues(['nhl', 'guide.badminton']);
+    await storage.setSportsChannelFilter('possible');
+    final prefs = AppPreferences(storage);
+    await prefs.init();
+    prefs.isTelevision = true;
+    final playlist = LayoutPlaylist(storage, CatalogDatabase());
+    playlist.fixtureChannels
+      ..clear()
+      ..addAll([
+        Channel(
+            id: 'demo::event',
+            rawId: 'event',
+            playlistId: 'demo',
+            name: 'NHL: Boston Bruins vs Toronto Maple Leafs',
+            group: 'Sports',
+            epgIdOverride: 'event',
+            url: 'https://example.invalid/never-play'),
+        Channel(
+            id: 'demo::court',
+            rawId: 'court',
+            playlistId: 'demo',
+            name: 'Badminton Court',
+            group: 'Sports',
+            epgIdOverride: 'court',
+            url: 'https://example.invalid/never-play'),
+      ]);
+    final playback = LayoutPlayback(storage, playlist);
+    final epg = LayoutSlowGuide(storage)
+      ..replays = [
+        EpgProgram(
+            channelId: 'court',
+            title: 'Live Badminton World Tour',
+            isLive: true,
+            start: DateTime.now().subtract(const Duration(minutes: 10)),
+            stop: DateTime.now().add(const Duration(hours: 2))),
+      ];
+    final scores = LayoutRowScores(counts: {'nhl': 1}, namedTeams: true);
+    await tester.pumpWidget(MultiProvider(
+        providers: [
+          Provider.value(value: storage),
+          ChangeNotifierProvider.value(value: prefs),
+          ChangeNotifierProvider<PlaylistManager>.value(value: playlist),
+          ChangeNotifierProvider<PlaybackService>.value(value: playback),
+          ChangeNotifierProvider<EpgService>.value(value: epg),
+        ],
+        child: MaterialApp(
+            theme: buildAppTheme(prefs.palette),
+            navigatorObservers: [appRouteObserver],
+            home: SportsScreen(scores: scores, clock: () => scores.start))));
+    Future<bool> waitFor(bool Function() ready) async {
+      for (var i = 0; i < 500 && !ready(); i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      return ready();
+    }
+
+    expect(await waitFor(() =>
+        find.byKey(const ValueKey('card-nhl:row-0')).evaluate().isNotEmpty),
+        isTrue);
+    var nameDone = false;
+    for (var i = 0; i < 250 && !nameDone; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump(const Duration(milliseconds: 10));
+      final card = find.byKey(const ValueKey('card-nhl:row-0'));
+      final match = card.evaluate().isEmpty
+          ? null
+          : (tester.widget(card) as dynamic).match as ChannelMatch?;
+      nameDone = match?.reason == MatchReason.name && match!.isConfident;
+    }
+    expect(nameDone, isTrue);
+    expect(
+        await waitFor(() =>
+            find.textContaining('Live Badminton World Tour').evaluate().isNotEmpty),
+        isTrue,
+        reason: 'Guide discovery must still run after the name-first finish');
+    expect(
+        await waitFor(() =>
+            find.textContaining('Channels: checked').evaluate().isNotEmpty),
+        isTrue);
+    expect(epg.requests, isEmpty,
+        reason: 'guide-only discovery needs no title query');
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 50));
+    SportsChannelMatcher.disposeShared();
+    playback.dispose();
+    playlist.dispose();
+    epg.dispose();
+    prefs.dispose();
+  });
+
   testWidgets(
       'possible events appear before matching, then unmatched cards leave safely on TV',
       (tester) async {

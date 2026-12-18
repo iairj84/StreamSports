@@ -157,7 +157,10 @@ SyncKeyKind defaultSyncKeyKind(String key) {
       base == AppConstants.keySportsFollowedTeams) {
     return SyncKeyKind.orderedList;
   }
-  if (base == AppConstants.keySportsChannelPicks) return SyncKeyKind.jsonEntries;
+  if (base == AppConstants.keySportsChannelPicks ||
+      base == AppConstants.keySportsBoardMap) {
+    return SyncKeyKind.jsonEntries;
+  }
   if (hasPrefix(AppConstants.keyChannelNames) ||
       hasPrefix(AppConstants.keyEpgIdOverrides) ||
       hasPrefix(AppConstants.keyChannelLinks) ||

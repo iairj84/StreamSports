@@ -736,6 +736,12 @@ class StorageService {
   Future<void> setSportsChannelPicks(String json) =>
       _prefs.setString(_vk(AppConstants.keySportsChannelPicks), json);
 
+  /// Completed per-day Sports Hub channel mapping, shared by household sync.
+  String? getSportsBoardMap() =>
+      _prefs.getString(_vk(AppConstants.keySportsBoardMap));
+  Future<void> setSportsBoardMap(String json) =>
+      _prefs.setString(_vk(AppConstants.keySportsBoardMap), json);
+
   /// My Teams, in follow order, as `leagueId|teamId` (parsed by
   /// `FollowedTeam.parse`).
   List<String> getSportsFollowedTeams() =>

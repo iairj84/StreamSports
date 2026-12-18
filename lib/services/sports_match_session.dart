@@ -17,6 +17,53 @@ class SportsMatchSession {
   Object? _evidenceVersion;
   @visibleForTesting
   int get retainedEventCount => _retained.length;
+
+  /// The minimal completed state a disk snapshot stores. Evidence revisions
+  /// are deliberately omitted: a cold open must recheck them, not report them
+  /// as verified.
+  SportsMatchSessionDiskState exportDiskState() => SportsMatchSessionDiskState(
+        identities: Map.of(identities),
+        fixtures: Map.of(_fixtures),
+        completed: Map.of(_completed),
+        checkedAt: Map.of(_checkedAt),
+        pickIds: Map.of(_pickIds),
+        matches: Map.of(matches),
+      );
+
+  /// Restores a completed board for display before its background recheck.
+  /// Every restored answer is marked due, so the normal pass treats it as a
+  /// silent refresh and never as already verified.
+  factory SportsMatchSession.fromDiskState(SportsMatchSessionDiskState state,
+      {required int catalogue}) {
+    final session = SportsMatchSession();
+    session.identities = Map.unmodifiable(state.identities);
+    session._identitiesRevision = state.identities.isEmpty ? 0 : 1;
+    session._fixtures = Map.unmodifiable(state.fixtures);
+    session._pickIds = Map.unmodifiable(state.pickIds);
+    session.matches = Map.unmodifiable({
+      for (final entry in state.matches.entries)
+        entry.key: List<ChannelMatch>.unmodifiable(entry.value),
+    });
+    session.checked = const {};
+    session._completed.addAll(state.completed);
+    session._checkedAt.addAll(state.checkedAt);
+    session._stale.addAll(state.completed.keys);
+    session._catalogue = catalogue;
+    return session;
+  }
+
+  /// Rebind a restored session to the current catalogue revision. Disk
+  /// snapshots store content and day keys instead, because the runtime
+  /// revision number is different after every restart.
+  void bindCatalogue(int catalogue) => _catalogue = catalogue;
+
+  /// Keep the saved game models for the first input refresh, so a fixture
+  /// comparison can tell a changed event from a mere guide/listing rebind.
+  void bindRestoredGames(Iterable<SportsGame> games) {
+    _games = {
+      for (final game in games) SportsChannelPicks.eventKey(game): game,
+    };
+  }
   void discardHiddenResults() => _retained.clear();
   Map<String, String> identities = const {};
   int _identitiesRevision = 0;
@@ -74,6 +121,14 @@ class SportsMatchSession {
       for (final e in matches.entries)
         if (!keys.contains(e.key)) e.key: e.value
     });
+  }
+
+  /// Publish shared or restored answers now, but keep them due for the next
+  /// background pass so the device validates them against its own guide.
+  void markRechecksDue() {
+    if (_completed.isEmpty) return;
+    _stale.addAll(_completed.keys);
+    _publish(matches);
   }
 
   int get recheckingCount => _stale.length;
@@ -348,6 +403,10 @@ class SportsMatchSession {
     // Completion is tied to the evidence it was checked against: a guide
     // revision change leaves the published match on screen (see updateInputs)
     // but requests another check, so the next pass batches it again.
+    final resolved = next.isEmpty
+        ? next
+        : SportsChannelMatcher.resolveSharedFeedConflicts(
+            next, _games.values);
     final done = {
       for (final id in identities.keys)
         if (_completed[id] == identities[id] &&
@@ -355,13 +414,14 @@ class SportsMatchSession {
             !_stale.contains(id))
           id
     };
-    final changed = !identical(matches, next) &&
-        (matches.length != next.length ||
-            next.entries.any((e) => !identical(matches[e.key], e.value)));
+    final changed = !identical(matches, resolved) &&
+        (matches.length != resolved.length ||
+            resolved.entries
+                .any((e) => !identical(matches[e.key], e.value)));
     final checksChanged =
         checked.length != done.length || !checked.containsAll(done);
     if (changed) {
-      matches = next;
+      matches = resolved;
       publishGuideOverlay();
     }
     if (checksChanged) checked = done;
@@ -388,6 +448,26 @@ class SportsMatchSession {
     }
     return true;
   }
+}
+
+/// Serializable completed-session state for the disk board cache.
+class SportsMatchSessionDiskState {
+  const SportsMatchSessionDiskState({
+    required this.identities,
+    required this.fixtures,
+    required this.completed,
+    required this.checkedAt,
+    required this.pickIds,
+    required this.matches,
+  });
+  final Map<String, String> identities;
+  final Map<String, String> fixtures;
+
+  /// Event key -> the identity that produced its completed answer.
+  final Map<String, String> completed;
+  final Map<String, DateTime> checkedAt;
+  final Map<String, String?> pickIds;
+  final Map<String, List<ChannelMatch>> matches;
 }
 
 class _RetainedMatch {

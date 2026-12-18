@@ -334,6 +334,7 @@ class AppConstants {
   /// Sports tab, per viewer: show the book's line on game cards.
   static const String keySportsShowOdds = 'vesper_sports_show_odds';
   static const String keySportsChannelPicks = 'vesper_sports_channel_picks';
+  static const String keySportsBoardMap = 'vesper_sports_board_map';
   static const String keySportsFollowedTeams = 'vesper_sports_followed_teams';
 
   /// Sports tab, per viewer: how large each game card is drawn —

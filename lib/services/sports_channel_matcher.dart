@@ -1299,6 +1299,30 @@ class SportsChannelMatcher {
   /// A playlist with Sports search turned off is still indexed here. The hub's
   /// picker searches by hand across every playlist, so only automatic
   /// suggestions are narrowed - see [prepare]'s `automaticOffPlaylists`.
+  /// Stable fingerprint for a disk-cached Sports board. Unlike `Object.hash`,
+  /// it is the same after a restart. It covers the enabled playlist setup and
+  /// the channel count, not each channel's fields: the live probe can correct
+  /// one stream id shortly after startup, which used to make every save miss
+  /// the next cold restore. Restore separately resolves every matched channel
+  /// id against the current catalogue, so a removed channel still clears the
+  /// board, and the background pass rechecks renamed or replaced channels.
+  static int catalogueFingerprint(
+      PlaylistManager playlist, List<Channel> channels) {
+    final profiles = [...playlist.profiles]
+      ..sort((a, b) => a.id.compareTo(b.id));
+    final hash = StableHash(channels.length);
+    for (final profile in profiles) {
+      hash
+        ..add(profile.id)
+        ..add(profile.enabled)
+        ..add(profile.sportsOnly)
+        ..add(profile.includeLive)
+        ..add(profile.includeSports)
+        ..add(profile.categoryLayout);
+    }
+    return hash.value;
+  }
+
   static List<Channel> matchChannels(PlaylistManager playlist,
       {String? preferredId}) {
     final all = playlist.sportsMatchChannels;
@@ -3568,11 +3592,27 @@ class SportsChannelMatcher {
     }
   }
 
-  Map<String, List<ChannelMatch>> _resolveFeedConflicts(
-      Map<String, List<ChannelMatch>> raw, List<SportsGame> allGames) {
+  /// Downgrade confident matches when two live fixtures claim the same feed.
+  /// Kept independent of the matcher index so the presentation session can
+  /// apply the same rule when a name-first answer and a later guide answer
+  /// arrive in separate batches.
+  static int _compareMatches(ChannelMatch a, ChannelMatch b) {
+    if (a.isConfident != b.isConfident) return a.isConfident ? -1 : 1;
+    final rank = a.evidenceRank.compareTo(b.evidenceRank);
+    if (rank != 0) return rank;
+    final score = b.score.compareTo(a.score);
+    if (score != 0) return score;
+    final name = a.channel.name.compareTo(b.channel.name);
+    return name != 0 ? name : a.channel.id.compareTo(b.channel.id);
+  }
+
+  static Map<String, List<ChannelMatch>> resolveSharedFeedConflicts(
+      Map<String, List<ChannelMatch>> raw, Iterable<SportsGame> allGames) {
+    if (raw.isEmpty) return raw;
     final live = allGames
         .where((g) => g.state == GameState.live && !g.league.isField)
         .toList();
+    if (live.isEmpty) return raw;
     String feed(ChannelMatch m) => m.channel.epgId.isEmpty
         ? m.channel.id
         : normalizeEpgId(m.channel.epgId);
@@ -3610,7 +3650,7 @@ class SportsChannelMatcher {
               disputed[feed(m)] != id)) {
         continue;
       }
-      out[id] = _rankMatches([
+      final downgraded = [
         for (final m in rows)
           if (m.reason != MatchReason.pick &&
               m.isConfident &&
@@ -3627,22 +3667,25 @@ class SportsChannelMatcher {
                 supportingBroadcasts: m.supportingBroadcasts)
           else
             m,
-      ]);
+      ]..sort(_compareMatches);
+      out[id] = downgraded;
     }
     return out;
   }
 
+  Map<String, List<ChannelMatch>> _resolveFeedConflicts(
+      Map<String, List<ChannelMatch>> raw, List<SportsGame> allGames) {
+    final resolved = SportsChannelMatcher.resolveSharedFeedConflicts(
+        raw, allGames);
+    if (identical(resolved, raw)) return raw;
+    return {
+      for (final entry in resolved.entries)
+        entry.key: _rankMatches(entry.value),
+    };
+  }
+
   List<ChannelMatch> _rankMatches(Iterable<ChannelMatch> matches) {
-    final sorted = matches.toList()
-      ..sort((a, b) {
-        if (a.isConfident != b.isConfident) return a.isConfident ? -1 : 1;
-        final rank = a.evidenceRank.compareTo(b.evidenceRank);
-        if (rank != 0) return rank;
-        final score = b.score.compareTo(a.score);
-        if (score != 0) return score;
-        final name = a.channel.name.compareTo(b.channel.name);
-        return name != 0 ? name : a.channel.id.compareTo(b.channel.id);
-      });
+    final sorted = matches.toList()..sort(_compareMatches);
     // Diversify only ties. A weaker feed must never jump ahead of stronger
     // event/guide evidence merely because the better feed has HD variants.
     final list = <ChannelMatch>[];

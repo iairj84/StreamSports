@@ -28,6 +28,7 @@ import '../utils/sports_scroll_anchor.dart';
 import '../utils/sports_calendar.dart';
 import '../services/sports_match_session.dart';
 import '../services/sports_match_batch_plan.dart';
+import '../services/sports_board_sync.dart';
 import '../services/sports_browse_cache.dart';
 import '../utils/sports_guide_coverage.dart';
 import '../utils/sports_channel_filter.dart';
@@ -336,6 +337,18 @@ class _SportsScreenState extends State<SportsScreen>
   int _guidePlaylistRevision = -1;
   Object? _completedGuideDiscovery;
   DateTime? _guideDiscoveryUntil;
+  bool _discoveryRestoredFromDisk = false;
+  DateTime? _restoredDiscoveryGuideUpdatedAt;
+  EpgService? _guideService;
+  PlaylistManager? _playlistService;
+  DateTime? _seenGuideUpdatedAt;
+  int _guideChangeRevisionAtOpen = 0;
+  int? _completedDiscoveryRevision;
+  SportsBoardDiskKey? _seenDiskKey;
+  bool _restoredRecheckPending = false;
+  int? _restoredPlaylistRevision;
+  Future<void>? _boardRestore;
+  final Stopwatch _screenOpen = Stopwatch();
   /// Only leagues the viewer shows may reach the listings. Extra schedules
   /// used to invent `tsdb:` competitions with no row in the league list, and
   /// rugby's live feed reports per-competition slugs (`rugby.12`) rather than
@@ -562,13 +575,13 @@ class _SportsScreenState extends State<SportsScreen>
         context.read<PlaylistManager>().liveRevision,
       );
 
-  void _restoreRecentMatches() {
+  bool _restoreRecentMatches() {
     final cached = SportsBrowseCache.shared.read(_browseCacheKey, _now);
     if (const bool.fromEnvironment('IPTV_PROFILE_SPORTS')) {
       debugPrint(
           'IPTV_SPORTS restore hit=${cached != null} guide=$_guideVersion');
     }
-    if (cached == null) return;
+    if (cached == null) return false;
     _matchSession = cached.restoreSession(at: _now);
     final playlistRevision = context.read<PlaylistManager>().liveRevision;
     // The channel index belongs to the playlist, not the guide. A guide refresh
@@ -579,7 +592,7 @@ class _SportsScreenState extends State<SportsScreen>
     // on screen, updateInputs marks them stale, and the next pass rechecks
     // them in the background. Only cards discovered *from* the old guide are
     // dropped - their evidence is the thing that changed.
-    if (cached.guideVersion != _guideVersion) return;
+    if (cached.guideVersion != _guideVersion) return true;
     _guideGames = cached.guideGames;
     _guidePlaylistRevision = playlistRevision;
     _lastMatchSignature = cached.signature;
@@ -588,6 +601,217 @@ class _SportsScreenState extends State<SportsScreen>
     // the day to learn the same event list.
     _completedGuideDiscovery = cached.guideDiscovery;
     _guideDiscoveryUntil = cached.guideDiscoveryUntil;
+    return true;
+  }
+
+  static String _diskDayKey(DateTime day) =>
+      '${day.year.toString().padLeft(4, '0')}-'
+      '${day.month.toString().padLeft(2, '0')}-'
+      '${day.day.toString().padLeft(2, '0')}';
+
+  SportsBoardDiskKey _diskBoardKey() {
+    final playlist = context.read<PlaylistManager>();
+    final channels = SportsChannelMatcher.matchChannels(playlist,
+        preferredId: _preferredPlaylistId);
+    final catalogueFingerprint =
+        SportsChannelMatcher.catalogueFingerprint(playlist, channels);
+    if (const bool.fromEnvironment('IPTV_PROFILE_SPORTS')) {
+      debugPrint('IPTV_SPORTS disk_key fp=$catalogueFingerprint '
+          'n=${channels.length} rev=${playlist.liveRevision}');
+    }
+    return SportsBoardDiskKey(
+      day: _diskDayKey(_day),
+      preferredPlaylistId: _preferredPlaylistId,
+      viewerId: _storage.getActiveViewerId(),
+      onlineExtras: _onlineExtras,
+      catalogueFingerprint: catalogueFingerprint,
+      guideUpdatedAt: _storage.getEpgLastUpdated(),
+    );
+  }
+
+  bool _sameInstant(DateTime? a, DateTime? b) =>
+      a?.millisecondsSinceEpoch == b?.millisecondsSinceEpoch;
+
+  bool _restoredDiscoveryStillCurrent() {
+    if (!_discoveryRestoredFromDisk) return false;
+    if (!_sameInstant(
+        _storage.getEpgLastUpdated(), _restoredDiscoveryGuideUpdatedAt)) {
+      return false;
+    }
+    final until = _guideDiscoveryUntil;
+    return until != null && _now.isBefore(until);
+  }
+
+  Object? _guideDiscoveryMarker() {
+    final revision = context.read<PlaylistManager>().liveRevision;
+    final until = _guideDiscoveryUntil;
+    if (_completedGuideDiscovery != null &&
+        _completedDiscoveryRevision == revision &&
+        until != null &&
+        _now.isBefore(until)) {
+      return (revision, _guideVersion);
+    }
+    if (_completedGuideDiscovery != null) return _completedGuideDiscovery;
+    if (_restoredDiscoveryStillCurrent()) return (revision, _guideVersion);
+    return null;
+  }
+
+  /// A guide refresh changes the persisted refresh time. Clear the saved board
+  /// at once, and drop restored cards that came from the old guide.
+  void _onGuideServiceChanged() {
+    if (!mounted) return;
+    final current = _storage.getEpgLastUpdated();
+    if (_sameInstant(current, _seenGuideUpdatedAt)) return;
+    _seenGuideUpdatedAt = current;
+    _seenDiskKey = _diskBoardKey();
+    _restoredRecheckPending = false;
+    SportsBrowseCache.shared.clearDisk();
+    _completedGuideDiscovery = null;
+    _completedDiscoveryRevision = null;
+    _guideDiscoveryUntil = null;
+    if (!_discoveryRestoredFromDisk) return;
+    _discoveryRestoredFromDisk = false;
+    _restoredDiscoveryGuideUpdatedAt = null;
+    _guideGames = const [];
+    _guidePlaylistRevision = -1;
+    if (mounted) setState(() {});
+  }
+
+  /// A playlist edit, enable toggle or channel-list count change clears the
+  /// saved board. The key deliberately ignores transient channel swaps from
+  /// the live probe; those are rechecked in the background instead.
+  void _onPlaylistServiceChanged() {
+    if (!mounted) return;
+    _clearDiskIfKeyChanged();
+  }
+
+  void _clearDiskIfKeyChanged() {
+    final previous = _seenDiskKey;
+    if (previous == null || !mounted) return;
+    final current = _diskBoardKey();
+    if (current.sameAs(previous)) return;
+    _seenDiskKey = current;
+    _restoredRecheckPending = false;
+    SportsBrowseCache.shared.clearDisk();
+  }
+
+  /// Restores the previous completed board after the playlist catalogue is
+  /// ready, without waiting for feeds or the guide preload. The normal pass
+  /// then rechecks it silently in the background.
+  Future<void> _restoreDiskBoard() async {
+    final audit = const bool.fromEnvironment('IPTV_PROFILE_SPORTS')
+        ? (Stopwatch()..start())
+        : null;
+    try {
+      final playlist = context.read<PlaylistManager>();
+      await playlist.whenRestored;
+      if (!mounted || !_events) return;
+      await playlist.ensureLiveChannelsLoaded();
+      if (!mounted || !_events) return;
+      final diskKey = _diskBoardKey();
+      final snapshot = await SportsBrowseCache.shared.restoreFromDisk(
+          key: diskKey,
+          now: _now,
+          channelById: playlist.liveChannelById,
+          catalogue: playlist.liveRevision);
+      if (snapshot == null || !mounted || !_events) return;
+      _seenDiskKey = diskKey;
+      // A route opened while the disk read was in flight may already have a
+      // newer in-memory board. Never replace that with an older file.
+      if (SportsBrowseCache.shared.read(_browseCacheKey, _now) != null) return;
+      final restored = snapshot.restoreSession(
+          at: _now, catalogue: playlist.liveRevision);
+      final guideGames = snapshot.guideGames;
+      final boardGames = snapshot.boardGames;
+      setState(() {
+        _matchSession = restored;
+        // The worker has not been prepared in this process yet. Leave the
+        // revision unset so the background pass rebuilds its index; restored
+        // cards stay visible meanwhile.
+        _indexedPlaylistRevision = -1;
+        _guidePlaylistRevision = playlist.liveRevision;
+        _guideGames = guideGames;
+        _completedGuideDiscovery = null;
+        _completedDiscoveryRevision = null;
+        _guideDiscoveryUntil = snapshot.guideDiscoveryUntil;
+        _discoveryRestoredFromDisk = snapshot.guideDiscovery != null;
+        _restoredDiscoveryGuideUpdatedAt = snapshot.guideUpdatedAt;
+        if (_games.isEmpty && boardGames.isNotEmpty) {
+          _games = List<SportsGame>.of(boardGames);
+        } else if (boardGames.isNotEmpty) {
+          _games = _withGuideGames(
+              _games.where((g) => !g.isGuideEvent).toList(growable: false),
+              _day);
+        }
+      });
+      _syncMatchInputs();
+      // Same inputs as the restored answers, but every answer is due, so the
+      // normal pass runs silently instead of showing a loading pass. A later
+      // guide init revision bump does not turn that recheck into a spinner.
+      _lastMatchSignature = _matchingSignature(_matchScope);
+      _restoredRecheckPending = true;
+      _restoredPlaylistRevision = playlist.liveRevision;
+      if (audit != null) {
+        debugPrint('IPTV_SPORTS disk_restored events=${_games.length} '
+            'guide=${_guideGames.length} checked=${_checkedGames.length} '
+            'read_ms=${audit.elapsedMilliseconds} '
+            'open_ms=${_screenOpen.elapsedMilliseconds}');
+      }
+      if (mounted) {
+        _ensureInitialFocus();
+        setState(() {});
+      }
+    } catch (error) {
+      if (const bool.fromEnvironment('IPTV_PROFILE_SPORTS')) {
+        debugPrint('IPTV_SPORTS disk_restore_failed ${error.runtimeType}');
+      }
+    }
+  }
+
+  /// Publish phone/other-TV mapping from household sync as stale answers, so
+  /// the card shows channels at once and the normal pass checks them.
+  bool _applySharedBoardMapping(PlaylistManager playlist) {
+    if (_games.isEmpty) return false;
+    final rows = SportsBoardSync.matchesFor(
+      _storage,
+      day: _day,
+      games: _games,
+      picks: _picks,
+      now: _now,
+      channelById: playlist.liveChannelById,
+      channels: SportsChannelMatcher.matchChannels(playlist),
+    );
+    if (rows.isEmpty) return false;
+    final accepted = <String, List<ChannelMatch>>{};
+    for (final game in _games) {
+      final key = _gameKey(game);
+      if (_matchSession.wasCompleted(key)) continue;
+      final mapped = rows[key];
+      if (mapped == null || mapped.isEmpty) continue;
+      final rejected = _picks.rejectedKeysFor(game);
+      final filtered = mapped
+          .where((m) =>
+              !sportsChannelRejected(rejected, m.channel.id, m.programme) &&
+              playlist.isSearchedInSports(m.channel.playlistId))
+          .toList();
+      if (filtered.isNotEmpty) accepted[key] = filtered;
+    }
+    if (accepted.isEmpty) return false;
+    final applied = _matchSession.apply(
+        accepted, _matchSession.identities, playlist.liveRevision, _now,
+        complete: true);
+    if (applied) _matchSession.markRechecksDue();
+    return applied;
+  }
+
+  Future<void> _saveSharedBoardMap() async {
+    if (_games.isEmpty || _matchSession.completedCount == 0) return;
+    await SportsBoardSync.write(_storage,
+        day: _day,
+        games: _games,
+        matches: _matches,
+        picks: _picks,
+        now: _now);
   }
 
   List<SportsGame> _gameData = const [];
@@ -866,7 +1090,15 @@ class _SportsScreenState extends State<SportsScreen>
     // Windows: the hero plays through DesktopMiniPlayer, not PlaybackService.
 
     _storage = context.read<StorageService>();
-    _matcher = SportsChannelMatcher.shared(context.read<EpgService>());
+    final epg = context.read<EpgService>();
+    _matcher = SportsChannelMatcher.shared(epg);
+    _guideService = epg;
+    _guideChangeRevisionAtOpen = epg.changeRevision;
+    _seenGuideUpdatedAt = _storage.getEpgLastUpdated();
+    epg.addListener(_onGuideServiceChanged);
+    _playlistService = context.read<PlaylistManager>();
+    _playlistService!.addListener(_onPlaylistServiceChanged);
+    _screenOpen.start();
     _picks = SportsChannelPicks.load(_storage);
     _picksSource = _storage.getSportsChannelPicks();
     _follows = SportsFollows.load(_storage);
@@ -896,7 +1128,8 @@ class _SportsScreenState extends State<SportsScreen>
     _timeFilter = SportsTimeFilter.values.firstWhere(
         (v) => v.name == _storage.getSportsTimeFilter(),
         orElse: () => SportsTimeFilter.liveAndSoon);
-    _restoreRecentMatches();
+    final memoryHit = _restoreRecentMatches();
+    if (!memoryHit) _boardRestore = _restoreDiskBoard();
     // Keep near-start coverage visible while preserving confidence labels.
     unawaited(_load());
     _ensureInitialFocus();
@@ -1013,6 +1246,7 @@ class _SportsScreenState extends State<SportsScreen>
         _sportFilter = null;
       }
     });
+    _clearDiskIfKeyChanged();
     if (preferredChanged) {
       _indexedPlaylistRevision = -1;
       _releaseBrowse();
@@ -1058,6 +1292,8 @@ class _SportsScreenState extends State<SportsScreen>
           'IPTV_SPORTS leave events=${_games.length} guide=${_guideGames.length} checked=${_checkedGames.length} matching=$_matching');
     }
     appRouteObserver.unsubscribe(this);
+    _guideService?.removeListener(_onGuideServiceChanged);
+    _playlistService?.removeListener(_onPlaylistServiceChanged);
     SportsService.preferencesRevision
         .removeListener(_onHouseholdSportsChanged);
     FocusManager.instance.removeHighlightModeListener(_tabFocusModeChanged);
@@ -1342,21 +1578,32 @@ class _SportsScreenState extends State<SportsScreen>
       return;
     }
     await _startupReady();
+    final boardRestore = _boardRestore;
+    if (boardRestore != null) await boardRestore;
     // The wait can outlive the screen or its scope; nothing may run after it.
     if (!mounted || !_events || _sportsPanelOpen) return;
     final scope = _matchScope;
     _syncMatchInputs();
+    final sharedApplied =
+        _applySharedBoardMapping(context.read<PlaylistManager>());
+    if (sharedApplied) setState(() {});
     return _matchWork.request(() async {
       if (!_currentMatchScope(scope)) return;
       final signature = _matchingSignature(scope);
+      if (sharedApplied) _lastMatchSignature = signature;
       if (signature == _lastMatchSignature &&
           _checkedGames.length == _games.length) {
         return;
       }
       // Known answers past their horizon are refreshed without touching the
       // board: same inputs, every event already has a result. Only new evidence
-      // or a new event is worth a spinner and a status label.
-      final dueOnly = signature == _lastMatchSignature &&
+      // or a new event is worth a spinner and a status label. The same applies
+      // to a disk restore when guide init only advances its runtime revision.
+      final restoredSilent = _restoredRecheckPending &&
+          _restoredPlaylistRevision == context.read<PlaylistManager>().liveRevision &&
+          _sameInstant(
+              _storage.getEpgLastUpdated(), _restoredDiscoveryGuideUpdatedAt);
+      final dueOnly = (signature == _lastMatchSignature || restoredSilent) &&
           _matchSession.hasDueRechecks &&
           !_games.any((g) => !_matchSession.wasCompleted(_gameKey(g)));
       try {
@@ -1367,20 +1614,8 @@ class _SportsScreenState extends State<SportsScreen>
             await _matchVisibleGames(scope, silent: dueOnly);
         // Record completed work even if a score poll queued a follow-up. The
         // follow-up compares actual evidence inputs and usually becomes a no-op.
-        if (completedSignature != null &&
-            _currentMatchScope(scope) &&
-            !_matching) {
-          _lastMatchSignature = completedSignature;
-          SportsBrowseCache.shared.save(_browseCacheKey, _matchSession,
-              _guideGames, completedSignature, _now,
-              games: _games,
-              guideDiscovery: _completedGuideDiscovery,
-              guideDiscoveryUntil: _guideDiscoveryUntil,
-              guideVersion: _guideVersion);
-          if (const bool.fromEnvironment('IPTV_PROFILE_SPORTS')) {
-            debugPrint(
-                'IPTV_SPORTS saved events=${_games.length} guide=${_guideGames.length} checked=${_checkedGames.length} version=$_guideVersion');
-          }
+        if (completedSignature != null) {
+          _saveCompletedBoard(scope, completedSignature);
         }
       } catch (_) {
         if (!_currentMatchScope(scope)) return;
@@ -1403,15 +1638,32 @@ class _SportsScreenState extends State<SportsScreen>
       DateTime? validUntil}) {
     if (!_currentMatchScope(scope)) return false;
     final playlist = context.read<PlaylistManager>();
-    if (playlist.liveRevision != revision || _guideVersion != guideVersion) {
+    final versionChanged = _guideVersion != guideVersion;
+    // EpgService.init publishes its first revision after the startup preload.
+    // A discovery that started before it can complete with the previous
+    // runtime revision while the persisted guide has not changed. Accept that
+    // completion instead of discarding the whole guide scan. A real refresh
+    // changes the stored timestamp and is handled by _onGuideServiceChanged.
+    final startedBeforeInit =
+        guideVersion is (int, int) && guideVersion.$1 == 0 &&
+            _guideChangeRevisionAtOpen == 0 &&
+            _guideVersion is (int, int) && (_guideVersion as (int, int)).$1 > 0 &&
+            _sameInstant(_storage.getEpgLastUpdated(), _seenGuideUpdatedAt);
+    if (playlist.liveRevision != revision ||
+        (versionChanged && !(complete && startedBeforeInit))) {
       unawaited(_rematch());
       return false;
     }
-    final completed = complete ? (revision, guideVersion) : null;
+    final completed = complete ? (revision, _guideVersion) : null;
     if (!complete || completed != _completedGuideDiscovery) {
       _guideDiscoveryUntil = null;
     }
     _completedGuideDiscovery = completed;
+    _completedDiscoveryRevision = complete ? revision : null;
+    if (complete) {
+      _discoveryRestoredFromDisk = false;
+      _restoredDiscoveryGuideUpdatedAt = null;
+    }
     if (complete && validUntil != null) _guideDiscoveryUntil = validUntil;
     // A refresh may discover existing cards in a different order. Retain
     // still-current coverage until the complete scan can confirm removals.
@@ -1456,6 +1708,81 @@ class _SportsScreenState extends State<SportsScreen>
     return true;
   }
 
+  void _saveCompletedBoard(String scope, Object signature) {
+    if (!_currentMatchScope(scope) || _matching) return;
+    _lastMatchSignature = signature;
+    _restoredRecheckPending = false;
+    final diskKey = _diskBoardKey();
+    _seenDiskKey = diskKey;
+    SportsBrowseCache.shared.save(
+        _browseCacheKey, _matchSession, _guideGames, signature, _now,
+        games: _games,
+        guideDiscovery: _guideDiscoveryMarker(),
+        guideDiscoveryUntil: _guideDiscoveryUntil,
+        guideVersion: _guideVersion,
+        diskKey: diskKey);
+    unawaited(_saveSharedBoardMap());
+    if (const bool.fromEnvironment('IPTV_PROFILE_SPORTS')) {
+      debugPrint(
+          'IPTV_SPORTS saved events=${_games.length} guide=${_guideGames.length} checked=${_checkedGames.length} version=$_guideVersion discovery=${_guideDiscoveryMarker() != null} until=${_guideDiscoveryUntil?.toIso8601String()}');
+    }
+  }
+
+  void _scheduleGuideEnrichment(
+      String scope, int revision, Object guideVersion) {
+    Future<void>.delayed(Duration.zero, () {
+      if (!mounted || !_currentMatchScope(scope)) return;
+      unawaited(_enrichGuideInBackground(scope, revision, guideVersion));
+    });
+  }
+
+  /// Let guide discovery finish after a channel-name board is already complete.
+  /// It never blocks the first pass: new guide-only cards trigger one follow-up
+  /// match, and a clean scan refreshes the saved discovery window.
+  Future<void> _enrichGuideInBackground(
+      String scope, int revision, Object guideVersion) async {
+    if (!mounted || !_currentMatchScope(scope)) return;
+    var completed = false;
+    try {
+      final discovered = await _matcher.discoverGuideEvents(
+          onProgress: (update) {
+        if (!mounted || !_currentMatchScope(scope)) return;
+        final accepted = _publishGuideDiscovery(update.games,
+            scope: scope,
+            revision: revision,
+            guideVersion:
+                sportsGuideEvidenceVersion(update.evidenceVersion) ??
+                    guideVersion,
+            matches: update.matches,
+            complete: update.complete,
+            validUntil: update.validUntil);
+        if (accepted && update.complete) completed = true;
+      });
+      if (!completed && mounted && _currentMatchScope(scope)) {
+        // Cached or non-streaming discovery still updates coverage; without a
+        // complete update it does not establish a discovery window.
+        _publishGuideDiscovery(discovered,
+            scope: scope,
+            revision: revision,
+            guideVersion: guideVersion,
+            complete: false);
+      }
+    } catch (_) {
+      return;
+    }
+    if (!mounted || !_currentMatchScope(scope)) return;
+    _syncMatchInputs();
+    final signature = _matchingSignature(scope);
+    if (!_matching &&
+        signature == _lastMatchSignature &&
+        _games.isNotEmpty &&
+        _games.every((g) => _checkedGames.contains(_gameKey(g)))) {
+      _saveCompletedBoard(scope, signature);
+      return;
+    }
+    unawaited(_rematch(null, 'Auto · guide'));
+  }
+
   /// [silent] marks a refresh of results that only aged out. It runs the same
   /// matching work but publishes no progress, so nothing on screen changes
   /// (see [_pending]): no spinner, no "Channels: … events left", no card
@@ -1482,6 +1809,15 @@ class _SportsScreenState extends State<SportsScreen>
       if (_currentMatchScope(scope)) _channelActivity.value = update;
     }
 
+    // A restored or already completed guide discovery needs no new scan. The
+    // background recheck only validates fixture matches; a changed guide or
+    // an expired discovery window brings the scan back below.
+    final discoveryAtPrepare = _dayOffset == 0 &&
+        (_restoredDiscoveryStillCurrent() ||
+            (_completedGuideDiscovery ==
+                    (playlist.liveRevision, _guideVersion) &&
+                _guideDiscoveryUntil != null &&
+                _now.isBefore(_guideDiscoveryUntil!)));
     var preparedPlaylist = false;
     if (_indexedPlaylistRevision != playlist.liveRevision) {
       status(const SportsWorkProgress(SportsWorkStage.channels));
@@ -1490,7 +1826,7 @@ class _SportsScreenState extends State<SportsScreen>
       final revision = playlist.liveRevision;
       await _matcher.prepare(_matchChannels(playlist),
           onStatus: status,
-          onGuideProgress: _dayOffset != 0
+          onGuideProgress: discoveryAtPrepare
               ? null
               : (update) {
                   if (!mounted) return;
@@ -1510,15 +1846,15 @@ class _SportsScreenState extends State<SportsScreen>
     }
     if (!_currentMatchScope(scope)) return null;
     if (preparedPlaylist) _loadExtras(_day);
-    // Broadcaster/name hints can be offered while the initial guide is still
-    // loading. Never downgrade a previously completed match or mark this check
-    // complete; the full scorer must still validate the current program.
+    // Channel names often carry the matchup. Match them as soon as the
+    // channel index is ready, before the guide snapshot, discovery scan or
+    // title queries. Name, team-feed and pick rows are complete answers;
+    // broadcaster/category hints stay provisional for the guide pass below.
     _syncMatchInputs();
     final earlyGames = _games
         .where((g) =>
-            SportsChannelMatcher.isReadyToWatch(g, _now) &&
             (_matches[_gameKey(g)]?.isEmpty ?? true) &&
-            // A saved pick already answers this card; broadcaster hints can
+            // A saved pick already answers this card; name matching can
             // neither improve it nor outrank it.
             !_answeredByPick(playlist, g) &&
             !g.isGuideEvent)
@@ -1527,19 +1863,23 @@ class _SportsScreenState extends State<SportsScreen>
       final revision = playlist.liveRevision;
       final identities = _matchSession.identities;
       final guideVersion = _guideVersion;
-      void publishHints(Map<String, List<ChannelMatch>> rows) {
+      bool guideFree(ChannelMatch match) =>
+          match.isConfident &&
+          (match.reason == MatchReason.name ||
+              match.reason == MatchReason.teamFeed ||
+              match.reason == MatchReason.pick);
+      Map<String, List<ChannelMatch>> prepareEarly(
+          Map<String, List<ChannelMatch>> rows,
+          {required bool complete}) {
         final early = automaticSportsMatches(rows, playlist);
-        if (!_currentMatchScope(scope) ||
-            revision != playlist.liveRevision ||
-            guideVersion != _guideVersion) {
-          return;
-        }
-        final provisional = {
+        return {
           for (final entry in early.entries)
             if (entry.value.isNotEmpty)
               entry.key: [
                 for (final match in entry.value)
-                  if (match.reason == MatchReason.pick || !match.isConfident)
+                  if ((complete && guideFree(match)) ||
+                      match.reason == MatchReason.pick ||
+                      !match.isConfident)
                     match
                   else
                     ChannelMatch(match.channel, MatchReason.league, 300,
@@ -1548,25 +1888,87 @@ class _SportsScreenState extends State<SportsScreen>
                         supportingBroadcasts: match.supportingBroadcasts)
               ]
         };
-        if (_matchSession.apply(provisional, identities, revision, _now,
-            complete: false)) {
+      }
+
+      void publishNameMatches(Map<String, List<ChannelMatch>> rows,
+          {required bool complete}) {
+        if (!_currentMatchScope(scope) ||
+            revision != playlist.liveRevision ||
+            guideVersion != _guideVersion) {
+          return;
+        }
+        final check = prepareEarly(rows, complete: complete);
+        var changed = false;
+        if (!complete) {
+          changed = _matchSession.apply(check, identities, revision, _now,
+              complete: false);
+        } else {
+          final ready = {
+            for (final entry in check.entries)
+              if (entry.value.any(guideFree)) entry.key: entry.value
+          };
+          if (ready.isNotEmpty) {
+            changed = _matchSession.apply(ready, identities, revision, _now,
+                    complete: true) ||
+                changed;
+          }
+          final remaining = {
+            for (final entry in check.entries)
+              if (!ready.containsKey(entry.key)) entry.key: entry.value
+          };
+          if (remaining.isNotEmpty) {
+            changed = _matchSession.apply(
+                    remaining, identities, revision, _now,
+                    complete: false) ||
+                changed;
+          }
+        }
+        if (changed) {
           setState(() {});
           if (audit != null) {
             debugPrint(
-                'IPTV_SPORTS early_published events=${provisional.length} ms=${audit.elapsedMilliseconds}');
+                'IPTV_SPORTS early_published events=${check.length} checked=${_checkedGames.length}/${_games.length} ms=${audit.elapsedMilliseconds}');
           }
         }
       }
 
-      // Jump the startup warm-up: this pass is what names the games being
-      // played right now, and the warm-up's snapshot is not needed for it.
+      // Jump the startup warm-up: a name match needs no guide snapshot.
       final early = await _matcher.matchDay(earlyGames, _picks,
           interactive: true,
           includeGuide: false,
           includePossible: true,
-          onProgress: publishHints);
+          onProgress: (rows) => publishNameMatches(rows, complete: false));
       if (!_currentMatchScope(scope)) return null;
-      publishHints(early);
+      publishNameMatches(early, complete: true);
+    }
+    _syncMatchInputs();
+    if (_indexedPlaylistRevision != playlist.liveRevision) {
+      unawaited(_rematch());
+      return null;
+    }
+    if (_games.isNotEmpty &&
+        _games.every((g) => _checkedGames.contains(_gameKey(g)))) {
+      // Channel names (or user mappings) answer every fixture. Skip guide
+      // setup and title queries now; discovery for today still runs in the
+      // background so guide-only cards can join the board and be saved.
+      final revision = playlist.liveRevision;
+      final guideVersion = _guideVersion;
+      if (_dayOffset == 0 &&
+          (_guideDiscoveryMarker() != (revision, guideVersion) ||
+              !_now.isBefore(_guideDiscoveryUntil ?? _now))) {
+        _scheduleGuideEnrichment(scope, revision, guideVersion);
+      }
+      if (audit != null) {
+        debugPrint('IPTV_SPORTS name_pass_done events=${_games.length} '
+            'checked=${_checkedGames.length}/${_games.length} '
+            'ms=${audit.elapsedMilliseconds}');
+      }
+      setState(() {
+        _matching = false;
+        _channelActivity.value = null;
+        _channelError = null;
+      });
+      return _matchingSignature(scope);
     }
 
     await _matcher.primeGuide(onStatus: status);
@@ -1580,7 +1982,7 @@ class _SportsScreenState extends State<SportsScreen>
     final revision = playlist.liveRevision;
     final guideVersion = _guideVersion;
     var discoveryPending = _dayOffset == 0 &&
-        (_completedGuideDiscovery != (revision, guideVersion) ||
+        (_guideDiscoveryMarker() != (revision, guideVersion) ||
             !_now.isBefore(_guideDiscoveryUntil ?? _now));
     bool publishDiscovery(List<SportsGame> discovered,
         {Map<String, List<ChannelMatch>> matches = const {},
@@ -1721,7 +2123,7 @@ class _SportsScreenState extends State<SportsScreen>
             SportsBrowseCache.shared.save(
                 _browseCacheKey, _matchSession, _guideGames, null, now,
                 games: _games,
-                guideDiscovery: _completedGuideDiscovery,
+                guideDiscovery: _guideDiscoveryMarker(),
                 guideDiscoveryUntil: _guideDiscoveryUntil,
                 guideVersion: _guideVersion);
             _lastProgressSnapshot = now;
@@ -1770,9 +2172,10 @@ class _SportsScreenState extends State<SportsScreen>
                 SportsBrowseCache.shared.save(
                     _browseCacheKey, _matchSession, _guideGames, null, _now,
                     games: _games,
-                    guideDiscovery: _completedGuideDiscovery,
-                    guideDiscoveryUntil: _guideDiscoveryUntil,
-                    guideVersion: _guideVersion);
+                    guideDiscovery: _guideDiscoveryMarker(),
+                                    guideDiscoveryUntil: _guideDiscoveryUntil,
+                guideVersion: _guideVersion);
+                unawaited(_saveSharedBoardMap());
                 setState(() {});
               }
             }
@@ -3807,6 +4210,7 @@ class _SportsScreenState extends State<SportsScreen>
       _indexedPlaylistRevision = -1;
       _matchSession = SportsMatchSession();
     });
+    _clearDiskIfKeyChanged();
     await _storage.setSportsPreferredPlaylistId(id);
     _releaseBrowse();
     if (mounted) unawaited(_load());
@@ -3941,6 +4345,7 @@ class _SportsScreenState extends State<SportsScreen>
             _sportFilter = null;
           }
         });
+        _clearDiskIfKeyChanged();
         await _storage.setSportsOnlineExtras(_onlineExtras);
         if (mounted) unawaited(_load());
     }
