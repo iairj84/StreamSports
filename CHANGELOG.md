@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.203 — 18 December 2026
+
+- The Sports Hub board and its guide coverage now restore from disk on a cold open in about 240 ms after the screen opens, then recheck in the background instead of running the full guide scan again.
+- The saved Sports board is cleared on guide refresh, playlist or day changes, and its expired guide coverage and ended events are pruned on restore.
+- Completed per-day Sports Hub channel mappings now follow household sync, so a phone can preload the board and a TV shows those channels at once before its background recheck.
+- Sports Hub now matches fixtures by channel name as soon as the channel list is ready, so cards can show their channel without waiting for the guide; the guide fills in the remaining cards and adds guide-only events for today in the background.
+
 ## 0.2.202 — 17 December 2026
 
 - Guide preload now reads each channel's current and next programme in one pass, and guide refreshes write rows in larger SQLite batches, so large guides start and update faster.
