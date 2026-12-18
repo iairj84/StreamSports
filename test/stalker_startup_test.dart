@@ -55,8 +55,22 @@ class _Guide extends EpgDatabase {
   }
 
   @override
+  Future<Set<String>> insertBatchTrackingChanges(
+      List<EpgRow> rows, String source, int gen) async {
+    await insertBatch(rows, source, gen);
+    return const {};
+  }
+
+  @override
   Future<void> deleteStaleFromSource(String source, int gen) async {
     deleted.add(source);
+  }
+
+  @override
+  Future<Set<String>> deleteStaleFromSourceTrackingChanges(
+      String source, int gen) async {
+    await deleteStaleFromSource(source, gen);
+    return const {};
   }
 
   @override

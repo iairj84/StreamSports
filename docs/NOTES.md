@@ -1,5 +1,77 @@
 # Design notes
 
+## Guide refresh rechecks only affected Sports cards
+
+A guide refresh used to clear the completed state of every Sports card and
+batch the whole board again. `EpgService` now records the normalized channels
+whose guide evidence changed for each guide version. A guide refresh compares
+inserted rows with the stored rows and includes channels whose later
+programmes or removed listings changed, not only now/next; the periodic
+now/next reload records channels whose current or next title or timing
+changed; the batched full-row load records channels whose current or next
+evidence changed. A refresh that changes only later rows clears the full-row
+cache and bumps its epoch, so mounted timeline rows reload them. Initial load,
+clear cache and any untracked
+`notifyListeners()` record a null set, which still invalidates every card;
+an unknown or trimmed starting version also returns null. The screen keeps the
+guide version last passed to the match session and asks for the channels that
+changed since then; multiple guide versions since the last sync accumulate
+into one changed set.
+
+`SportsMatchSession.updateInputs` marks a completed card stale only when a
+changed channel can affect it: guide-derived cards and empty checks are always
+due; a pick-only card is untouched; any other card is due when one of its
+non-pick rows or bound guide programmes uses a changed channel. Unaffected
+cards keep their published rows and completed state, with their evidence
+version advanced, so the next pass batches only the stale cards. Hidden
+retained cards are validated the same way, so an unaffected hidden answer
+survives a targeted delta. A full invalidation (null delta) marks every
+completed card stale, and a later targeted delta cannot promote a card that
+was not rechecked against the intermediate version. A targeted recheck runs
+silently while all cards keep a completed answer; no board-wide updating
+state appears, and the status line counts completed answers (including stale
+ones) so a rebuild during the pass still reads checked. Trade-off: every card on an unchanged channel stays checked
+even if a different changed channel would now give a better guide match; its
+normal horizon or a later refresh rechecks it. Tests: `a guide delta rechecks
+only cards its changed channels affect`, `a guide change without channel
+detail still invalidates every card`, `a targeted guide delta keeps unaffected
+hidden retained cards`, `a targeted guide delta drops an affected hidden
+retained card`, `guide deltas name changed channels and fall back for
+unknown changes`, `a later programme change notifies and names its channel`,
+`multiple guide deltas accumulate between syncs`, `refresh row tracking
+reports inserted, changed and deleted channels`, and `a guide delta rechecks
+only cards on changed guide channels`.
+
+## Guide-only events on the TV
+
+Events filters discovered guide-only cards to the leagues in `_eventLeagues`,
+so events from guide leagues that a viewer hid or did not select (or outside a
+favourites filter) stay saved in guide coverage but off the board. That is the
+league filter working as intended, and explains why 45 saved guide events
+could leave the 21-event TV board unchanged when those competitions were not
+shown. Checked on the `vinoteca-test` emulator with a two-channel playlist,
+`sports_leagues = ['nhl', 'guide.badminton']` and every other automatic guide
+league hidden. The seeded guide had `Live Badminton World Tour` on Badminton
+Court. Opening Sports logged `scores=done events=8`, then `saved events=9
+guide=1 checked=9`, and the Events screenshot showed the Badminton guide card
+with `Watch · Badminton Court` and `Channels: checked`. No code change was
+needed for the filter; `a name-answered board still adds a guide-only event in
+the background` covers the same path in tests.
+
+Checked again on the living-room TV (`onn_4K_Pro_Streaming_Device`, Android
+14, app 0.2.203). Its league picker read `261 leagues · 7 shown`: American
+football `2 of 12 shown` (NFL and College Football), Basketball `3 of 19
+shown`, Baseball listed MLB as shown, and Golf `1 of 6 shown` (PGA Tour).
+Hockey showed `0 of 11 shown`, Football/Soccer `0 of 98`, Tennis `0 of 2` and
+MMA & Muay Thai `0 of 5`. Every guide league inspected in the picker read
+`Hidden · TV guide`, including the EuroLeague, EuroCup, FIBA 3x3, CFL, NPB,
+KBO, CPBL, Asian baseball, WWE, AEW and TNA rows. A `coverage` search returned
+39 guide rows; every one scrolled past was hidden. The Events board showed
+score cards from the shown leagues (College Football, NBA) with `Events:
+loaded` and `Channels: checked`. The TV is not debuggable and adb cannot run
+as root, so its stored league ids and release-build `events=21 guide=45` log
+could not be read directly; the picker UI is the evidence.
+
 ## Sports Hub answers channel-name matchups before the guide
 
 Most event channels name the matchup in their channel name. The Sports Hub
@@ -14,9 +86,10 @@ When every fixture on the board has an answer, the pass finishes without
 starting guide setup or waiting for discovery. Otherwise the guide pass runs
 only for the cards that still need it; name-answered cards are not batched
 again, while the guide still adds guide-only events for today in the
-background and improves the remaining cards. Guide refreshes invalidate
-completed evidence as before, so a later pass can validate or replace name
-answers.
+background and improves the remaining cards. Guide refreshes recheck only
+cards whose guide channels changed (see the guide-delta note above), while an
+unknown change still invalidates every card, so a later pass can validate or
+replace name answers.
 
 Measured cold on the onn 4K Pro on 18 December 2026, using a temporary
 diagnostic profile build that cleared both the board file and the shared

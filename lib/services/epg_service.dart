@@ -137,7 +137,60 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
   void notifyListeners() {
     if (_disposed) return;
     _changeRevision++;
+    final version = (_changeRevision, _currentGuideRevision);
+    final pending = _pendingGuideChannels;
+    _recordGuideDelta(version, _pendingGuideFull ? null : pending);
+    _pendingGuideFull = false;
+    _pendingGuideChannels = null;
     super.notifyListeners();
+  }
+
+  // Recent evidence changes by guide version, so the Sports board can recheck
+  // only cards whose channels changed. A null set means full invalidation:
+  // initial load, clear, or a notify that did not come from a tracked edit.
+  final Map<(int, int), Set<String>?> _guideDeltas = {};
+  Set<String>? _pendingGuideChannels;
+  bool _pendingGuideFull = false;
+
+  void _queueGuideChannels(Iterable<String> channels) {
+    if (_pendingGuideFull) return;
+    for (final id in channels) {
+      final key = normalizeEpgId(id);
+      if (key.isNotEmpty) (_pendingGuideChannels ??= <String>{}).add(key);
+    }
+  }
+
+  void _recordGuideDelta((int, int) version, Set<String>? channels) {
+    _guideDeltas[version] =
+        channels == null ? null : Set<String>.unmodifiable(channels);
+    while (_guideDeltas.length > 32) {
+      _guideDeltas.remove(_guideDeltas.keys.first);
+    }
+  }
+
+  /// Guide channels whose evidence changed since [from]. Returns an empty set
+  /// when nothing changed, null when the change cannot be narrowed (unknown
+  /// version, initial load, clear, or an external notify).
+  Set<String>? guideChannelsChangedSince(Object? from) {
+    final to = (_changeRevision, _currentGuideRevision);
+    if (from == to) return const <String>{};
+    if (from is! (int, int)) return null;
+    if (from.$1 > to.$1 || (from.$1 == to.$1 && from.$2 > to.$2)) {
+      return null;
+    }
+    if (!_guideDeltas.containsKey(from)) return null;
+    final changed = <String>{};
+    for (final entry in _guideDeltas.entries) {
+      final key = entry.key;
+      if (key.$1 < from.$1 || (key.$1 == from.$1 && key.$2 <= from.$2)) {
+        continue;
+      }
+      if (key.$1 > to.$1 || (key.$1 == to.$1 && key.$2 > to.$2)) continue;
+      final channels = entry.value;
+      if (channels == null) return null;
+      changed.addAll(channels);
+    }
+    return changed;
   }
 
   // Starting a download or clearing its error changes status, not guide
@@ -362,6 +415,13 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
       // and every listener's matching work — alone.
       return false;
     }
+    if (initial) {
+      _pendingGuideFull = true;
+      _pendingGuideChannels = null;
+    } else {
+      final changed = _changedSoonChannels(_soon, converted, now);
+      if (changed.isNotEmpty) _queueGuideChannels(changed);
+    }
     _soon = converted;
     _withData = withData;
     // Early visible rows came from this same database. Retain them and their
@@ -371,6 +431,26 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
       _cacheEpoch++;
     }
     return true;
+  }
+
+  /// Normalized channel ids whose current or next programme evidence differs
+  /// between two now/next snapshots.
+  Set<String> _changedSoonChannels(Map<String, List<EpgProgram>> before,
+      Map<String, List<EpgProgram>> after, DateTime now) {
+    Object? evidence(EpgProgram? p) => p == null
+        ? null
+        : (p.title, p.start.millisecondsSinceEpoch, p.stop.millisecondsSinceEpoch);
+    final changed = <String>{};
+    for (final id in {...before.keys, ...after.keys}) {
+      final a = before[id] ?? const <EpgProgram>[];
+      final b = after[id] ?? const <EpgProgram>[];
+      if (evidence(programmeAt(a, now)) != evidence(programmeAt(b, now)) ||
+          evidence(nextProgrammeAfter(a, now)) !=
+              evidence(nextProgrammeAfter(b, now))) {
+        changed.add(normalizeEpgId(id));
+      }
+    }
+    return changed;
   }
 
   /// (Re)starts auto-refresh every [minutes], refreshing every source
@@ -543,6 +623,7 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
     isLoading = true;
     refreshStatus = _refreshStatusStart;
     var evidenceChanged = false;
+    final changedGuideChannels = <String>{};
     _notifyStatus();
     var anySucceeded = false;
     try {
@@ -552,7 +633,8 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
         final count = await _refreshOne(source.url,
             knownChannelIds: source.knownChannelIds,
             knownChannelNames: source.knownChannelNames,
-            headers: source.headers);
+            headers: source.headers,
+            changedChannels: changedGuideChannels);
         if (count != null) anySucceeded = true;
         _recordSourceOutcome(source.url, ok: count != null);
         if (error != null) failures.add(error!);
@@ -568,14 +650,15 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
           final gen = DateTime.now().microsecondsSinceEpoch;
           final sourceId = 'stalker:${source.id}';
           for (var start = 0; start < rows.length; start += 512) {
-            await _db.insertBatch(
+            changedGuideChannels.addAll(await _db.insertBatchTrackingChanges(
                 rows.sublist(start, (start + 512).clamp(0, rows.length)),
                 sourceId,
-                gen);
+                gen));
             if (_disposed) return;
             await Future<void>.delayed(Duration.zero);
           }
-          await _db.deleteStaleFromSource(sourceId, gen);
+          changedGuideChannels.addAll(
+              await _db.deleteStaleFromSourceTrackingChanges(sourceId, gen));
           anySucceeded = true;
         } catch (_) {
           failures.add(
@@ -600,7 +683,8 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
         final count = await _refreshOne(source.url,
             knownChannelIds: source.knownChannelIds,
             knownChannelNames: source.knownChannelNames,
-            headers: source.headers);
+            headers: source.headers,
+            changedChannels: changedGuideChannels);
         if (count != null) anySucceeded = true;
         if (error != null) failures.add(error!);
       }
@@ -632,6 +716,16 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
       // reload and UI rebuild have settled. Also prune stale titles then, not
       // on every cold launch.
       if (anySucceeded) warmSportsSearchSoon(pruneStale: true);
+      if (changedGuideChannels.isNotEmpty) {
+        _queueGuideChannels(changedGuideChannels);
+        if (!evidenceChanged) {
+          // Later-only row changes leave now/next caches alone, so drop the
+          // full-row cache directly; mounted timeline rows reload it.
+          _full.clear();
+          _cacheEpoch++;
+        }
+        evidenceChanged = true;
+      }
       if (evidenceChanged) {
         notifyListeners();
       } else {
@@ -677,6 +771,8 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
     _preloadComplete = true;
     _pendingLoads.clear();
     _cacheEpoch++;
+    _pendingGuideFull = true;
+    _pendingGuideChannels = null;
     notifyListeners();
   }
 
@@ -695,7 +791,8 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
   Future<int?> _refreshOne(String url,
       {required Set<String> knownChannelIds,
       Set<String> knownChannelNames = const {},
-      Map<String, String> headers = const {}}) async {
+      Map<String, String> headers = const {},
+      Set<String>? changedChannels}) async {
     if (url.isEmpty) return null;
     final customNamespace = customGuideNamespace(url);
     final supplemental =
@@ -748,7 +845,10 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
             : customNamespace.isNotEmpty
                 ? customNamespace
                 : guideEnrichmentNamespace(url),
-        onRows: (rows) => _db.insertBatch(rows, url, gen),
+        onRows: (rows) async {
+          changedChannels?.addAll(
+              await _db.insertBatchTrackingChanges(rows, url, gen));
+        },
       );
       // First-seen wins on a duplicate id across sources — an arbitrary
       // but harmless tie-break; these are just display labels for a
@@ -765,7 +865,8 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
       // re-send (channel dropped, programme rescheduled) — never another
       // source's, which used to wrongly wipe a manual override pointing at
       // a different playlist's feed.
-      await _db.deleteStaleFromSource(url, gen);
+      changedChannels?.addAll(
+          await _db.deleteStaleFromSourceTrackingChanges(url, gen));
       if (supplemental) {
         await _storage.setGuideEnrichmentRequestedIds(url, knownChannelIds);
         await _storage.setGuideEnrichmentRefresh(url);
@@ -946,17 +1047,22 @@ class EpgService extends ChangeNotifier implements SportsMatchGuide {
       Object? evidence(EpgProgram? p) => p == null
           ? null
           : (p.title, p.description, p.start, p.stop, p.isLive);
-      var evidenceChanged = false;
+      final changed = <String>{};
       for (final id in ids) {
         final before = _cached(id) ?? const <EpgProgram>[];
         final after = programmes[id] ?? const <EpgProgram>[];
-        evidenceChanged |= evidence(programmeAt(before, now)) !=
+        if (evidence(programmeAt(before, now)) !=
                 evidence(programmeAt(after, now)) ||
             evidence(nextProgrammeAfter(before, now)) !=
-                evidence(nextProgrammeAfter(after, now));
+                evidence(nextProgrammeAfter(after, now))) {
+          changed.add(normalizeEpgId(id));
+        }
         _full[id] = after;
       }
-      if (evidenceChanged) _currentGuideRevision++;
+      if (changed.isNotEmpty) {
+        _currentGuideRevision++;
+        _recordGuideDelta((_changeRevision, _currentGuideRevision), changed);
+      }
       // Mounted rows inspect these IDs; unrelated channels keep their elements.
       lastLoadedGuideChannelIds = ids.toSet();
       guideRowsLoaded.value++;

@@ -23,6 +23,14 @@ class _Decisions extends _Picks implements SportsMatchRejections {
   Set<String> rejectedKeysFor(SportsGame game) => rejected;
 }
 
+class _EventPicks implements SportsMatchPicks {
+  _EventPicks(this.picks);
+  final Map<String, String> picks;
+  @override
+  String? channelIdFor(SportsGame game) =>
+      picks[SportsChannelPicks.eventKey(game)];
+}
+
 void main() {
   final now = DateTime.utc(2026, 10, 24, 10);
   final channel = Channel(
@@ -608,6 +616,195 @@ void main() {
     final copy = session.copy();
     expect(copy.identitiesRevision, session.identitiesRevision);
     expect(copy.identities, session.identities);
+  });
+  test('a guide delta rechecks only cards its changed channels affect', () {
+    final second = Channel(
+        id: 'two',
+        rawId: 'two',
+        playlistId: 'p',
+        name: 'Second feed',
+        group: 'Sport',
+        url: 'https://example.invalid');
+    final picked = Channel(
+        id: 'pick',
+        rawId: 'changed-pick',
+        playlistId: 'p',
+        name: 'Picked feed',
+        group: 'Sport',
+        url: 'https://example.invalid');
+    final guideFeed = Channel(
+        id: 'guide-feed',
+        rawId: 'four',
+        playlistId: 'p',
+        name: 'Guide feed',
+        group: 'Sport',
+        url: 'https://example.invalid');
+    final slotOne = EpgProgram(
+        channelId: 'one',
+        title: 'Everton vs Leeds',
+        start: now,
+        stop: now.add(const Duration(hours: 2)));
+    final slotGuide = EpgProgram(
+        channelId: 'four',
+        title: 'Guide fixture',
+        start: now,
+        stop: now.add(const Duration(hours: 2)));
+    final guideGame = SportsGame(
+      id: 'guide',
+      league: sportsLeagueById('eng.1')!.withGuideCard(),
+      start: now,
+      end: now.add(const Duration(hours: 2)),
+      state: GameState.live,
+      statusText: 'Live · guide',
+      source: 'Channel guide',
+      event: const SportsEventInfo(title: 'Guide fixture'),
+      guideProgrammes: [slotGuide],
+      home: const SportsTeam(
+          id: '', name: 'Guide', shortName: 'Guide', abbreviation: ''),
+      away: const SportsTeam(
+          id: '', name: 'Guide', shortName: 'Guide', abbreviation: ''),
+    );
+    final games = [
+      game(id: 'one', guide: [slotOne]),
+      game(id: 'two'),
+      game(id: 'pick'),
+      guideGame,
+      game(id: 'empty'),
+    ];
+    final picks = _EventPicks({'eng.1:pick': 'pick'});
+    final s = SportsMatchSession()
+      ..updateInputs(games, picks, 1, now, evidenceVersion: 1);
+    final results = <String, List<ChannelMatch>>{
+      'eng.1:one': [strong],
+      'eng.1:two': [ChannelMatch(second, MatchReason.name, 420)],
+      'eng.1:pick': [ChannelMatch(picked, MatchReason.pick, 1000)],
+      'eng.1:guide': [
+        ChannelMatch(guideFeed, MatchReason.guide, 500, programme: slotGuide),
+      ],
+      'eng.1:empty': const [],
+    };
+    expect(s.apply(results, s.identities, 1, now, complete: true), isTrue);
+    expect(s.checked, hasLength(5));
+    final secondBefore = s.matches['eng.1:two'];
+
+    // A changed guide channel affects the card checked on it, guide-derived
+    // cards and empty checks. The pick-only card and the card on an untouched
+    // channel keep their completed answers and published rows.
+    s.updateInputs(games, picks, 1, now,
+        evidenceVersion: 2,
+        changedGuideChannels: {'ONE', 'changed-pick'});
+    expect(s.checked, {'eng.1:two', 'eng.1:pick'});
+    expect(s.recheckingCount, 3);
+    expect(s.wasCompleted('eng.1:one'), isTrue);
+    expect(s.wasCompleted('eng.1:empty'), isTrue);
+    expect(s.matches['eng.1:one'], [strong]);
+    expect(s.matches['eng.1:two'], same(secondBefore));
+    expect(s.matches['eng.1:pick']!.single.reason, MatchReason.pick);
+  });
+  test('a guide change without channel detail still invalidates every card',
+      () {
+    final other = game(id: 'two');
+    final games = [game(), other];
+    session.updateInputs(games, _Picks(), 1, now, evidenceVersion: 1);
+    expect(
+        session.apply({
+          'eng.1:one': [strong],
+          'eng.1:two': [ChannelMatch(channel, MatchReason.name, 420)],
+        }, session.identities, 1, now, complete: true),
+        isTrue);
+    expect(session.checked, hasLength(2));
+    session.updateInputs(games, _Picks(), 1, now, evidenceVersion: 2);
+    expect(session.checked, isEmpty);
+    expect(session.recheckingCount, 2);
+    expect(session.wasCompleted('eng.1:one'), isTrue);
+    expect(session.wasCompleted('eng.1:two'), isTrue);
+    expect(session.matches, hasLength(2));
+
+    // A later targeted delta must not promote cards that were not rechecked
+    // after the full invalidation.
+    session.updateInputs(games, _Picks(), 1, now,
+        evidenceVersion: 3, changedGuideChannels: {'unrelated'});
+    expect(session.checked, isEmpty);
+    expect(session.recheckingCount, 2);
+  });
+  test('a targeted guide delta keeps unaffected hidden retained cards', () {
+    final other = game(id: 'two');
+    final games = [game(), other];
+    final picks = _Picks();
+    final s = SportsMatchSession()
+      ..updateInputs(games, picks, 1, now, evidenceVersion: 1);
+    final otherChannel = Channel(
+        id: 'two',
+        rawId: 'two',
+        playlistId: 'p',
+        name: 'Second feed',
+        group: 'Sport',
+        url: 'https://example.invalid');
+    expect(
+        s.apply({
+          'eng.1:one': [strong],
+          'eng.1:two': [ChannelMatch(otherChannel, MatchReason.name, 420)],
+        }, s.identities, 1, now, complete: true),
+        isTrue);
+    // Hide the second event: its answer lives only in the retained set.
+    s.updateInputs([game()], picks, 1, now, evidenceVersion: 1);
+    expect(s.matches.keys, ['eng.1:one']);
+    s.updateInputs(games, picks, 1, now,
+        evidenceVersion: 2, changedGuideChannels: {'one'});
+    expect(s.checked, {'eng.1:two'});
+    expect(s.recheckingCount, 1);
+    expect(s.matches.keys, containsAll(['eng.1:one', 'eng.1:two']));
+    expect(s.matches['eng.1:two']!.single.reason, MatchReason.name);
+  });
+  test('a targeted guide delta drops an affected hidden retained card', () {
+    final one = game(id: 'one'), two = game(id: 'two');
+    final games = [one, two];
+    final picks = _Picks();
+    final s = SportsMatchSession()
+      ..updateInputs(games, picks, 1, now, evidenceVersion: 1);
+    final otherChannel = Channel(
+        id: 'two',
+        rawId: 'two',
+        playlistId: 'p',
+        name: 'Second feed',
+        group: 'Sport',
+        url: 'https://example.invalid');
+    expect(
+        s.apply({
+          'eng.1:one': [strong],
+          'eng.1:two': [ChannelMatch(otherChannel, MatchReason.name, 420)],
+        }, s.identities, 1, now, complete: true),
+        isTrue);
+    // Hide the second event, then change its guide channel while hidden.
+    s.updateInputs([one], picks, 1, now, evidenceVersion: 1);
+    s.updateInputs([one], picks, 1, now,
+        evidenceVersion: 2, changedGuideChannels: {'two'});
+    expect(s.retainedEventCount, 0);
+    expect(s.checked, {'eng.1:one'});
+    // Showing it again leaves it without an answer to check.
+    s.updateInputs(games, picks, 1, now, evidenceVersion: 2);
+    expect(s.wasCompleted('eng.1:two'), isFalse);
+    expect(s.checked, {'eng.1:one'});
+  });
+  test('a changed programme channel id affects its match independently of epgId',
+      () {
+    final programme = EpgProgram(
+        channelId: 'feed-x',
+        title: 'Everton vs Leeds',
+        start: now,
+        stop: now.add(const Duration(hours: 2)));
+    final row = ChannelMatch(channel, MatchReason.guide, 500,
+        programme: programme);
+    final games = [game()];
+    final s = SportsMatchSession()
+      ..updateInputs(games, _Picks(), 1, now, evidenceVersion: 1);
+    expect(
+        s.apply({'eng.1:one': [row]}, s.identities, 1, now, complete: true),
+        isTrue);
+    s.updateInputs(games, _Picks(), 1, now,
+        evidenceVersion: 2, changedGuideChannels: {'FEED-X'});
+    expect(s.checked, isEmpty);
+    expect(s.recheckingCount, 1);
   });
   test('high-confidence matches stick past the five-minute horizon', () {
     complete([strong]);

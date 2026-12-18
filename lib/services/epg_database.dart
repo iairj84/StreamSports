@@ -679,6 +679,75 @@ class EpgDatabase {
     await batch.commit(noResult: true);
   }
 
+  static const _staleSourceWhere = 'source_url = ? AND gen <> ?';
+
+  /// Like [insertBatch], but also returns the stored channel ids whose row was
+  /// added or changed by this batch. Used after a guide refresh to invalidate
+  /// only Sports cards on channels with changed evidence.
+  Future<Set<String>> insertBatchTrackingChanges(
+      List<EpgRow> rows, String sourceUrl, int gen) async {
+    if (rows.isEmpty) return const {};
+    final db = await _database;
+    final ids = <String>{for (final r in rows) r.channelId}.toList();
+    var earliest = rows.first.startMs;
+    var latest = earliest;
+    for (final row in rows) {
+      if (row.startMs < earliest) earliest = row.startMs;
+      if (row.startMs > latest) latest = row.startMs;
+    }
+    final previous = <String, EpgRow>{};
+    const chunk = 400;
+    for (var i = 0; i < ids.length; i += chunk) {
+      final slice = ids.sublist(i, (i + chunk).clamp(0, ids.length));
+      final placeholders = List.filled(slice.length, '?').join(',');
+      final found = await db.rawQuery(
+        'SELECT channel_id, start, stop, title, descr, live FROM programme '
+        'WHERE channel_id IN ($placeholders) AND start >= ? AND start <= ?',
+        [...slice, earliest, latest],
+      );
+      for (final row in found) {
+        final id = row['channel_id'] as String;
+        final start = row['start'] as int;
+        previous['$id\u0000$start'] = (
+          channelId: id,
+          startMs: start,
+          stopMs: row['stop'] as int,
+          title: row['title'] as String,
+          description: row['descr'] as String?,
+          isLive: (row['live'] as int) != 0,
+        );
+      }
+    }
+    final changed = <String>{};
+    for (final row in rows) {
+      final old = previous['${row.channelId}\u0000${row.startMs}'];
+      if (old == null ||
+          old.stopMs != row.stopMs ||
+          old.title != row.title ||
+          old.description != row.description ||
+          old.isLive != row.isLive) {
+        changed.add(row.channelId);
+      }
+    }
+    await insertBatch(rows, sourceUrl, gen);
+    return changed;
+  }
+
+  /// Like [deleteStaleFromSource], but also returns the channel ids whose old
+  /// rows were dropped by this pass.
+  Future<Set<String>> deleteStaleFromSourceTrackingChanges(
+      String sourceUrl, int gen) async {
+    final db = await _database;
+    final found = await db.rawQuery(
+        'SELECT DISTINCT channel_id FROM programme WHERE $_staleSourceWhere',
+        [sourceUrl, gen]);
+    final changed = {
+      for (final row in found) row['channel_id'] as String,
+    };
+    await deleteStaleFromSource(sourceUrl, gen);
+    return changed;
+  }
+
   /// After a *successful* refresh of [sourceUrl]: drops every row that
   /// source wrote in an earlier refresh but didn't re-send this time
   /// (channel removed from the feed, programme rescheduled). Never touches
@@ -687,7 +756,7 @@ class EpgDatabase {
   Future<void> deleteStaleFromSource(String sourceUrl, int gen) async {
     final db = await _database;
     await db.delete('programme',
-        where: 'source_url = ? AND gen <> ?', whereArgs: [sourceUrl, gen]);
+        where: _staleSourceWhere, whereArgs: [sourceUrl, gen]);
   }
 
   /// Rolling-window trim: drops programmes that ended before [minStopMs].

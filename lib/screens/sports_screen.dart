@@ -207,6 +207,17 @@ class _SportsScreenState extends State<SportsScreen>
           if (_answeredByPick(context.read<PlaylistManager>(), game))
             _gameKey(game),
       };
+  /// Status-line count of answered cards, including stale answers being
+  /// silently refreshed and mapped cards, so a mid-pass rebuild never reports
+  /// "not all checked".
+  int get _answeredGameCount {
+    final playlist = context.read<PlaylistManager>();
+    return _games
+        .where((g) =>
+            _matchSession.wasCompleted(_gameKey(g)) ||
+            _answeredByPick(playlist, g))
+        .length;
+  }
   String? _channelError, _scoreError;
   final _scoreActivity = ValueNotifier<SportsWorkProgress?>(null);
   final _channelActivity = ValueNotifier<SportsWorkProgress?>(null);
@@ -553,6 +564,15 @@ class _SportsScreenState extends State<SportsScreen>
   }
 
   var _matchSession = SportsMatchSession();
+  /// Guide version last handed to [_matchSession], used to ask the guide which
+  /// channels changed since then instead of invalidating every card.
+  Object? _syncedGuideVersion;
+  bool _targetedGuideRecheck = false;
+  void _setMatchSession(SportsMatchSession session) {
+    _matchSession = session;
+    _syncedGuideVersion = null;
+    _targetedGuideRecheck = false;
+  }
   Object get _guideVersion {
     // Evidence revisions only: a refresh that changes nothing (same
     // programmes) must not invalidate coverage, even though lastUpdated
@@ -582,7 +602,7 @@ class _SportsScreenState extends State<SportsScreen>
           'IPTV_SPORTS restore hit=${cached != null} guide=$_guideVersion');
     }
     if (cached == null) return false;
-    _matchSession = cached.restoreSession(at: _now);
+    _setMatchSession(cached.restoreSession(at: _now));
     final playlistRevision = context.read<PlaylistManager>().liveRevision;
     // The channel index belongs to the playlist, not the guide. A guide refresh
     // leaves the catalogue it was built from usable, so the next pass rechecks
@@ -724,7 +744,7 @@ class _SportsScreenState extends State<SportsScreen>
       final guideGames = snapshot.guideGames;
       final boardGames = snapshot.boardGames;
       setState(() {
-        _matchSession = restored;
+        _setMatchSession(restored);
         // The worker has not been prepared in this process yet. Leave the
         // revision unset so the background pass rebuilds its index; restored
         // cards stay visible meanwhile.
@@ -826,9 +846,19 @@ class _SportsScreenState extends State<SportsScreen>
   }
 
   DateTime get _now => widget.clock?.call() ?? DateTime.now();
-  void _syncMatchInputs() => _matchSession.updateInputs(
-      _games, _picks, context.read<PlaylistManager>().liveRevision, _now,
-      evidenceVersion: _guideVersion);
+  void _syncMatchInputs() {
+    final guide = context.read<EpgService>();
+    final version = _guideVersion;
+    final previous = _syncedGuideVersion;
+    final versionChanged = previous != null && previous != version;
+    final changed =
+        versionChanged ? guide.guideChannelsChangedSince(previous) : null;
+    if (versionChanged) _targetedGuideRecheck = changed != null;
+    _syncedGuideVersion = version;
+    _matchSession.updateInputs(
+        _games, _picks, context.read<PlaylistManager>().liveRevision, _now,
+        evidenceVersion: version, changedGuideChannels: changed);
+  }
   Map<String, List<ChannelMatch>> get _matches => _matchSession.matches;
   final _matchWork = SportsMatchWork();
   Object? _lastMatchSignature;
@@ -1251,7 +1281,7 @@ class _SportsScreenState extends State<SportsScreen>
       _indexedPlaylistRevision = -1;
       _releaseBrowse();
     }
-    _matchSession = SportsMatchSession();
+    _setMatchSession(SportsMatchSession());
     _lastMatchSignature = null;
     _syncEventLeagueScope();
     unawaited(_rematch());
@@ -1593,6 +1623,7 @@ class _SportsScreenState extends State<SportsScreen>
       if (sharedApplied) _lastMatchSignature = signature;
       if (signature == _lastMatchSignature &&
           _checkedGames.length == _games.length) {
+        _targetedGuideRecheck = false;
         return;
       }
       // Known answers past their horizon are refreshed without touching the
@@ -1603,9 +1634,13 @@ class _SportsScreenState extends State<SportsScreen>
           _restoredPlaylistRevision == context.read<PlaylistManager>().liveRevision &&
           _sameInstant(
               _storage.getEpgLastUpdated(), _restoredDiscoveryGuideUpdatedAt);
-      final dueOnly = (signature == _lastMatchSignature || restoredSilent) &&
-          _matchSession.hasDueRechecks &&
+      final allCompleted =
           !_games.any((g) => !_matchSession.wasCompleted(_gameKey(g)));
+      final targetedSilent = _targetedGuideRecheck && allCompleted;
+      final dueOnly = targetedSilent ||
+          ((signature == _lastMatchSignature || restoredSilent) &&
+              _matchSession.hasDueRechecks &&
+              allCompleted);
       try {
         if (!_loading && !_matching && !dueOnly) {
           _activityReason.value = reason;
@@ -1616,6 +1651,7 @@ class _SportsScreenState extends State<SportsScreen>
         // follow-up compares actual evidence inputs and usually becomes a no-op.
         if (completedSignature != null) {
           _saveCompletedBoard(scope, completedSignature);
+          _targetedGuideRecheck = false;
         }
       } catch (_) {
         if (!_currentMatchScope(scope)) return;
@@ -4208,7 +4244,7 @@ class _SportsScreenState extends State<SportsScreen>
       _preferredPlaylistId = id;
       // Reindex and forget results scored against the old channel list.
       _indexedPlaylistRevision = -1;
-      _matchSession = SportsMatchSession();
+      _setMatchSession(SportsMatchSession());
     });
     _clearDiskIfKeyChanged();
     await _storage.setSportsPreferredPlaylistId(id);
@@ -4332,7 +4368,7 @@ class _SportsScreenState extends State<SportsScreen>
         await showTeamChannelMapping(context);
         if (!mounted) return;
         _picks = SportsChannelPicks.load(_storage);
-        _matchSession = SportsMatchSession();
+        _setMatchSession(SportsMatchSession());
         _lastMatchSignature = null;
         setState(() {});
         unawaited(_rematch());
@@ -4428,9 +4464,7 @@ class _SportsScreenState extends State<SportsScreen>
             // Completed answers, not the work left: during a silent refresh
             // `_checkedGames` shrinks for a moment and would otherwise report
             // "not all checked" without anything actually missing.
-            // Mapped cards are answered without a session check, so the
-            // progress line has to read the same answered set the plan does.
-            checkedCount: _checkedGames.length,
+            checkedCount: _answeredGameCount,
             error: _channelError ?? _scoreError,
             refreshButton: _buildScoreRefresh()),
       );

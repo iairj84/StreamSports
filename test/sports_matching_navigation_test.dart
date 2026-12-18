@@ -13,6 +13,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:nox_iptv/models/channel.dart';
 import 'package:nox_iptv/models/epg_program.dart';
 import 'package:nox_iptv/models/sports.dart';
+import 'package:nox_iptv/models/sports_progress.dart';
 import 'package:nox_iptv/screens/tv_home_screen.dart';
 import 'package:nox_iptv/screens/sports_screen.dart';
 import 'package:nox_iptv/services/app_preferences.dart';
@@ -29,6 +30,67 @@ import 'package:nox_iptv/utils/sports_calendar.dart';
 import 'package:nox_iptv/utils/route_observer.dart';
 import 'package:nox_iptv/utils/tv_theme.dart';
 import 'live_layout_test_support.dart';
+
+class _TwoLeagueScores extends LayoutPollingScores {
+  @override
+  Future<List<SportsGame>> gamesForDay(List<SportsLeague> leagues, DateTime day,
+          {void Function(List<SportsGame>)? onProgress,
+          bool forceRefresh = false,
+          void Function(SportsWorkProgress)? onStatus}) async =>
+      [
+        SportsGame(
+            id: 'hockey-game',
+            league: sportsLeagueById('nhl')!,
+            start: start,
+            state: GameState.live,
+            statusText: 'Live',
+            home: const SportsTeam(
+                id: 'bos',
+                name: 'Boston Bruins',
+                shortName: 'Bruins',
+                abbreviation: 'BOS',
+                score: '1'),
+            away: const SportsTeam(
+                id: 'tor',
+                name: 'Toronto Maple Leafs',
+                shortName: 'Maple Leafs',
+                abbreviation: 'TOR',
+                score: '0')),
+        SportsGame(
+            id: 'basket-game',
+            league: sportsLeagueById('nba')!,
+            start: start,
+            state: GameState.live,
+            statusText: 'Live',
+            home: const SportsTeam(
+                id: 'bos',
+                name: 'Boston Celtics',
+                shortName: 'Celtics',
+                abbreviation: 'BOS',
+                score: '10'),
+            away: const SportsTeam(
+                id: 'lal',
+                name: 'Los Angeles Lakers',
+                shortName: 'Lakers',
+                abbreviation: 'LAL',
+                score: '8')),
+      ];
+}
+
+class _DeltaGuide extends LayoutSlowGuide {
+  _DeltaGuide(super.storage);
+  final queries = <List<String>>[];
+  Set<String>? delta;
+  @override
+  Set<String>? guideChannelsChangedSince(Object? from) => delta;
+  @override
+  Future<List<EpgProgram>> findProgrammesByTitle(
+      DateTime from, DateTime to, List<String> terms,
+      {List<String>? channelIds}) {
+    queries.add(List.of(terms));
+    return super.findProgrammesByTitle(from, to, terms, channelIds: channelIds);
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -761,6 +823,148 @@ void main() {
         reason: 'a channel name that names both teams needs no guide query');
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
+    SportsChannelMatcher.disposeShared();
+    playback.dispose();
+    playlist.dispose();
+    epg.dispose();
+    prefs.dispose();
+  });
+
+  testWidgets('a guide delta rechecks only cards on changed guide channels',
+      (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    setLayoutPreferences({'sports_online_extras': false});
+    final storage = StorageService();
+    await storage.init();
+    await storage.setSportsAddedLeagues(['nhl', 'nba']);
+    await storage.setSportsLeagues(['nhl', 'nba']);
+    await storage.setSportsChannelFilter('possible');
+    final prefs = AppPreferences(storage);
+    await prefs.init();
+    prefs.isTelevision = true;
+    final playlist = LayoutPlaylist(storage, CatalogDatabase());
+    playlist.fixtureChannels
+      ..clear()
+      ..addAll([
+        Channel(
+            id: 'demo::one',
+            rawId: 'one',
+            playlistId: 'demo',
+            name: 'Sports Channel 1',
+            group: 'Sports',
+            epgIdOverride: 'one',
+            url: 'https://example.invalid/never-play'),
+        Channel(
+            id: 'demo::two',
+            rawId: 'two',
+            playlistId: 'demo',
+            name: 'Sports Channel 2',
+            group: 'Sports',
+            epgIdOverride: 'two',
+            url: 'https://example.invalid/never-play'),
+      ]);
+    final playback = LayoutPlayback(storage, playlist);
+    final now = DateTime.now();
+    final first = EpgProgram(
+        channelId: 'one',
+        title: 'Boston Bruins vs Toronto Maple Leafs',
+        isLive: true,
+        start: now.subtract(const Duration(minutes: 10)),
+        stop: now.add(const Duration(hours: 2)));
+    final second = EpgProgram(
+        channelId: 'two',
+        title: 'Boston Celtics vs Los Angeles Lakers',
+        isLive: true,
+        start: now.subtract(const Duration(minutes: 10)),
+        stop: now.add(const Duration(hours: 2)));
+    final epg = _DeltaGuide(storage)..replays = [first, second];
+    final scores = _TwoLeagueScores();
+    await tester.pumpWidget(MultiProvider(
+        providers: [
+          Provider.value(value: storage),
+          ChangeNotifierProvider.value(value: prefs),
+          ChangeNotifierProvider<PlaylistManager>.value(value: playlist),
+          ChangeNotifierProvider<PlaybackService>.value(value: playback),
+          ChangeNotifierProvider<EpgService>.value(value: epg),
+        ],
+        child: MaterialApp(
+            theme: buildAppTheme(prefs.palette),
+            navigatorObservers: [appRouteObserver],
+            home: SportsScreen(scores: scores, clock: () => scores.start))));
+    Future<bool> waitFor(bool Function() ready) async {
+      for (var i = 0; i < 500 && !ready(); i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      return ready();
+    }
+
+    ChannelMatch? match(String key) {
+      final card = find.byKey(ValueKey('card-$key'));
+      return card.evaluate().isEmpty
+          ? null
+          : (tester.widget(card) as dynamic).match as ChannelMatch?;
+    }
+
+    Future<void> finishPending() async {
+      for (var round = 0; round < 20; round++) {
+        final pending = epg.requests.where((r) => !r.isCompleted).toList();
+        if (pending.isEmpty) break;
+        for (final request in pending) {
+          request.complete([first, second]);
+        }
+        await tester.pump();
+      }
+    }
+
+    await waitFor(() => epg.requests.isNotEmpty);
+    await finishPending();
+    expect(
+        await waitFor(() =>
+            match('nhl:hockey-game')?.reason == MatchReason.guide &&
+            match('nba:basket-game')?.reason == MatchReason.guide &&
+            find.textContaining('Channels: checked').evaluate().isNotEmpty),
+        isTrue);
+    await finishPending();
+    final queriesBefore = epg.queries.length;
+    final requestsBefore = epg.requests.length;
+    final basketMatch = match('nba:basket-game');
+
+    epg.delta = {'one'};
+    epg.notifyListeners();
+    await tester.pump(const Duration(seconds: 31));
+    expect(
+        await waitFor(() =>
+            epg.requests.length > requestsBefore &&
+            epg.queries.length > queriesBefore),
+        isTrue);
+    expect(find.textContaining('Channels: checked').evaluate(), isNotEmpty,
+        reason: 'A targeted guide recheck keeps the checked status');
+    expect(find.textContaining('events left'), findsNothing);
+    expect(find.text('Checking event channels'), findsNothing);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('sports-status-slot')),
+            matching: find.byType(LinearProgressIndicator)),
+        findsNothing,
+        reason: 'A targeted guide recheck shows no activity spinner');
+    final terms = epg.queries.last.join(' ').toLowerCase();
+    expect(terms, contains('nhl'));
+    expect(terms, isNot(contains('nba')));
+    await finishPending();
+    expect(
+        await waitFor(() =>
+            match('nhl:hockey-game')?.reason == MatchReason.guide &&
+            match('nba:basket-game')?.reason == MatchReason.guide &&
+            find.textContaining('Channels: checked').evaluate().isNotEmpty),
+        isTrue);
+    expect(match('nba:basket-game'), same(basketMatch));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 50));
     SportsChannelMatcher.disposeShared();
     playback.dispose();
     playlist.dispose();

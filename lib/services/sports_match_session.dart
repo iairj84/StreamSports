@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
 import '../models/sports.dart';
+import 'epg_service.dart' show normalizeEpgId;
 import 'sports_channel_matcher.dart';
 import 'sports_guide_overlay.dart';
 import 'sports_match_inputs.dart';
@@ -151,7 +152,12 @@ class SportsMatchSession {
 
   void updateInputs(List<SportsGame> games, SportsMatchPicks picks,
       int catalogue, DateTime now,
-      {Object? evidenceVersion}) {
+      {Object? evidenceVersion, Set<String>? changedGuideChannels}) {
+    final previousEvidenceVersion = _evidenceVersion;
+    final evidenceChanged = previousEvidenceVersion != evidenceVersion;
+    final changedGuide = changedGuideChannels == null
+        ? null
+        : {for (final id in changedGuideChannels) normalizeEpgId(id)};
     final decisionRevision = picks is SportsMatchRejections
         ? (picks as SportsMatchRejections).decisionsRevision
         : 0;
@@ -160,21 +166,47 @@ class SportsMatchSession {
     final current = {for (final g in games) SportsChannelPicks.eventKey(g): g};
     // Hiding an event is not an evidence change. Keep a bounded working set
     // outside the displayed maps, and validate it again before publication.
-    if (_catalogue != catalogue) _retained.clear();
-    _retained.removeWhere((_, entry) =>
-        entry.evidenceVersion != evidenceVersion || !entry.isFresh(now));
+    if (_catalogue != catalogue) {
+      _retained.clear();
+    } else if (evidenceChanged && changedGuide != null) {
+      final kept = <String, _RetainedMatch>{};
+      for (final entry in _retained.entries) {
+        final retained = entry.value;
+        if (!retained.isFresh(now)) continue;
+        if (retained.evidenceVersion == evidenceVersion) {
+          kept[entry.key] = retained;
+        } else if (!_guideChangeAffects(
+            retained.game, retained.matches, changedGuide)) {
+          kept[entry.key] = retained.withEvidenceVersion(evidenceVersion);
+        }
+      }
+      _retained
+        ..clear()
+        ..addAll(kept);
+    } else {
+      _retained.removeWhere((_, entry) =>
+          entry.evidenceVersion != evidenceVersion || !entry.isFresh(now));
+    }
     if (_catalogue == catalogue) {
       for (final entry in matches.entries) {
-        if (current.containsKey(entry.key) ||
-            _evidenceVersions[entry.key] != evidenceVersion) {
+        if (current.containsKey(entry.key)) continue;
+        final game = _games[entry.key];
+        if (game == null) continue;
+        if (evidenceChanged) {
+          if (changedGuide == null ||
+              _guideChangeAffects(game, entry.value, changedGuide)) {
+            continue;
+          }
+        } else if (_evidenceVersions[entry.key] != evidenceVersion) {
           continue;
         }
         final at = _checkedAt[entry.key];
         if (at == null) continue;
         // Retention uses the same sticky horizon as the recheck below.
-        final until = sportsMatchMemoryUntil(_games[entry.key]!, at,
+        final until = sportsMatchMemoryUntil(game, at,
             sticky: _isStickyMatch(entry.value));
         final retained = _RetainedMatch(
+            game: game,
             fixture: _fixtures[entry.key]!,
             pickId: _pickIds[entry.key],
             matches: entry.value,
@@ -305,6 +337,33 @@ class SportsMatchSession {
         }
       }
     }
+    // A guide refresh that names its changed channels rechecks only cards
+    // those channels could affect. Every other completed card carries its
+    // answer forward to the new evidence version and stays checked, but only
+    // when it was checked against the immediately previous evidence.
+    if (evidenceChanged) {
+      if (changedGuide == null) {
+        _stale.addAll(_completed.keys);
+      } else {
+        for (final key in _completed.keys) {
+          if (!current.containsKey(key)) continue;
+          final game = current[key]!;
+          final rows = kept[key] ?? const <ChannelMatch>[];
+          final affected = _guideChangeAffects(game, rows, changedGuide);
+          if (affected) {
+            _stale.add(key);
+          } else if (!_stale.contains(key)) {
+            final version = _evidenceVersions[key];
+            if (version == previousEvidenceVersion ||
+                version == evidenceVersion) {
+              _evidenceVersions[key] = evidenceVersion;
+            } else {
+              _stale.add(key);
+            }
+          }
+        }
+      }
+    }
     _completed.removeWhere((key, _) => !kept.containsKey(key));
     _checkedAt.removeWhere((key, _) => !kept.containsKey(key));
     _evidenceVersions.removeWhere((key, _) => !kept.containsKey(key));
@@ -367,6 +426,33 @@ class SportsMatchSession {
   /// channels is still rechecked for new coverage.
   static bool _isStickyMatch(List<ChannelMatch> rows) =>
       rows.isNotEmpty && rows.first.isStickyEvidence;
+
+  /// Whether a change to [changed] guide channels can alter this completed
+  /// card's answer. Guide-derived cards and empty checks are always due; a
+  /// card checked only by saved picks is untouched; any other card is due
+  /// when one of its candidate channels or programmes uses a changed channel.
+  static bool _guideChangeAffects(
+      SportsGame game, List<ChannelMatch> rows, Set<String> changed) {
+    if (changed.isEmpty) return false;
+    if (game.isGuideEvent) return true;
+    if (rows.isEmpty) return true;
+    final evidenceRows = rows.where((m) => m.reason != MatchReason.pick);
+    if (evidenceRows.isEmpty) return false;
+    if (game.guideProgrammes.any((p) =>
+        p.channelId.isNotEmpty && changed.contains(normalizeEpgId(p.channelId)))) {
+      return true;
+    }
+    for (final row in evidenceRows) {
+      final programmeId = row.programme?.channelId ?? '';
+      if ((programmeId.isNotEmpty &&
+              changed.contains(normalizeEpgId(programmeId))) ||
+          (row.channel.epgId.isNotEmpty &&
+              changed.contains(normalizeEpgId(row.channel.epgId)))) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// True when the event itself changed (teams, timing, phase), as opposed
   /// to a mere rebinding of its guide slots. Only computed after the full
@@ -472,13 +558,15 @@ class SportsMatchSessionDiskState {
 
 class _RetainedMatch {
   const _RetainedMatch(
-      {required this.fixture,
+      {required this.game,
+      required this.fixture,
       required this.pickId,
       required this.matches,
       required this.completed,
       required this.checkedAt,
       required this.expiresAt,
       required this.evidenceVersion});
+  final SportsGame game;
   final String fixture;
   final String? pickId, completed;
   final List<ChannelMatch> matches;
@@ -486,6 +574,15 @@ class _RetainedMatch {
   final Object? evidenceVersion;
   bool isFresh(DateTime now) =>
       !now.isBefore(checkedAt) && now.isBefore(expiresAt);
+  _RetainedMatch withEvidenceVersion(Object? version) => _RetainedMatch(
+      game: game,
+      fixture: fixture,
+      pickId: pickId,
+      matches: matches,
+      completed: completed,
+      checkedAt: checkedAt,
+      expiresAt: expiresAt,
+      evidenceVersion: version);
 }
 
 /// At most one running job plus one replaceable follow-up. Bursts of score,
