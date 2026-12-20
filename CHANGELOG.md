@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.206 — 20 December 2026
+
+- Multiview on Android TV now draws each tile in its own native video surface behind the app instead of through Flutter's shared texture path. This removes the shared render bottleneck that made two 720p streams stutter together.
+- Phones and tablets keep the existing texture path.
+- On Android TV the app now uses a transparent window so tile pictures show through it, and full screen hides the other tiles. Please test two 720p streams together on the TV.
+
 ## 0.2.205 — 19 December 2026
 
 - Multiview two-screen playback now keeps 1080p at the feed's frame rate instead of capping video at 720p and 30 fps; four screens keep the lighter 540p/30 limit.
