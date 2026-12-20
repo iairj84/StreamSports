@@ -27,7 +27,8 @@ enclosing clip, so Fill screens (`BoxFit.cover`) keeps a tile inside its cell.
 Hidden fullscreen siblings get
 `TickerMode(enabled: false)` so their holes stop reporting and their surfaces
 move off screen instead of overlapping the fullscreen tile. A failed
-`setTiles` send keeps its geometry so the next frame retries.
+`setTiles` send keeps its geometry and schedules a retry frame (up to three
+in a row), so an idle screen retries instead of leaving a surface off screen.
 
 Phones and tablets keep the opaque window and texture path (`enabled` is
 false). `nextIsTile` returns true only when native has an Activity and content

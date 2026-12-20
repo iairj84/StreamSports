@@ -40,6 +40,9 @@ class NativeMultiviewTiles {
   static final List<_NativeTileHoleState> _holes = [];
   static bool _hooked = false;
   static String? _sent;
+  // Consecutive failed sends; a retry frame is scheduled only a few times in a
+  // row so a broken channel cannot spin frames forever.
+  static int _sendFailures = 0;
 
   static void _register(_NativeTileHoleState hole) {
     _holes.add(hole);
@@ -105,11 +108,17 @@ class NativeMultiviewTiles {
     _sent = key;
     try {
       await _channel.invokeMethod<void>('setTiles', {'tiles': tiles});
+      _sendFailures = 0;
     } catch (e) {
-      // Keep the geometry for the next frame so a transient failure retries
-      // instead of leaving the SurfaceView off screen.
+      // Keep the geometry and schedule a frame for a retry; an idle screen may
+      // not draw another frame on its own, which would leave the SurfaceView
+      // off screen.
       if (_sent == key) _sent = null;
       debugPrint('Multiview: native tiles failed: $e');
+      if (_holes.isNotEmpty && _sendFailures < 3) {
+        _sendFailures++;
+        SchedulerBinding.instance.scheduleFrame();
+      }
     }
   }
 }
