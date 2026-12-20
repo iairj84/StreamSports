@@ -6,11 +6,14 @@ import '../utils/playback_error_message.dart';
 import 'playback_health.dart';
 import 'playback_timeline.dart';
 import 'subtitle_tracks.dart';
+import '../widgets/native_tile_hole.dart';
 import 'package:flutter/services.dart';
 
 class MultiviewCell extends ChangeNotifier {
   Channel? channel;
   VideoPlayerHdrController? controller;
+  /// This player draws into a native SurfaceView behind Flutter (Android TV).
+  bool nativeTile = false;
   bool loading = false;
   String? error;
   int generation = 0;
@@ -168,6 +171,17 @@ class MultiviewSession extends ChangeNotifier {
         }
         c = createController(playable);
         cell.controller = c;
+        // On a TV, ask the plugin for a native tile before the player is created,
+        // so its ExoPlayer binds the tile SurfaceView before prepare. On failure
+        // (older plugin, no Activity) fall back to the Flutter texture.
+        var nativeTile = false;
+        if (NativeMultiviewTiles.enabled) {
+          try {
+            await NativeMultiviewTiles.nextIsTile();
+            nativeTile = true;
+          } catch (_) {}
+        }
+        cell.nativeTile = nativeTile;
         await Future.any([
           c.initialize(viewType: VideoViewType.textureView),
           cancellation.future
@@ -219,6 +233,7 @@ class MultiviewSession extends ChangeNotifier {
     cell.unwatch();
     final old = cell.controller;
     cell.controller = null;
+    cell.nativeTile = false;
     if (!_closed) cell.changed();
     // Allow the video widget to detach before destroying its texture.
     try {

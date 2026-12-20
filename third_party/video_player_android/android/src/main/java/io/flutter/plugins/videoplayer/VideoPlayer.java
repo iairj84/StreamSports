@@ -9,6 +9,7 @@ import static androidx.media3.common.Player.REPEAT_MODE_OFF;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.view.SurfaceHolder;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.media3.common.AudioAttributes;
@@ -40,6 +41,8 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
   @NonNull protected ExoPlayer exoPlayer;
   // TODO: Migrate to stable API, see https://github.com/flutter/flutter/issues/147039.
   @UnstableApi @Nullable protected DefaultTrackSelector trackSelector;
+  // VesperTV patch: Multiview tile output, bound before prepare. Null for other players.
+  @Nullable protected SurfaceHolder nativeSurfaceHolder;
 
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
   private boolean isDisposed = false;
@@ -98,10 +101,15 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
       trackSelector = (DefaultTrackSelector) exoPlayer.getTrackSelector();
     }
 
+    nativeSurfaceHolder = options.nativeSurfaceHolder;
+
     // ExoPlayer releases these CPU/Wi-Fi locks when paused, stopped or released.
     // Needed for streaming audio while the phone screen is off.
     exoPlayer.setWakeMode(C.WAKE_MODE_NETWORK);
     exoPlayer.setHandleAudioBecomingNoisy(true);
+    // A native Multiview tile binds its SurfaceView holder before prepare, so the decoder starts
+    // on the real output and never draws into the unused Flutter texture.
+    if (nativeSurfaceHolder != null) exoPlayer.setVideoSurfaceHolder(nativeSurfaceHolder);
     exoPlayer.setMediaItem(mediaItem);
     exoPlayer.prepare();
     exoPlayerEventListener = createExoPlayerEventListener(exoPlayer, surfaceProducer);

@@ -51,12 +51,27 @@ is set, and holds a stall for 3 s when the viewer has chosen nothing:
 - `android/src/main/java/io/flutter/plugins/videoplayer/VideoPlayer.java`
 - `android/src/test/java/io/flutter/plugins/videoplayer/LiveBufferLoadControlTest.java` (new)
 
+### 5. Native Multiview tiles for Android TV
+Ported from VesperTV's native Multiview tile path. On TV, each Multiview
+player draws into its own `SurfaceView` behind Flutter instead of a texture:
+
+- `android/src/main/java/io/flutter/plugins/videoplayer/MultiviewTiles.java` (new)
+- `android/src/main/java/io/flutter/plugins/videoplayer/VideoPlayerOptions.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/VideoPlayer.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/texture/TextureVideoPlayer.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/VideoPlayerPlugin.java` (ActivityAware)
+
+The Dart side (`lib/widgets/native_tile_hole.dart`, `MultiviewSession`,
+`MultiviewScreen`, `lib/main.dart`) and the transparent TV window in
+`android/app/src/main/kotlin/com/nox/nox_iptv/MainActivity.kt` belong to the
+same change.
+
 ## Upgrading the fork
 
 1. Download the pristine upstream tag for the new version and diff it
    against `e839d1c:third_party/video_player_android` to confirm the
    baseline moved cleanly.
-2. Re-apply the four patches above in order (or cherry-pick the commits
+2. Re-apply the five patches above in order (or cherry-pick the commits
    onto the new tree and resolve conflicts).
 3. Regenerate the pigeon outputs if `pigeons/messages.dart` changed
    (`lib/src/messages.g.dart`, `Messages.kt`), update the version in this

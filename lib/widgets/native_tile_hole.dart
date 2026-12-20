@@ -1,0 +1,167 @@
+import 'dart:async';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+
+/// Native Multiview tiles (Android TV only).
+///
+/// On a television the Activity starts with a transparent Flutter window and
+/// each Multiview player draws into its own Android `SurfaceView` behind
+/// Flutter (`MultiviewTiles.java`) instead of a Flutter texture. A
+/// [NativeTileHole] marks where that picture shows: it clears its rect so the
+/// SurfaceView behind it shows through, and after every frame reports where the
+/// visible holes are.
+///
+/// Why: through textures every decoded frame of every tile goes through
+/// Flutter's render thread. Upstream VesperTV measured one texture tile at
+/// 60 fps, two at 44/25 fps and three at ~7 fps each on a box that still
+/// decoded one 4K60 stream full screen. A SurfaceView goes straight to the
+/// display compositor, so two streams no longer starve each other.
+class NativeMultiviewTiles {
+  NativeMultiviewTiles._();
+
+  static const MethodChannel _channel =
+      MethodChannel('com.nox.nox_iptv/multiview_tiles');
+
+  /// Set once at startup (main.dart): Android television devices only.
+  /// Phones and tablets keep the opaque window and the texture path.
+  static bool enabled = false;
+
+  /// Call right before `initialize(viewType: textureView)`: the next texture
+  /// player claims a tile SurfaceView and binds it before its decoder starts.
+  static Future<void> nextIsTile() =>
+      _channel.invokeMethod<void>('nextIsTile', const {'overlay': false});
+
+  static final List<_NativeTileHoleState> _holes = [];
+  static bool _hooked = false;
+  static String? _sent;
+
+  static void _register(_NativeTileHoleState hole) {
+    _holes.add(hole);
+    if (!_hooked) {
+      _hooked = true;
+      // Runs after layout and paint, so each hole's rect is current.
+      SchedulerBinding.instance.addPersistentFrameCallback(_afterFrame);
+    }
+    SchedulerBinding.instance.scheduleFrame();
+  }
+
+  static void _unregister(_NativeTileHoleState hole) {
+    _holes.remove(hole);
+    SchedulerBinding.instance.scheduleFrame();
+  }
+
+  static void _afterFrame(Duration _) {
+    if (_holes.isEmpty && (_sent == null || _sent == '')) return;
+    final tiles = <int, Map<String, int>>{};
+    for (final hole in _holes) {
+      if (!hole.visible) continue;
+      final box = hole.renderBox;
+      if (box == null || !box.attached || !box.hasSize) continue;
+      // Use the transformed rect: FittedBox scales the video box, and the
+      // SurfaceView sits at physical pixels.
+      final rect = MatrixUtils.transformRect(
+          box.getTransformTo(null), Offset.zero & box.size);
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      final dpr = hole.devicePixelRatio;
+      tiles[hole.widget.playerId] = {
+        'playerId': hole.widget.playerId,
+        'left': (rect.left * dpr).round(),
+        'top': (rect.top * dpr).round(),
+        'width': (rect.width * dpr).round(),
+        'height': (rect.height * dpr).round(),
+        'overlay': 0,
+      };
+    }
+    final list = tiles.values.toList();
+    final key = list
+        .map((t) =>
+            '${t['playerId']}:${t['left']},${t['top']},'
+            '${t['width']}x${t['height']}')
+        .join(';');
+    if (key == _sent) return;
+    _sent = key;
+    unawaited(_sendTiles(list));
+  }
+
+  static Future<void> _sendTiles(List<Map<String, int>> tiles) async {
+    try {
+      await _channel.invokeMethod<void>('setTiles', {'tiles': tiles});
+    } catch (e) {
+      debugPrint('Multiview: native tiles failed: $e');
+    }
+  }
+}
+
+/// Where a native Multiview tile's video shows: a transparent hole in Flutter
+/// that the tile's SurfaceView behind it shows through.
+class NativeTileHole extends StatefulWidget {
+  const NativeTileHole({super.key, required this.playerId});
+
+  /// The plugin's player id (`SubtitleTracks.playerIdOf(controller)`).
+  final int playerId;
+
+  @override
+  State<NativeTileHole> createState() => _NativeTileHoleState();
+}
+
+class _NativeTileHoleState extends State<NativeTileHole> {
+  final _key = GlobalKey();
+  bool _tickerOn = true;
+  double devicePixelRatio = 1;
+
+  RenderBox? get renderBox =>
+      _key.currentContext?.findRenderObject() as RenderBox?;
+
+  bool get visible => mounted && _tickerOn;
+
+  @override
+  void initState() {
+    super.initState();
+    NativeMultiviewTiles._register(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Off on a covered route, and off for a tile hidden under full screen
+    // (the screen wraps hidden tiles in TickerMode(enabled: false)).
+    _tickerOn = TickerMode.valuesOf(context).enabled;
+    devicePixelRatio = MediaQuery.devicePixelRatioOf(context);
+    SchedulerBinding.instance.scheduleFrame();
+  }
+
+  @override
+  void dispose() {
+    NativeMultiviewTiles._unregister(this);
+    super.dispose();
+  }
+
+  // Own repaint boundary: the clear must be its own small picture, drawn after
+  // what is behind it. Inside a bigger cached picture it would only clear that
+  // picture's pixels.
+  @override
+  Widget build(BuildContext context) =>
+      RepaintBoundary(child: _Hole(key: _key));
+}
+
+class _Hole extends LeafRenderObjectWidget {
+  const _Hole({super.key});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderHole();
+}
+
+class _RenderHole extends RenderBox {
+  @override
+  bool get sizedByParent => true;
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) => constraints.biggest;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    context.canvas
+        .drawRect(offset & size, Paint()..blendMode = BlendMode.clear);
+  }
+}

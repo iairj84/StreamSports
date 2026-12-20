@@ -1,5 +1,42 @@
 # Design notes
 
+## Native SurfaceView tiles for TV Multiview
+
+The 0.2.205 track and buffer changes did not stop two 720p tiles stuttering
+together. Upstream VesperTV had the same symptom and measured why: through
+Flutter textures every decoded frame of every tile goes through Flutter's
+raster thread. Upstream logged one tile at 60 fps, two at 44/25 fps and three
+at ~7 fps each on a box that still decoded one 4K60 stream full screen. Both
+tiles stalling together is that shared raster path, not two bad streams.
+
+On Android TV the app now starts with a transparent Flutter window
+(`MainActivity.getBackgroundMode`, using Android's TV UI mode / Leanback
+test, the same check as `DeviceTypeService`). A Multiview player is still
+created as a texture-view player, but `NativeMultiviewTiles.enabled` (set in
+main.dart on TV) makes `MultiviewSession` ask the
+`com.nox.nox_iptv/multiview_tiles` channel for a tile just before
+`initialize`. `VideoPlayerPlugin.createForTextureView` then claims a plain
+`SurfaceView` at index 0 of `android.R.id.content` (behind Flutter) and
+passes its holder through `VideoPlayerOptions.nativeSurfaceHolder`.
+`VideoPlayer` binds the holder before `prepare()`, and `TextureVideoPlayer`
+skips the texture surface. `NativeTileHole` clears its own rect with
+`BlendMode.clear` and, after every frame, sends the transformed physical rect
+of each visible hole; `MultiviewTiles` moves the matching SurfaceView there
+and moves unlisted ones off screen. Hidden fullscreen siblings get
+`TickerMode(enabled: false)` so their holes stop reporting and their surfaces
+move off screen instead of overlapping the fullscreen tile.
+
+Phones and tablets keep the opaque window and texture path (`enabled` is
+false, and a missing plugin or Activity falls back to the texture path). Not
+ported: the main player's native surface, the frame saver and the automatic
+lighter-copy switch. Known trade-offs, same as upstream: a transparent
+Flutter view costs extra GPU on weak boxes, opaque overlays cover a hole, and
+translucent overlays cannot dim the SurfaceView. Needs a TV check; the
+emulator does not exercise the TV hardware path.
+Tests: `MultiviewTilesTest`, `TextureVideoPlayerTest`
+(`nativeTileBindsItsHolderBeforePrepareAndSkipsTheTexture`), and
+`test/native_tile_hole_test.dart`.
+
 ## Two-screen Multiview keeps 1080p at the feed's frame rate
 
 `MultiviewBudget` owns the grid limits: track selection for 2 or 4 tiles and

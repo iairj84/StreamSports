@@ -13,6 +13,8 @@ import androidx.media3.common.util.UnstableApi;
 import io.flutter.FlutterInjector;
 import io.flutter.Log;
 import io.flutter.embedding.engine.plugins.FlutterPlugin;
+import io.flutter.embedding.engine.plugins.activity.ActivityAware;
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding;
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugins.videoplayer.platformview.PlatformVideoViewFactory;
 import io.flutter.plugins.videoplayer.platformview.PlatformViewVideoPlayer;
@@ -20,7 +22,7 @@ import io.flutter.plugins.videoplayer.texture.TextureVideoPlayer;
 import io.flutter.view.TextureRegistry;
 
 /** Android platform implementation of the VideoPlayerPlugin. */
-public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
+public class VideoPlayerPlugin implements FlutterPlugin, ActivityAware, AndroidVideoPlayerApi {
   private static final String TAG = "VideoPlayerPlugin";
   private final LongSparseArray<VideoPlayer> videoPlayers = new LongSparseArray<>();
   private FlutterState flutterState;
@@ -30,6 +32,8 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
   @Nullable private SubtitleBridge subtitleBridge;
   @Nullable private PlaybackTimelineBridge playbackTimelineBridge;
   @Nullable private LiveBufferBridge liveBufferBridge;
+  // VesperTV patch: native Multiview tiles on Android TV, see MultiviewTiles.
+  @Nullable private MultiviewTiles multiviewTiles;
 
   /** Register this with the v2 embedding for the plugin to respond to lifecycle callbacks. */
   public VideoPlayerPlugin() {}
@@ -48,6 +52,7 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
     subtitleBridge = new SubtitleBridge(binding.getBinaryMessenger(), videoPlayers);
     playbackTimelineBridge = new PlaybackTimelineBridge(binding.getBinaryMessenger(), videoPlayers);
     liveBufferBridge = new LiveBufferBridge(binding.getBinaryMessenger(), videoPlayers);
+    multiviewTiles = new MultiviewTiles(binding.getBinaryMessenger(), videoPlayers);
 
     binding
         .getPlatformViewRegistry()
@@ -76,6 +81,31 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
       liveBufferBridge = null;
     }
     onDestroy();
+    if (multiviewTiles != null) {
+      multiviewTiles.dispose();
+      multiviewTiles = null;
+    }
+  }
+
+  // VesperTV patch: the native Multiview tile views live in the Activity's content view.
+  @Override
+  public void onAttachedToActivity(@NonNull ActivityPluginBinding binding) {
+    if (multiviewTiles != null) multiviewTiles.setActivity(binding.getActivity());
+  }
+
+  @Override
+  public void onDetachedFromActivityForConfigChanges() {
+    if (multiviewTiles != null) multiviewTiles.setActivity(null);
+  }
+
+  @Override
+  public void onReattachedToActivityForConfigChanges(@NonNull ActivityPluginBinding binding) {
+    onAttachedToActivity(binding);
+  }
+
+  @Override
+  public void onDetachedFromActivity() {
+    if (multiviewTiles != null) multiviewTiles.setActivity(null);
   }
 
   private void disposeAllPlayers() {
@@ -83,6 +113,7 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
       videoPlayers.valueAt(i).dispose();
     }
     videoPlayers.clear();
+    if (multiviewTiles != null) multiviewTiles.clearTiles();
   }
 
   public void onDestroy() {
@@ -150,6 +181,9 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
     }
     VideoPlayerOptions playerOptions = new VideoPlayerOptions(sharedOptions);
     playerOptions.backBufferDurationMs = options.getBackBufferDurationMs();
+    // A native Multiview tile: the player draws into its own SurfaceView bound before prepare;
+    // the texture created above stays registered but receives no frames.
+    playerOptions.nativeSurfaceHolder = multiviewTiles == null ? null : multiviewTiles.claimTile(id);
 
     VideoPlayer videoPlayer =
         TextureVideoPlayer.create(
@@ -222,8 +256,12 @@ public class VideoPlayerPlugin implements FlutterPlugin, AndroidVideoPlayerApi {
   @Override
   public void dispose(long playerId) {
     VideoPlayer player = getPlayer(playerId);
-    player.dispose();
-    videoPlayers.remove(playerId);
+    try {
+      player.dispose();
+    } finally {
+      videoPlayers.remove(playerId);
+      if (multiviewTiles != null) multiviewTiles.onPlayerDisposed(playerId);
+    }
   }
 
   @Override

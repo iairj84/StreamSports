@@ -38,6 +38,8 @@ import io.flutter.view.TextureRegistry.SurfaceProducer;
 public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProducer.Callback {
   // True when the ExoPlayer instance has a null surface.
   private boolean needsSurface = true;
+  // VesperTV patch: output goes to a MultiviewTiles SurfaceView, not the Flutter texture.
+  private boolean tile = false;
 
   /**
    * Creates a texture video player.
@@ -176,6 +178,16 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
 
     surfaceProducer.setCallback(this);
 
+    // A native Multiview tile already bound its SurfaceHolder before prepare; the texture is
+    // never used. Still ask for the surface: producer.release() releases it and threw when it
+    // was never created.
+    tile = options.nativeSurfaceHolder != null;
+    if (tile) {
+      surfaceProducer.getSurface();
+      needsSurface = false;
+      return;
+    }
+
     Surface surface = surfaceProducer.getSurface();
     this.exoPlayer.setVideoSurface(surface);
     needsSurface = surface == null;
@@ -197,6 +209,7 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
 
   @RestrictTo(RestrictTo.Scope.LIBRARY)
   public void onSurfaceAvailable() {
+    if (tile) return;
     if (needsSurface) {
       // TextureVideoPlayer must always set a surfaceProducer.
       assert surfaceProducer != null;
@@ -207,6 +220,7 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
 
   @RestrictTo(RestrictTo.Scope.LIBRARY)
   public void onSurfaceCleanup() {
+    if (tile) return;
     exoPlayer.setVideoSurface(null);
     needsSurface = true;
   }

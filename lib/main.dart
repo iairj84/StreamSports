@@ -41,6 +41,7 @@ import 'screens/settings/app_update_screen.dart';
 import 'services/app_update_service.dart';
 import 'widgets/update_prompt.dart';
 import 'widgets/live_resume_hint.dart';
+import 'widgets/native_tile_hole.dart';
 import 'widgets/preview_pip_launcher.dart';
 import 'l10n/l10n.dart';
 import 'services/channel_names.dart';
@@ -277,6 +278,10 @@ class _NoxIptvAppState extends State<NoxIptvApp>
       // Asked once per launch, before anything decides a layout — see
       // DeviceTypeService for why screen width couldn't answer this.
       _preferences.isTelevision = await DeviceTypeService.isTelevision();
+      // TV starts with a transparent Flutter window (MainActivity.getBackgroundMode);
+      // Multiview then draws each tile into its own SurfaceView behind Flutter.
+      NativeMultiviewTiles.enabled =
+          Platform.isAndroid && _preferences.isTelevision;
 
       _catalogDbInstance = CatalogDatabase();
 

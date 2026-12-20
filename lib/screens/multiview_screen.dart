@@ -13,8 +13,10 @@ import '../services/device_memory_service.dart';
 import '../services/multiview_session.dart';
 import '../services/playback_service.dart';
 import '../services/storage_service.dart';
+import '../services/subtitle_tracks.dart';
 import '../widgets/hold_to_activate.dart';
 import '../widgets/multiview_channel_picker.dart';
+import '../widgets/native_tile_hole.dart';
 import '../widgets/player_dialog.dart';
 import '../widgets/tv_menu_tile.dart';
 import '../utils/tv_theme.dart';
@@ -699,10 +701,17 @@ class _MultiviewScreenState extends State<MultiviewScreen>
                                                 ? 100
                                                 : 90,
                                         child: RepaintBoundary(
-                                            child: VideoPlayerHdr(
-                                                cell.controller!,
-                                                key: ObjectKey(
-                                                    cell.controller))),
+                                            child: cell.nativeTile
+                                                ? NativeTileHole(
+                                                    playerId: SubtitleTracks
+                                                        .playerIdOf(
+                                                            cell.controller!),
+                                                    key: ObjectKey(
+                                                        cell.controller))
+                                                : VideoPlayerHdr(
+                                                    cell.controller!,
+                                                    key: ObjectKey(
+                                                        cell.controller))),
                                       ),
                                     ),
                                   ),
@@ -1092,14 +1101,17 @@ class _MultiviewScreenState extends State<MultiviewScreen>
                                     height: _fullscreen == i
                                         ? area.maxHeight
                                         : slots[i].height,
-                                    child: ExcludeFocus(
-                                        excluding: _fullscreen != null &&
-                                            _fullscreen != i,
-                                        child: Offstage(
-                                            offstage: _fullscreen != null &&
+                                    child: TickerMode(
+                                        enabled: _fullscreen == null ||
+                                            _fullscreen == i,
+                                        child: ExcludeFocus(
+                                            excluding: _fullscreen != null &&
                                                 _fullscreen != i,
-                                            child: _cell(i, slots,
-                                                area.biggest))))
+                                            child: Offstage(
+                                                offstage: _fullscreen != null &&
+                                                    _fullscreen != i,
+                                                child: _cell(i, slots,
+                                                    area.biggest)))))
                             ]);
                           })),
                 Positioned(

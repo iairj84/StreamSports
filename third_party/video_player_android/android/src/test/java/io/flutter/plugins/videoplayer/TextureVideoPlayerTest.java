@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
 import android.view.Surface;
+import android.view.SurfaceHolder;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.PlaybackParameters;
@@ -209,6 +210,25 @@ public final class TextureVideoPlayerTest {
     java.lang.reflect.Field field = target.getClass().getDeclaredField(name);
     field.setAccessible(true);
     return field.get(target);
+  }
+
+  @Test
+  public void nativeTileBindsItsHolderBeforePrepareAndSkipsTheTexture() {
+    SurfaceHolder holder = mock(SurfaceHolder.class);
+    VideoPlayerOptions options = new VideoPlayerOptions();
+    options.nativeSurfaceHolder = holder;
+    TextureVideoPlayer player = new TextureVideoPlayer(
+        mockEvents, mockProducer, fakeVideoAsset.getMediaItem(), options, () -> mockExoPlayer);
+
+    verify(mockExoPlayer).setVideoSurfaceHolder(holder);
+    verify(mockProducer).getSurface();
+    verify(mockExoPlayer, never()).setVideoSurface(any());
+
+    verify(mockProducer).setCallback(callbackCaptor.capture());
+    callbackCaptor.getValue().onSurfaceCleanup();
+    verify(mockExoPlayer, never()).setVideoSurface(any());
+
+    player.dispose();
   }
 
   @Test

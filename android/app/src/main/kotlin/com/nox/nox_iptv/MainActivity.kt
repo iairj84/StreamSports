@@ -22,6 +22,7 @@ import android.provider.Settings
 import androidx.core.content.FileProvider
 import java.io.File
 import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterActivityLaunchConfigs.BackgroundMode
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import android.Manifest
@@ -76,6 +77,25 @@ class MainActivity : FlutterActivity() {
         }
         return super.dispatchKeyEvent(event)
     }
+    /**
+     * Android TV starts with a transparent Flutter window so Multiview's native tile
+     * SurfaceViews behind Flutter show through the holes the tiles draw. Phones and
+     * tablets keep the opaque window and the texture path. Keep this answer in step with
+     * NativeMultiviewTiles.enabled in Dart (DeviceTypeService.isTelevision).
+     */
+    override fun getBackgroundMode(): BackgroundMode =
+        if (isTelevisionDevice()) BackgroundMode.transparent else super.getBackgroundMode()
+
+    /** TV UI mode, or the leanback / television feature (Fire TV reports its UI mode unevenly). */
+    private fun isTelevisionDevice(): Boolean {
+        val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
+        val isTvUiMode = uiModeManager.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+        val hasLeanback =
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
+                packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
+        return isTvUiMode || hasLeanback
+    }
+
     private val MEMORY_CHANNEL = "com.nox.nox_iptv/device_memory"
     private val DEVICE_CHANNEL = "com.nox.nox_iptv/device_type"
     private val MEDIA_CHANNEL = "com.nox.nox_iptv/media_library"
@@ -384,15 +404,7 @@ class MainActivity : FlutterActivity() {
         // Android's own UI mode can.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, DEVICE_CHANNEL).setMethodCallHandler { call, result ->
             if (call.method == "isTelevision") {
-                val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
-                val isTvUiMode = uiModeManager.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
-                // Leanback is what a TV launcher requires of an app, and is
-                // present on Fire TV even where the UI mode is reported
-                // inconsistently, so either signal is enough.
-                val hasLeanback =
-                    packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
-                        packageManager.hasSystemFeature(PackageManager.FEATURE_TELEVISION)
-                result.success(isTvUiMode || hasLeanback)
+                result.success(isTelevisionDevice())
             } else if (call.method == "deviceName") {
                 // The name the other device lists this one as. Android TV keeps
                 // a viewer-chosen name; phones and boxes usually only have a
