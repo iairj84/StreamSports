@@ -206,12 +206,22 @@ void main() {
                 width: 200,
                 height: 100,
                 child: NativeTileHole(playerId: 74)))));
-    await tester.pump();
-    await tester.pump();
-    await tester.pump();
-    final sets = calls.where((c) => c.method == 'setTiles').toList();
-    expect(sets.length, greaterThanOrEqualTo(2));
-    expect((sets.last.arguments as Map)['tiles'], [
+    Iterable<MethodCall> sets() => calls.where((c) => c.method == 'setTiles');
+    // Let the failed platform reply settle, then pump a frame to retry.
+    for (var i = 0; i < 10 && sets().isEmpty; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    expect(sets(), hasLength(1));
+    for (var i = 0; i < 10 && sets().length < 2; i++) {
+      await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await tester.pump();
+    }
+    final sent = sets().toList();
+    expect(sent.length, greaterThanOrEqualTo(2));
+    expect((sent.last.arguments as Map)['tiles'], [
       {
         'playerId': 74,
         'left': 0,
