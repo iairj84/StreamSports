@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.205 — 19 December 2026
+
+- Multiview two-screen playback now keeps 1080p at the feed's frame rate instead of capping video at 720p and 30 fps; four screens keep the lighter 540p/30 limit.
+- Each Multiview tile now buffers up to 32 MB on larger-RAM devices, up from a fixed 16 MB, to hold high-bitrate streams better; small-RAM devices keep 16 MB.
+
 ## 0.2.204 — 18 December 2026
 
 - Hourly guide updates now recheck only Sports cards whose guide channels changed, including later programmes and removed listings; the recheck runs quietly and the rest of the board stays checked and stable.
