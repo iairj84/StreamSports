@@ -60,19 +60,6 @@ final class PlaybackTimelineBridge implements MethodChannel.MethodCallHandler {
     return true;
   }
 
-  static void applyMultiviewBudget(
-      androidx.media3.exoplayer.trackselection.DefaultTrackSelector selector, int screens) {
-    // Constraints select existing adaptive variants, never transcode or open
-    // another connection. Keep the selector's fallback for fixed-quality feeds.
-    int width = screens >= 4 ? 960 : 1280;
-    int height = screens >= 4 ? 540 : 720;
-    var current = selector.getParameters();
-    if (current.maxVideoWidth == width && current.maxVideoHeight == height
-        && current.maxVideoFrameRate == 30) return;
-    selector.setParameters(current.buildUpon()
-        .setMaxVideoSize(width, height).setMaxVideoFrameRate(30));
-  }
-
   @Override
   public void onMethodCall(@NonNull MethodCall call, @NonNull MethodChannel.Result result) {
     Number id = call.argument("playerId");
@@ -89,7 +76,7 @@ final class PlaybackTimelineBridge implements MethodChannel.MethodCallHandler {
           Number screens = call.argument("screens");
           boolean texture = video instanceof io.flutter.plugins.videoplayer.texture.TextureVideoPlayer;
           if (texture && screens != null && video.trackSelector != null) {
-            applyMultiviewBudget(video.trackSelector, screens.intValue());
+            MultiviewBudget.apply(video.trackSelector, screens.intValue());
           }
           result.success(texture);
           break;

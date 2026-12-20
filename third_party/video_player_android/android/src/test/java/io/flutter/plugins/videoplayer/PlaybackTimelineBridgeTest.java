@@ -37,28 +37,6 @@ public final class PlaybackTimelineBridgeTest {
     when(player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)).thenReturn(true);
     windowStart = 1000000L;
   }
-  @Test public void gridBudgetKeepsFallbackAndRestoresTwoScreenQuality() {
-    var selector = mock(androidx.media3.exoplayer.trackselection.DefaultTrackSelector.class);
-    var initial = new androidx.media3.exoplayer.trackselection.DefaultTrackSelector.Parameters.Builder()
-        .setPreferredAudioLanguage("en").setMaxVideoSize(1280, 720).setMaxVideoFrameRate(30).build();
-    when(selector.getParameters()).thenReturn(initial);
-    doAnswer(call -> {
-      var builder = (androidx.media3.exoplayer.trackselection.DefaultTrackSelector.Parameters.Builder) call.getArgument(0);
-      when(selector.getParameters()).thenReturn(builder.build());
-      return null;
-    }).when(selector).setParameters(any(androidx.media3.exoplayer.trackselection.DefaultTrackSelector.Parameters.Builder.class));
-    PlaybackTimelineBridge.applyMultiviewBudget(selector, 4);
-    assertEquals(960, selector.getParameters().maxVideoWidth);
-    assertEquals(540, selector.getParameters().maxVideoHeight);
-    assertTrue(selector.getParameters().exceedVideoConstraintsIfNecessary);
-    assertEquals(initial.preferredAudioLanguages, selector.getParameters().preferredAudioLanguages);
-    PlaybackTimelineBridge.applyMultiviewBudget(selector, 4);
-    verify(selector, times(1)).setParameters(any(androidx.media3.exoplayer.trackselection.DefaultTrackSelector.Parameters.Builder.class));
-    PlaybackTimelineBridge.applyMultiviewBudget(selector, 2);
-    assertEquals(1280, selector.getParameters().maxVideoWidth);
-    assertEquals(720, selector.getParameters().maxVideoHeight);
-  }
-
   @Test public void nonzeroLiveDurationDoesNotProveSeekability() {
     when(player.isCurrentMediaItemSeekable()).thenReturn(false);
     assertFalse(PlaybackTimelineBridge.canSeek(player));

@@ -19,7 +19,9 @@ import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import io.flutter.plugins.videoplayer.AudioLevelMeter;
+import io.flutter.plugins.videoplayer.BufferBudget;
 import io.flutter.plugins.videoplayer.ExoPlayerEventListener;
+import io.flutter.plugins.videoplayer.MultiviewBudget;
 import io.flutter.plugins.videoplayer.VideoAsset;
 import io.flutter.plugins.videoplayer.VideoPlayer;
 import io.flutter.plugins.videoplayer.VideoPlayerCallbacks;
@@ -79,9 +81,8 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
               /* maxBufferMs= */ 30_000,
               /* bufferForPlaybackMs= */ 2_500,
               /* bufferForPlaybackAfterRebufferMs= */ 4_000);
-          io.flutter.plugins.videoplayer.BufferBudget.apply(
-              context, loadControlBuilder,
-              io.flutter.plugins.videoplayer.BufferBudget.TEXTURE_PLAYER_BYTES);
+          BufferBudget.apply(
+              context, loadControlBuilder, BufferBudget.TEXTURE_PLAYER_BYTES);
           if (options.backBufferDurationMs != null) {
             if (options.backBufferDurationMs < 0) {
               throw new IllegalArgumentException("backBufferDurationMs must be at least 0");
@@ -94,20 +95,23 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
               loadControlBuilder.setBackBuffer(backBufferInt, /* retainBackBufferFromKeyframe= */ true);
             }
           }
-          // Multiview uses mixed audio; compatibility single-player mode does
-          // not. Bound each grid player's buffer even on larger devices.
+          // mixWithOthers marks a Multiview grid tile (VideoPlayerOptions has
+          // no grid field yet). Bound each tile's buffer even on larger devices:
+          // 16 MB held only ~3-5 s of a 4K/high-bitrate feed, too close to the
+          // 4 s resume threshold; MultiviewBudget picks 16 or 32 MB by RAM.
           if (options.mixWithOthers) {
-            loadControlBuilder.setTargetBufferBytes(16 * 1024 * 1024);
+            loadControlBuilder.setTargetBufferBytes(MultiviewBudget.gridPlayerBytes(context));
             loadControlBuilder.setPrioritizeTimeOverSizeThresholds(false);
           }
           builder.setLoadControl(loadControlBuilder.build());
           androidx.media3.exoplayer.trackselection.DefaultTrackSelector trackSelector =
               new androidx.media3.exoplayer.trackselection.DefaultTrackSelector(context);
           if (options.mixWithOthers) {
-            // Select a lighter adaptive rendition when offered. A fixed-quality
-            // stream remains playable; this cannot transcode or reduce its fps.
-            trackSelector.setParameters(trackSelector.buildUponParameters()
-                .setMaxVideoSize(1280, 720).setMaxVideoFrameRate(30));
+            // The visible screen count arrives after initialize()/prepare(), so
+            // a grid tile starts at the strict limit; the layout call raises two
+            // screens to 1080p at the feed's own frame rate right after. Fixed
+            // streams ignore this; adaptive feeds pick a lighter variant if needed.
+            MultiviewBudget.apply(trackSelector, 4);
           }
           // Same audio setup as PlatformViewVideoPlayer.create() — see that
           // class's own doc comment for the full HDMI-passthrough/

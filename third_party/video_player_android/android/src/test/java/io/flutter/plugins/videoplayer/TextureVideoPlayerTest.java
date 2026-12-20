@@ -15,6 +15,7 @@ import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.LoadControl;
 import io.flutter.plugins.videoplayer.texture.TextureVideoPlayer;
 import io.flutter.view.TextureRegistry;
 import org.junit.Before;
@@ -29,6 +30,7 @@ import org.mockito.MockedConstruction;
 import org.mockito.junit.MockitoJUnit;
 import org.mockito.junit.MockitoRule;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.util.ReflectionHelpers;
 
 /**
  * Unit tests for {@link TextureVideoPlayer}.
@@ -201,6 +203,53 @@ public final class TextureVideoPlayerTest {
     InOrder inOrder = inOrder(mockExoPlayer, mockProducer);
     inOrder.verify(mockExoPlayer).release();
     inOrder.verify(mockProducer).release();
+  }
+
+  private static Object field(Object target, String name) throws Exception {
+    java.lang.reflect.Field field = target.getClass().getDeclaredField(name);
+    field.setAccessible(true);
+    return field.get(target);
+  }
+
+  @Test
+  public void mixWithOthersStartsAtFourTileLimitWithGridBuffer() throws Exception {
+    android.content.Context mockContext = mock(android.content.Context.class);
+    ReflectionHelpers.setStaticField(BufferBudget.class, "small", null);
+    VideoPlayerOptions options = new VideoPlayerOptions();
+    options.mixWithOthers = true;
+
+    try (MockedConstruction<ExoPlayer.Builder> mockedBuilder =
+        mockConstruction(
+            ExoPlayer.Builder.class,
+            (mock, context) -> {
+              when(mock.setLoadControl(any())).thenReturn(mock);
+              when(mock.setTrackSelector(any())).thenReturn(mock);
+              when(mock.setMediaSourceFactory(any())).thenReturn(mock);
+              when(mock.build()).thenReturn(mockExoPlayer);
+            })) {
+
+      TextureVideoPlayer player =
+          TextureVideoPlayer.create(mockContext, mockEvents, mockProducer, fakeVideoAsset, options);
+
+      ExoPlayer.Builder builderMock = mockedBuilder.constructed().get(0);
+      ArgumentCaptor<LoadControl> loadControlCaptor = ArgumentCaptor.forClass(LoadControl.class);
+      verify(builderMock).setLoadControl(loadControlCaptor.capture());
+      Object loadControl = loadControlCaptor.getValue();
+      assertEquals(32 * 1024 * 1024, field(loadControl, "targetBufferBytesOverwrite"));
+      assertEquals(false, field(loadControl, "prioritizeTimeOverSizeThresholds"));
+
+      ArgumentCaptor<androidx.media3.exoplayer.trackselection.TrackSelector> selectorCaptor =
+          ArgumentCaptor.forClass(androidx.media3.exoplayer.trackselection.TrackSelector.class);
+      verify(builderMock).setTrackSelector(selectorCaptor.capture());
+      var parameters =
+          ((androidx.media3.exoplayer.trackselection.DefaultTrackSelector)
+                  selectorCaptor.getValue())
+              .getParameters();
+      assertEquals(960, parameters.maxVideoWidth);
+      assertEquals(540, parameters.maxVideoHeight);
+      assertEquals(30, parameters.maxVideoFrameRate);
+      player.dispose();
+    }
   }
 
   @Test

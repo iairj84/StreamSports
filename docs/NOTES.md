@@ -1,5 +1,54 @@
 # Design notes
 
+## Two-screen Multiview keeps 1080p at the feed's frame rate
+
+`MultiviewBudget` owns the grid limits: track selection for 2 or 4 tiles and
+the per-tile buffer byte cap. `PlaybackTimelineBridge` stays package-private
+and calls it for the layout's `multiviewBudget` method.
+
+Two screens get 1920x1080 with no frame-rate cap (`Integer.MAX_VALUE`); four
+tiles keep 960x540 at 30 fps. The old 1280x720/30 limit made a 50 fps adaptive
+feed switch to its 25/30 fps rendition (judder on a 50 or 60 Hz screen).
+Constraints only pick an existing adaptive variant: they never transcode or
+open a connection, and a fixed-quality Xtream TS stream has one video track
+and ignores them. `TextureVideoPlayer.create` starts a `mixWithOthers` grid
+tile at the four-tile limit because the visible screen count reaches the
+player only after `initialize()`/`prepare()`; the layout call raises two
+screens to 1080p right after. Starting at 1080p had made four-tile sessions
+negotiate 1080p before dropping to 540p. `mixWithOthers` marks a grid tile
+because `VideoPlayerOptions` has no grid field; add one before using
+mixed-audio texture players outside the grid.
+
+A grid tile's buffer cap was hardcoded to 16 MB on every device. At
+25-40 Mbit/s that is only about 3-5 s, close to the 4 s resume threshold.
+`MultiviewBudget.gridPlayerBytes` gives 32 MB on devices that are not
+small-RAM and 16 MB on small-RAM devices (Android low-RAM flag or under
+2.5 GB total RAM). Time targets stay 15-30 s, with
+`setPrioritizeTimeOverSizeThresholds(false)` so the byte cap still wins.
+
+Not changed, and why:
+- **Platform views for grid tiles.** `video_player_android`'s own README warns
+  that `VideoViewType.platformView` is not recommended on Android
+  (flutter/flutter#164899), and the single main player's platform view needs
+  careful reparenting to avoid freezes. Switching the grid needs a real-TV
+  check (no adb was run here). If two texture tiles still stutter after these
+  limits, this is the next experiment, not a blind edit.
+- **The forced SurfaceTexture backend.** `createForTextureView` forces GL
+  textures for every texture player because ImageReader drops the crop
+  rectangle on a Fire Stick MTK decoder (720p in a 1920x1080 buffer). Making
+  it conditional needs to know which decoders crop, and that is not visible
+  before the surface is created.
+- **Muted tiles decoding audio.** Volume 0 keeps sound switching instant and
+  never reconnects the tile.
+
+The remaining likely cause of two-feed stutter (good audio, choppy video) is
+the texture composition path or a second stream falling back to a software
+video decoder; both need the TV's `IPTVPlayback` / MediaCodec log to confirm.
+Tests: `MultiviewBudgetTest` (`gridBudgetKeepsFallbackAndRestoresTwoScreenQuality`,
+`gridBufferIsSmallerOnSmallDevices`,
+`gridBufferGivesLargerDevicesThirtyTwoMegabytes`) and
+`mixWithOthersStartsAtFourTileLimitWithGridBuffer`.
+
 ## Guide refresh rechecks only affected Sports cards
 
 A guide refresh used to clear the completed state of every Sports card and
