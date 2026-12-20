@@ -14,7 +14,6 @@ package io.flutter.plugins.videoplayer;
 
 import android.app.Activity;
 import android.util.Log;
-import android.util.LongSparseArray;
 import android.view.Gravity;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -25,6 +24,7 @@ import androidx.annotation.Nullable;
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.common.MethodCall;
 import io.flutter.plugin.common.MethodChannel;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -35,7 +35,6 @@ final class MultiviewTiles implements MethodChannel.MethodCallHandler {
   private static final String TAG = "StreamSportsMultiviewTiles";
 
   private final MethodChannel methods;
-  private final LongSparseArray<VideoPlayer> players;
   @Nullable private Activity activity;
   /** Texture-view creations still owed a tile (Dart's nextIsTile before each initialize). */
   private int pendingTiles = 0;
@@ -43,9 +42,7 @@ final class MultiviewTiles implements MethodChannel.MethodCallHandler {
   /** Last rect per tile, {left, top, width, height}; absent = off screen. */
   private final Map<Long, int[]> rects = new HashMap<>();
 
-  MultiviewTiles(
-      @NonNull BinaryMessenger messenger, @NonNull LongSparseArray<VideoPlayer> players) {
-    this.players = players;
+  MultiviewTiles(@NonNull BinaryMessenger messenger) {
     methods = new MethodChannel(messenger, "com.nox.nox_iptv/multiview_tiles");
     methods.setMethodCallHandler(this);
   }
@@ -57,7 +54,13 @@ final class MultiviewTiles implements MethodChannel.MethodCallHandler {
 
   /** Players are gone (engine detach or re-initialize): remove every tile view. */
   void clearTiles() {
+    pendingTiles = 0;
     for (Long id : new HashSet<>(tiles.keySet())) removeTile(id);
+  }
+
+  /** True when the next texture player can get a tile: the Activity has a content view. */
+  private boolean canClaimTile() {
+    return activity != null && activity.findViewById(android.R.id.content) != null;
   }
 
   void setActivity(@Nullable Activity activity) {
@@ -135,13 +138,15 @@ final class MultiviewTiles implements MethodChannel.MethodCallHandler {
     try {
       switch (call.method) {
         case "nextIsTile":
-          pendingTiles++;
-          result.success(null);
+          // Tell Dart the truth: when no tile can be made, the player must show a texture.
+          boolean canClaim = canClaimTile();
+          if (canClaim) pendingTiles++;
+          result.success(canClaim);
           return;
         case "setTiles":
           {
             List<?> list = call.argument("tiles");
-            setTiles(list == null ? new java.util.ArrayList<>() : list);
+            setTiles(list == null ? new ArrayList<>() : list);
             result.success(null);
             return;
           }

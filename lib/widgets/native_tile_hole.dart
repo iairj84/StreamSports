@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -29,8 +30,12 @@ class NativeMultiviewTiles {
 
   /// Call right before `initialize(viewType: textureView)`: the next texture
   /// player claims a tile SurfaceView and binds it before its decoder starts.
-  static Future<void> nextIsTile() =>
-      _channel.invokeMethod<void>('nextIsTile', const {'overlay': false});
+  /// Returns false when native cannot make a tile (no Activity or content
+  /// view); the player then keeps its texture path.
+  static Future<bool> nextIsTile() async {
+    final claimed = await _channel.invokeMethod<bool>('nextIsTile');
+    return claimed ?? false;
+  }
 
   static final List<_NativeTileHoleState> _holes = [];
   static bool _hooked = false;
@@ -59,9 +64,23 @@ class NativeMultiviewTiles {
       final box = hole.renderBox;
       if (box == null || !box.attached || !box.hasSize) continue;
       // Use the transformed rect: FittedBox scales the video box, and the
-      // SurfaceView sits at physical pixels.
-      final rect = MatrixUtils.transformRect(
+      // SurfaceView sits at physical pixels. Clip it to the enclosing cell
+      // clip, because Fill screens (BoxFit.cover) makes the box larger than
+      // the cell and the SurfaceView must not cover the other tile.
+      var rect = MatrixUtils.transformRect(
           box.getTransformTo(null), Offset.zero & box.size);
+      for (RenderObject? ancestor = box.parent;
+          ancestor != null;
+          ancestor = ancestor.parent) {
+        if (ancestor is RenderClipRect &&
+            ancestor.clipBehavior != Clip.none &&
+            ancestor.hasSize) {
+          final clip = MatrixUtils.transformRect(
+              ancestor.getTransformTo(null), Offset.zero & ancestor.size);
+          rect = rect.intersect(clip);
+          if (rect.width <= 0 || rect.height <= 0) break;
+        }
+      }
       if (rect.width <= 0 || rect.height <= 0) continue;
       final dpr = hole.devicePixelRatio;
       tiles[hole.widget.playerId] = {
@@ -70,7 +89,6 @@ class NativeMultiviewTiles {
         'top': (rect.top * dpr).round(),
         'width': (rect.width * dpr).round(),
         'height': (rect.height * dpr).round(),
-        'overlay': 0,
       };
     }
     final list = tiles.values.toList();
@@ -80,14 +98,17 @@ class NativeMultiviewTiles {
             '${t['width']}x${t['height']}')
         .join(';');
     if (key == _sent) return;
-    _sent = key;
-    unawaited(_sendTiles(list));
+    unawaited(_sendTiles(list, key));
   }
 
-  static Future<void> _sendTiles(List<Map<String, int>> tiles) async {
+  static Future<void> _sendTiles(List<Map<String, int>> tiles, String key) async {
+    _sent = key;
     try {
       await _channel.invokeMethod<void>('setTiles', {'tiles': tiles});
     } catch (e) {
+      // Keep the geometry for the next frame so a transient failure retries
+      // instead of leaving the SurfaceView off screen.
+      if (_sent == key) _sent = null;
       debugPrint('Multiview: native tiles failed: $e');
     }
   }

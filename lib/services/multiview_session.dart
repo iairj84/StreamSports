@@ -177,8 +177,7 @@ class MultiviewSession extends ChangeNotifier {
         var nativeTile = false;
         if (NativeMultiviewTiles.enabled) {
           try {
-            await NativeMultiviewTiles.nextIsTile();
-            nativeTile = true;
+            nativeTile = await NativeMultiviewTiles.nextIsTile();
           } catch (_) {}
         }
         cell.nativeTile = nativeTile;

@@ -4,7 +4,6 @@ import static org.junit.Assert.*;
 import static org.mockito.Mockito.*;
 
 import android.app.Activity;
-import android.util.LongSparseArray;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.ViewGroup;
@@ -34,7 +33,7 @@ public final class MultiviewTilesTest {
 
   @Before
   public void setUp() {
-    tiles = new MultiviewTiles(mock(BinaryMessenger.class), new LongSparseArray<>());
+    tiles = new MultiviewTiles(mock(BinaryMessenger.class));
     activity = Robolectric.buildActivity(Activity.class).setup().get();
     tiles.setActivity(activity);
     content = activity.findViewById(android.R.id.content);
@@ -77,10 +76,29 @@ public final class MultiviewTilesTest {
 
   @Test
   public void oneNextIsTileClaimsOnePlayerAndTexturePlayersStayTextures() {
-    call("nextIsTile", new HashMap<>());
+    MethodChannel.Result result = mock(MethodChannel.Result.class);
+    tiles.onMethodCall(new MethodCall("nextIsTile", new HashMap<>()), result);
+    verify(result).success(true);
     assertNotNull(tiles.claimTile(1L));
     assertNull(tiles.claimTile(2L));
     assertEquals(1, content.getChildCount());
+  }
+
+  @Test
+  public void withoutAnActivityNextIsTileRefusesSoThePlayerStaysOnTexture() {
+    tiles.setActivity(null);
+    MethodChannel.Result result = mock(MethodChannel.Result.class);
+    tiles.onMethodCall(new MethodCall("nextIsTile", new HashMap<>()), result);
+    verify(result).success(false);
+    assertNull(tiles.claimTile(1L));
+  }
+
+  @Test
+  public void clearTilesDropsAPendingTileRequest() {
+    call("nextIsTile", new HashMap<>());
+    tiles.clearTiles();
+    assertNull(tiles.claimTile(1L));
+    assertEquals(0, content.getChildCount());
   }
 
   @Test

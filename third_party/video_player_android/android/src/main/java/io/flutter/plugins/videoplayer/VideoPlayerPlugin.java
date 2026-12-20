@@ -52,7 +52,7 @@ public class VideoPlayerPlugin implements FlutterPlugin, ActivityAware, AndroidV
     subtitleBridge = new SubtitleBridge(binding.getBinaryMessenger(), videoPlayers);
     playbackTimelineBridge = new PlaybackTimelineBridge(binding.getBinaryMessenger(), videoPlayers);
     liveBufferBridge = new LiveBufferBridge(binding.getBinaryMessenger(), videoPlayers);
-    multiviewTiles = new MultiviewTiles(binding.getBinaryMessenger(), videoPlayers);
+    multiviewTiles = new MultiviewTiles(binding.getBinaryMessenger());
 
     binding
         .getPlatformViewRegistry()

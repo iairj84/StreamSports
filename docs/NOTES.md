@@ -22,12 +22,17 @@ passes its holder through `VideoPlayerOptions.nativeSurfaceHolder`.
 skips the texture surface. `NativeTileHole` clears its own rect with
 `BlendMode.clear` and, after every frame, sends the transformed physical rect
 of each visible hole; `MultiviewTiles` moves the matching SurfaceView there
-and moves unlisted ones off screen. Hidden fullscreen siblings get
+and moves unlisted ones off screen. The reported rect is clipped to its
+enclosing clip, so Fill screens (`BoxFit.cover`) keeps a tile inside its cell.
+Hidden fullscreen siblings get
 `TickerMode(enabled: false)` so their holes stop reporting and their surfaces
-move off screen instead of overlapping the fullscreen tile.
+move off screen instead of overlapping the fullscreen tile. A failed
+`setTiles` send keeps its geometry so the next frame retries.
 
 Phones and tablets keep the opaque window and texture path (`enabled` is
-false, and a missing plugin or Activity falls back to the texture path). Not
+false). `nextIsTile` returns true only when native has an Activity and content
+view to make the tile; a missing plugin, a refused request or an older plugin
+answer keeps the player on the texture path. Not
 ported: the main player's native surface, the frame saver and the automatic
 lighter-copy switch. Known trade-offs, same as upstream: a transparent
 Flutter view costs extra GPU on weak boxes, opaque overlays cover a hole, and
