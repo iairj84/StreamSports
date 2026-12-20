@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.208 — 20 December 2026
+
+- Android TV Multiview tiles now draw in native video surfaces behind the app instead of through Flutter's shared texture path, to remove the bottleneck that made two 720p streams stutter together. Phones and tablets keep the existing texture path.
+- Fixed Fill screens overlap in TV Multiview: a native tile picture now stays inside its own cell. A TV that cannot create a native tile also falls back to the normal texture path instead of showing a black tile.
+- Same app behavior as 0.2.207; this build fixes a timing-sensitive test so all checks pass. Please test two 720p streams together on the TV.
+
 ## 0.2.207 — 20 December 2026
 
 - Android TV Multiview tiles now draw in native video surfaces behind the app instead of through Flutter's shared texture path, to remove the bottleneck that made two 720p streams stutter together. Phones and tablets keep the existing texture path.
