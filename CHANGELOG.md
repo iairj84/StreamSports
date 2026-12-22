@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.211 — 22 December 2026
+
+- Android live TV can now pause, rewind and use skip buttons over the one provider connection: while a live channel plays, the app keeps a rolling copy on the device and the player reads that copy instead of holding the download. Settings > Playback adds Live TV pause & rewind (Off, 10, 30 or 60 minutes; default 30) and Skip buttons (5, 10, 15, 30 or 60 seconds; default 10). Applies to progressive MPEG-TS live channels on the main player; HLS, catch-up, VOD and Multiview are unchanged.
+- Live TV pause & rewind storage now adapts to the device: the copy takes at most 75% of free space while keeping a 1–2 GB reserve free (still capped at 6 GB), and low storage falls back to memory only. Settings > Playback shows free space, the effective cap, and a recommended window for typical HD (about 13 Mbit/s).
+
 ## 0.2.210 — 22 December 2026
 
 - Guide clean-up now removes old guide rows in small steps, so a large guide refresh no longer freezes the app.
