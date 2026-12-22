@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.210 — 22 December 2026
+
+- Guide clean-up now removes old guide rows in small steps, so a large guide refresh no longer freezes the app.
+- Guide scrolling now builds programme blocks at the side of the screen only when they come into view, and content checks wait while a stream plays so a playlist update cannot stutter the picture.
+
 ## 0.2.209 — 20 December 2026
 
 - Android TV Multiview tiles now draw in native video surfaces behind the app instead of through Flutter's shared texture path, to remove the bottleneck that made two 720p streams stutter together. Phones and tablets keep the existing texture path.
