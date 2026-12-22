@@ -1290,4 +1290,31 @@ const Map<String, String> kEs = {
       "La señal se reproduce pero envía silencio. Puede que el proveedor esté sirviendo un relleno: prueba otra señal.",
   "{from} has no sound — switched to {to}.":
       "{from} no tiene sonido: cambiado a {to}.",
+
+  // ── Live TV pause & rewind, skip buttons ────────────────────────────
+  'Back {seconds} seconds · hold for 1 minute':
+      'Retroceder {seconds} segundos · mantener 1 minuto',
+  'Forward {seconds} seconds · hold for 1 minute':
+      'Avanzar {seconds} segundos · mantener 1 minuto',
+  '{minutes} minutes': '{minutes} minutos',
+  '{seconds} seconds': '{seconds} segundos',
+  'Live TV pause & rewind': 'Pausa y retroceso en directo',
+  'Skip buttons': 'Botones de salto',
+  'Keeps live channels on this device so you can pause, rewind and skip. Applies from the next channel.':
+      'Guarda los canales en directo en este dispositivo para pausar, retroceder y saltar. Se aplica desde el siguiente canal.',
+  'Uses up to {cap} · {free} free': 'Usa hasta {cap} · {free} libres',
+  '{minutes} min recommended': '{minutes} min recomendados',
+  'Memory only · {free} free': 'Solo en memoria · {free} libres',
+  'Off recommended': 'Desactivado recomendado',
+  'Free storage: {free}': 'Almacenamiento libre: {free}',
+  'Storage is too low for pause & rewind on disk. It runs in memory only (about 30 seconds). Free up space or choose Off.':
+      'Almacenamiento insuficiente para pausa y retroceso en disco. Funciona solo en memoria (unos 30 segundos). Libera espacio o elige Desactivado.',
+  'Pause & rewind can use up to {cap} and keeps at least {reserve} free.':
+      'La pausa y el retroceso pueden usar hasta {cap} y dejan al menos {reserve} libres.',
+  'Recommended: {minutes} minutes for typical HD (about 13 Mbit/s).':
+      'Recomendado para HD típica (unos 13 Mbit/s): {minutes} minutos.',
+  'Recommended: Off. Even a 10-minute window may not fit at about 13 Mbit/s.':
+      'Recomendado: Desactivado. Ni siquiera una ventana de 10 minutos puede caber a unos 13 Mbit/s.',
+  'Longer windows are shortened to stay within the limit.':
+      'Las ventanas más largas se acortan para respetar el límite.',
 };

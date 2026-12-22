@@ -8,6 +8,7 @@ import '../models/surface_style.dart';
 import '../services/app_preferences.dart';
 import '../services/playback_timeline.dart';
 import '../services/playback_health.dart';
+import '../utils/skip_step.dart';
 import 'hold_to_activate.dart';
 
 const playerPanelColor = Color(0xF0171D25);
@@ -19,6 +20,7 @@ class PlayerAction extends StatelessWidget {
       required this.icon,
       required this.label,
       required this.onPressed,
+      this.iconWidget,
       this.focusNode,
       this.autofocus = false,
       this.selected = false,
@@ -26,6 +28,7 @@ class PlayerAction extends StatelessWidget {
       this.subtle = false,
       this.compact = false});
   final IconData icon;
+  final Widget? iconWidget;
   final String label;
   final VoidCallback? onPressed;
   final FocusNode? focusNode;
@@ -69,11 +72,44 @@ class PlayerAction extends StatelessWidget {
                 ? Theme.of(context).colorScheme.primary
                 : Colors.transparent)),
       ),
-      icon: Icon(icon,
-          shadows: subtle
-              ? const [Shadow(color: Colors.black87, blurRadius: 4)]
-                            : null));
+      icon: iconWidget ??
+          Icon(icon,
+              shadows: subtle
+                  ? const [Shadow(color: Colors.black87, blurRadius: 4)]
+                  : null));
   }
+}
+
+/// Skip icon for both the stock 5/10/30 Material icons and the in-between
+/// steps (15, 60) that have no Material icon: a round arrow with the number.
+Widget _skipIcon({required bool forward, required int seconds}) {
+  if (seconds == 5 || seconds == 10 || seconds == 30) {
+    if (forward) {
+      return Icon(seconds == 5
+          ? Icons.forward_5_rounded
+          : seconds == 10
+              ? Icons.forward_10_rounded
+              : Icons.forward_30_rounded);
+    }
+    return Icon(seconds == 5
+        ? Icons.replay_5_rounded
+        : seconds == 10
+            ? Icons.replay_10_rounded
+            : Icons.replay_30_rounded);
+  }
+  return Builder(builder: (context) {
+    final color = IconTheme.of(context).color;
+    const arrow = Icon(Icons.replay_rounded);
+    return Stack(alignment: Alignment.center, children: [
+      if (forward) Transform.flip(flipX: true, child: arrow) else arrow,
+      Text('$seconds',
+          style: TextStyle(
+              color: color,
+              fontSize: 8,
+              fontWeight: FontWeight.w700,
+              height: 1)),
+    ]);
+  });
 }
 
 String playerTime(int milliseconds) {
@@ -119,7 +155,12 @@ class _PlayerTransportState extends State<PlayerTransport> {
   @override
   void initState() {
     super.initState();
+    skipSeconds.addListener(_onSkipStepChanged);
     _start();
+  }
+
+  void _onSkipStepChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -163,6 +204,7 @@ class _PlayerTransportState extends State<PlayerTransport> {
 
   @override
   void dispose() {
+    skipSeconds.removeListener(_onSkipStepChanged);
     _generation++;
     _timer?.cancel();
     super.dispose();
@@ -239,6 +281,8 @@ class _PlayerTransportState extends State<PlayerTransport> {
         final shown = (_drag ?? position.toDouble())
             .clamp(0.0, duration > 0 ? duration.toDouble() : 1.0);
         final behind = widget.isLive && window?.behindLive == true;
+        final stepSeconds = skipSeconds.value;
+        final holdSeconds = stepSeconds < 60 ? 60 : stepSeconds;
         return LayoutBuilder(builder: (context, box) {
           final episodeCount = (widget.onPrevious == null ? 0 : 1) +
               (widget.onNext == null ? 0 : 1);
@@ -373,14 +417,19 @@ class _PlayerTransportState extends State<PlayerTransport> {
               if (showSkip)
                 HoldToActivate(
                     holdDuration: const Duration(milliseconds: 400),
-                    onTap: () => _seek(position - 10000),
-                    onHold: () => _seek(position - 60000),
+                    onTap: () => _seek(position - stepSeconds * 1000),
+                    onHold: () => _seek(position - holdSeconds * 1000),
                     child: PlayerAction(
                         key: const ValueKey('player-rewind'),
-                        icon: Icons.replay_10_rounded,
-                        label: 'Back 10 seconds · hold for 1 minute',
+                        icon: Icons.replay_rounded,
+                        iconWidget:
+                            _skipIcon(forward: false, seconds: stepSeconds),
+                        label: tr(
+                            'Back {seconds} seconds · hold for 1 minute',
+                            {'seconds': stepSeconds}),
                         compact: widget.compact,
-                        onPressed: () => _seek(position - 10000))),
+                        onPressed: () =>
+                            _seek(position - stepSeconds * 1000))),
               PlayerAction(
                   key: const ValueKey('player-play-pause'),
                   focusNode: widget.playFocusNode,
@@ -394,14 +443,19 @@ class _PlayerTransportState extends State<PlayerTransport> {
               if (showSkip)
                 HoldToActivate(
                     holdDuration: const Duration(milliseconds: 400),
-                    onTap: () => _seek(position + 10000),
-                    onHold: () => _seek(position + 60000),
+                    onTap: () => _seek(position + stepSeconds * 1000),
+                    onHold: () => _seek(position + holdSeconds * 1000),
                     child: PlayerAction(
                         key: const ValueKey('player-forward'),
-                        icon: Icons.forward_10_rounded,
-                        label: 'Forward 10 seconds · hold for 1 minute',
+                        icon: Icons.forward_rounded,
+                        iconWidget:
+                            _skipIcon(forward: true, seconds: stepSeconds),
+                        label: tr(
+                            'Forward {seconds} seconds · hold for 1 minute',
+                            {'seconds': stepSeconds}),
                         compact: widget.compact,
-                        onPressed: () => _seek(position + 10000))),
+                        onPressed: () =>
+                            _seek(position + stepSeconds * 1000))),
               if (widget.onNext != null)
                 PlayerAction(
                     icon: Icons.skip_next_rounded,

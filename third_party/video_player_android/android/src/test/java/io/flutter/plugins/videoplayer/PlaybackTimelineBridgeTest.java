@@ -4,10 +4,15 @@ import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
+import android.util.LongSparseArray;
 import androidx.media3.common.C;
 import androidx.media3.common.Player;
 import androidx.media3.common.Timeline;
 import androidx.media3.exoplayer.ExoPlayer;
+import io.flutter.plugin.common.BinaryMessenger;
+import io.flutter.plugin.common.MethodCall;
+import io.flutter.plugin.common.MethodChannel;
+import java.io.File;
 import java.util.Map;
 import org.junit.Before;
 import org.junit.Test;
@@ -68,5 +73,44 @@ public final class PlaybackTimelineBridgeTest {
     Map<String, Object> data = PlaybackTimelineBridge.snapshot(player);
     assertFalse(data.containsKey("windowStart"));
     assertEquals(true, data.get("live"));
+  }
+  @Test public void timeshiftSnapshotIsASeekableLiveTimelineAnchoredAtOldest() {
+    Map<String, Object> state = new java.util.HashMap<>();
+    state.put("on", true);
+    state.put("availableMs", 60000L);
+    state.put("behindMs", 15000L);
+    state.put("oldestMs", 5000000L);
+    Map<String, Object> data = PlaybackTimelineBridge.timeshiftSnapshot(state);
+    assertEquals(true, data.get("seekable"));
+    assertEquals(true, data.get("live"));
+    assertEquals(true, data.get("timeshift"));
+    assertEquals(60000L, data.get("duration"));
+    assertEquals(45000L, data.get("position"));
+    assertEquals(60000L, data.get("buffered"));
+    assertEquals(60000L, data.get("defaultPosition"));
+    assertEquals(5000000L, data.get("windowStart"));
+  }
+  @Test public void timeshiftSnapshotClampsPositionToTheKeptWindow() {
+    Map<String, Object> state = new java.util.HashMap<>();
+    state.put("availableMs", 10000L);
+    state.put("behindMs", 30000L);
+    state.put("oldestMs", 100L);
+    Map<String, Object> data = PlaybackTimelineBridge.timeshiftSnapshot(state);
+    assertEquals(10000L, data.get("duration"));
+    assertEquals(0L, data.get("position"));
+  }
+  @Test public void timeshiftBudgetNeedsNoActivePlayer() {
+    File cache = new File(System.getProperty("java.io.tmpdir"));
+    PlaybackTimelineBridge bridge = new PlaybackTimelineBridge(
+        mock(BinaryMessenger.class), new LongSparseArray<>(), cache);
+    MethodChannel.Result result = mock(MethodChannel.Result.class);
+    bridge.onMethodCall(new MethodCall("timeshiftBudget", null), result);
+    verify(result).success(any(Map.class));
+
+    PlaybackTimelineBridge noCache = new PlaybackTimelineBridge(
+        mock(BinaryMessenger.class), new LongSparseArray<>());
+    MethodChannel.Result missing = mock(MethodChannel.Result.class);
+    noCache.onMethodCall(new MethodCall("timeshiftBudget", null), missing);
+    verify(missing).success(null);
   }
 }

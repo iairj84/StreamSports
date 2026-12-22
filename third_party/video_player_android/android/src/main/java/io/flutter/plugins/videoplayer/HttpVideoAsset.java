@@ -1,6 +1,7 @@
 // Copyright 2013 The Flutter Authors
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
+// Changed for StreamSports (2026): live MPEG-TS pause/rewind source, GPL-3.0.
 
 package io.flutter.plugins.videoplayer;
 
@@ -17,13 +18,15 @@ import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
-import androidx.media3.extractor.ExtractorsFactory;
+import java.io.File;
 import java.util.Map;
 
 final class HttpVideoAsset extends VideoAsset {
   @NonNull private final StreamingFormat streamingFormat;
   @NonNull private final Map<String, String> httpHeaders;
   @Nullable private final String userAgent;
+  /** Rolling live copy for progressive live streams; created with the media source factory. */
+  @Nullable private Timeshift timeshift;
 
   HttpVideoAsset(
       @Nullable String assetUrl,
@@ -58,6 +61,12 @@ final class HttpVideoAsset extends VideoAsset {
     return builder.build();
   }
 
+  @Nullable
+  @Override
+  public Timeshift timeshift() {
+    return timeshift;
+  }
+
   @NonNull
   @Override
   public MediaSource.Factory getMediaSourceFactory(@NonNull Context context) {
@@ -77,7 +86,25 @@ final class HttpVideoAsset extends VideoAsset {
   MediaSource.Factory getMediaSourceFactory(
       Context context, DefaultHttpDataSource.Factory initialFactory) {
     unstableUpdateDataSourceFactory(initialFactory, httpHeaders, userAgent);
-    DataSource.Factory dataSourceFactory = new DefaultDataSource.Factory(context, initialFactory);
+    DataSource.Factory dataSourceFactory;
+    if (streamingFormat == StreamingFormat.UNKNOWN) {
+      File cacheDir = context.getCacheDir();
+      if (cacheDir != null) {
+        if (timeshift == null) {
+          timeshift = new Timeshift(cacheDir, initialFactory);
+        }
+        final Timeshift copy = timeshift;
+        // The live player reads through the copy source. Until Dart arms the copy it passes
+        // every read straight to the configured HTTP factory; after arming it takes over the
+        // player's open connection and serves the rolling copy from local storage/memory.
+        DataSource.Factory live = () -> new TimeshiftDataSource(initialFactory, copy);
+        dataSourceFactory = new DefaultDataSource.Factory(context, live);
+      } else {
+        dataSourceFactory = new DefaultDataSource.Factory(context, initialFactory);
+      }
+    } else {
+      dataSourceFactory = new DefaultDataSource.Factory(context, initialFactory);
+    }
     return new DefaultMediaSourceFactory(dataSourceFactory, liveCaptionExtractors());
   }
 
@@ -89,7 +116,7 @@ final class HttpVideoAsset extends VideoAsset {
    * exposes undeclared CEA-608 by default.
    */
   @OptIn(markerClass = UnstableApi.class)
-  private static ExtractorsFactory liveCaptionExtractors() {
+  private static LiveTsExtractors liveCaptionExtractors() {
     return new LiveTsExtractors();
   }
 

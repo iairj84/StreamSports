@@ -68,6 +68,8 @@ public abstract class ExoPlayerEventListener implements Player.Listener {
 
   public void playRequested() { if (liveRecovery != null) liveRecovery.playRequested(); }
   public void pauseRequested() { if (liveRecovery != null) liveRecovery.pauseRequested(); }
+  /** A timeshift jump resets the load; do not count that wait as a live stall. */
+  public void timeshiftJumped() { if (liveRecovery != null) liveRecovery.seeked(); }
   public java.util.Map<String, Object> recoverySnapshot() {
     return liveRecovery == null ? java.util.Collections.emptyMap() : liveRecovery.snapshot();
   }

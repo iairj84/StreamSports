@@ -74,6 +74,15 @@ public abstract class VideoAsset {
   public abstract MediaItem getMediaItem();
 
   /**
+   * The rolling live copy this asset's media source can fill, or null when it is not a
+   * progressive live stream. Attached only to the main platform-view player.
+   */
+  @Nullable
+  public Timeshift timeshift() {
+    return null;
+  }
+
+  /**
    * Returns the configured media source factory, if needed for this asset type.
    *
    * @param context application context.

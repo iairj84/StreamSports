@@ -190,6 +190,8 @@ public class PlatformViewVideoPlayer extends VideoPlayer {
           return builtPlayer;
         });
     player.setLoadControl(liveLoadControl[0]);
+    // The main player is the only player allowed to arm the rolling live copy.
+    player.attachTimeshift(asset.timeshift());
     return player;
   }
 

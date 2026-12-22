@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../services/app_preferences.dart';
+import '../../services/live_timeshift.dart';
 import '../../services/picture_in_picture_service.dart';
 import '../../services/playback_service.dart';
 import '../../services/storage_service.dart';
 import '../../services/live_buffer.dart';
+import '../../utils/live_rewind.dart';
 import '../../utils/playback_buffer.dart';
+import '../../utils/skip_step.dart';
 import '../../utils/tv_theme.dart';
 import '../../widgets/live_resume_hint.dart';
 import '../../widgets/section_label.dart';
@@ -39,8 +44,37 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
   late bool _pipOnHome = _storage.getPictureInPictureOnHome();
   late String _buffer = _storage.getPlaybackBuffer();
   late int _liveBufferMs = _storage.getLiveBufferMs();
+  late int _liveRewindMinutes = _storage.getLiveRewindMinutes();
+  late int _skipStepSeconds = _storage.getSkipSeconds();
   late bool _detectDeadFeeds = _storage.getDetectDeadFeeds();
   late bool _musicIsPlaying = _storage.getTreatMusicAsPlaying();
+  TimeshiftStorageBudget? _rewindBudget;
+  int _rewindBudgetRequest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (PictureInPictureService.isAndroid) {
+      unawaited(_loadLiveRewindBudget());
+    }
+  }
+
+  /// Reads the device's effective pause & rewind storage cap. Keeps only the
+  /// newest answer, and does nothing when native storage info is unavailable.
+  Future<void> _loadLiveRewindBudget() async {
+    final request = ++_rewindBudgetRequest;
+    final budget = await LiveTimeshift.budget();
+    if (!mounted || request != _rewindBudgetRequest) return;
+    _setRewindBudget(budget);
+  }
+
+  /// Stores a fresh budget for both the row and the dialog, invalidating any
+  /// older in-flight request.
+  void _setRewindBudget(TimeshiftStorageBudget? budget) {
+    _rewindBudgetRequest++;
+    if (!mounted || (budget == null && _rewindBudget == null)) return;
+    setState(() => _rewindBudget = budget);
+  }
 
   /// Cancel is focused by default so a stray Select can't wipe anything.
   Future<bool> _confirm(String title, String message) async {
@@ -157,6 +191,70 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
     setState(() => _liveBufferMs = choice);
     await _storage.setLiveBufferMs(choice);
     await LiveBuffer.setDefault(choice);
+  }
+
+  String _rewindLabel(int minutes) => _rewindChoiceLabel(minutes);
+
+  String get _liveRewindSubtitle {
+    final choice = _rewindLabel(_liveRewindMinutes);
+    final budget = _rewindBudget;
+    if (_liveRewindMinutes <= 0 || budget == null || !budget.known) {
+      return '$choice · ${tr('Keeps live channels on this device so you can pause, rewind and skip. Applies from the next channel.')}';
+    }
+    final free = formatStorageSize(budget.usableBytes);
+    if (budget.memoryOnly) {
+      return '$choice · ${tr('Memory only · {free} free', {'free': free})}';
+    }
+    final cap = formatStorageSize(budget.capBytes);
+    final base = '$choice · ${tr('Uses up to {cap} · {free} free', {'cap': cap, 'free': free})}';
+    if (budget.recommendedMinutes == 0) {
+      return '$base · ${tr('Off recommended')}';
+    }
+    if (budget.recommendedMinutes != _liveRewindMinutes) {
+      return '$base · ${tr('{minutes} min recommended', {'minutes': budget.recommendedMinutes})}';
+    }
+    return base;
+  }
+
+  String _skipLabel(int seconds) =>
+      tr('{seconds} seconds', {'seconds': seconds});
+
+  Future<void> _pickLiveRewind() async {
+    final choice = await showDialog<int>(
+        context: context,
+        builder: (_) => _LiveRewindDialog(
+              selected: _liveRewindMinutes,
+              initial: _rewindBudget,
+              onBudget: _setRewindBudget,
+            ));
+    if (choice == null || !mounted) return;
+    setState(() => _liveRewindMinutes = choice);
+    await _storage.setLiveRewindMinutes(choice);
+  }
+
+  Future<void> _pickSkipStep() async {
+    final choice = await showDialog<int>(
+        context: context,
+        builder: (dialogContext) => SimpleDialog(
+              title: Text(tr('Skip buttons')),
+              children: [
+                for (final seconds in skipStepChoices)
+                  TvMenuTile(
+                    icon: Icons.fast_rewind_rounded,
+                    autofocus: seconds == _skipStepSeconds,
+                    title: _skipLabel(seconds),
+                    trailing: seconds == _skipStepSeconds
+                        ? Icon(Icons.check,
+                            color: Theme.of(dialogContext).colorScheme.primary)
+                        : null,
+                    onTap: () => Navigator.of(dialogContext).pop(seconds),
+                  ),
+              ],
+            ));
+    if (choice == null || !mounted) return;
+    setState(() => _skipStepSeconds = choice);
+    await _storage.setSkipSeconds(choice);
+    skipSeconds.value = choice;
   }
 
   Future<void> _pickBuffer() async {
@@ -283,6 +381,19 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
                         '${tr(_liveBufferLabel)} · ${tr('extra live video kept on hand so short dropouts pass unnoticed. Applies from the next channel.')}',
                     onTap: _pickLiveBuffer,
                   ),
+                  if (PictureInPictureService.isAndroid)
+                    TvMenuTile(
+                      icon: Icons.history_rounded,
+                      title: tr('Live TV pause & rewind'),
+                      subtitle: _liveRewindSubtitle,
+                      onTap: _pickLiveRewind,
+                    ),
+                  TvMenuTile(
+                    icon: Icons.fast_rewind_rounded,
+                    title: tr('Skip buttons'),
+                    subtitle: _skipLabel(_skipStepSeconds),
+                    onTap: _pickSkipStep,
+                  ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
                     child: Text(
@@ -379,5 +490,116 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
                 ],
               ),
             ));
+  }
+}
+
+String _rewindChoiceLabel(int minutes) =>
+    minutes == 0 ? tr('Off') : tr('{minutes} minutes', {'minutes': minutes});
+
+Widget _rewindStorageInfo(
+    BuildContext context, TimeshiftStorageBudget budget) {
+  final scheme = Theme.of(context).colorScheme;
+  final muted = Theme.of(context)
+      .textTheme
+      .bodySmall
+      ?.copyWith(color: scheme.onSurfaceVariant, height: 1.35);
+  final free = formatStorageSize(budget.usableBytes);
+  return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Text(tr('Free storage: {free}', {'free': free}),
+        style: Theme.of(context).textTheme.bodyMedium),
+    const SizedBox(height: 4),
+    if (budget.memoryOnly)
+      Text(
+        tr('Storage is too low for pause & rewind on disk. It runs in memory only (about 30 seconds). Free up space or choose Off.'),
+        style: muted,
+      )
+    else ...[
+      Text(
+        tr('Pause & rewind can use up to {cap} and keeps at least {reserve} free.', {
+          'cap': formatStorageSize(budget.capBytes),
+          'reserve': formatStorageSize(budget.reserveBytes),
+        }),
+        style: muted,
+      ),
+      const SizedBox(height: 4),
+      Text(
+        budget.recommendedMinutes > 0
+            ? tr('Recommended: {minutes} minutes for typical HD (about 13 Mbit/s).',
+                {'minutes': budget.recommendedMinutes})
+            : tr('Recommended: Off. Even a 10-minute window may not fit at about 13 Mbit/s.'),
+        style: muted?.copyWith(
+            color: scheme.primary, fontWeight: FontWeight.w600),
+      ),
+      const SizedBox(height: 2),
+      Text(
+        tr('Longer windows are shortened to stay within the limit.'),
+        style: muted,
+      ),
+    ],
+  ]);
+}
+
+/// Opens immediately with the row's budget, then refreshes it from native and
+/// sends the fresh answer back so the row cannot stay stale after a cancel.
+class _LiveRewindDialog extends StatefulWidget {
+  const _LiveRewindDialog({
+    required this.selected,
+    required this.initial,
+    required this.onBudget,
+  });
+
+  final int selected;
+  final TimeshiftStorageBudget? initial;
+  final ValueChanged<TimeshiftStorageBudget?> onBudget;
+
+  @override
+  State<_LiveRewindDialog> createState() => _LiveRewindDialogState();
+}
+
+class _LiveRewindDialogState extends State<_LiveRewindDialog> {
+  TimeshiftStorageBudget? _budget;
+
+  @override
+  void initState() {
+    super.initState();
+    _budget = widget.initial;
+    unawaited(_refresh());
+  }
+
+  Future<void> _refresh() async {
+    final budget = await LiveTimeshift.budget();
+    if (!mounted) return;
+    if (budget != null || _budget != null) {
+      setState(() => _budget = budget);
+    }
+    widget.onBudget(budget);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final budget = _budget;
+    return SimpleDialog(
+      title: Text(tr('Live TV pause & rewind')),
+      children: [
+        for (final (minutes, _) in liveRewindChoices)
+          TvMenuTile(
+            icon: Icons.history_rounded,
+            autofocus: minutes == widget.selected,
+            title: _rewindChoiceLabel(minutes),
+            trailing: minutes == widget.selected
+                ? Icon(Icons.check,
+                    color: Theme.of(context).colorScheme.primary)
+                : null,
+            onTap: () => Navigator.of(context).pop(minutes),
+          ),
+        if (budget != null && budget.known) ...[
+          const Divider(height: 16),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: _rewindStorageInfo(context, budget),
+          ),
+        ],
+      ],
+    );
   }
 }

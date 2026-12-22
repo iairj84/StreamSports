@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import io.flutter.view.TextureRegistry.SurfaceProducer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A class responsible for managing video playback using {@link ExoPlayer}.
@@ -43,6 +44,8 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
   @UnstableApi @Nullable protected DefaultTrackSelector trackSelector;
   // VesperTV patch: Multiview tile output, bound before prepare. Null for other players.
   @Nullable protected SurfaceHolder nativeSurfaceHolder;
+  // StreamSports: rolling live MPEG-TS copy, attached to the main platform player only.
+  @Nullable private Timeshift timeshift;
 
   private final Handler mainHandler = new Handler(Looper.getMainLooper());
   private boolean isDisposed = false;
@@ -197,7 +200,125 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
 
   @Override
   public void seekTo(long position) {
+    // video_player_hdr's play() seeks a zero-duration live stream to 0 when resuming.
+    // With a copy active that would throw away the paused position and reopen at the
+    // copy's read head; the copy's own jump methods move the load instead.
+    if (timeshiftHoldsSeek()) return;
     exoPlayer.seekTo(position);
+  }
+
+  /** Attaches the rolling copy from the main player's asset; null for other players. */
+  public void attachTimeshift(@Nullable Timeshift copy) {
+    if (timeshift != copy) releaseTimeshift();
+    timeshift = copy;
+  }
+
+  /**
+   * Live TV pause & rewind: a rolling copy of [minutes] (0 = off). Returns null when on, else
+   * why not. Main player, live, progressive MPEG-TS only (Dart asks only for live channels).
+   */
+  @Nullable
+  public String setTimeshift(boolean on, int minutes) {
+    Timeshift copy = timeshift;
+    if (copy == null) return "not a single stream (HLS)";
+    if (!on || minutes <= 0) {
+      copy.switchOff();
+      return "switched off";
+    }
+    if (!isTimeshiftLiveStream()) return "not live";
+    return copy.arm(minutes);
+  }
+
+  private boolean isTimeshiftLiveStream() {
+    return exoPlayer.isCurrentMediaItemLive() || exoPlayer.getDuration() == C.TIME_UNSET;
+  }
+
+  /**
+   * The player must not seek the live stream itself once a copy is armed: an
+   * early pause before the first read adopts the connection would otherwise let
+   * video_player_hdr's resume-to-zero workaround reopen the network.
+   */
+  private boolean timeshiftHoldsSeek() {
+    Timeshift copy = timeshift;
+    return copy != null && copy.isArmed() && isTimeshiftLiveStream();
+  }
+
+  /** Armed and started: the player is reading the rolling copy. */
+  public boolean isTimeshiftActive() {
+    Timeshift copy = timeshift;
+    return copy != null && copy.isActive() && isTimeshiftLiveStream();
+  }
+
+  @Nullable
+  public Map<String, Object> timeshiftState() {
+    Timeshift copy = timeshift;
+    if (copy == null || isDisposed) return null;
+    return copy.state(exoPlayer.getTotalBufferedDuration());
+  }
+
+  /** Moves the picture by [deltaMs] in the copy; returns state after, or null. */
+  @Nullable
+  public Map<String, Object> timeshiftJump(long deltaMs) {
+    Timeshift copy = timeshift;
+    if (copy == null || isDisposed) return null;
+    long behind = copy.jump(deltaMs, exoPlayer.getTotalBufferedDuration());
+    if (behind < 0) return null;
+    resetTimeshiftLoad();
+    Map<String, Object> state = copy.state(0);
+    state.put("behindMs", behind);
+    return state;
+  }
+
+  /**
+   * Timeline seek on the rolling copy: [position] is offset from the window's oldest byte,
+   * adjusted for a sliding [originalStart]. Returns false when no copy is active.
+   */
+  public boolean timeshiftSeek(long position, @Nullable Long originalStart, boolean liveOnly) {
+    Timeshift copy = timeshift;
+    if (copy == null || isDisposed) return false;
+    if (liveOnly && !isTimeshiftLiveStream()) return false;
+    Map<String, Object> state = copy.state(exoPlayer.getTotalBufferedDuration());
+    if (!Boolean.TRUE.equals(state.get("on"))) return false;
+    long available = number(state.get("availableMs"));
+    long oldest = number(state.get("oldestMs"));
+    long target = position;
+    if (originalStart != null) target += originalStart - oldest;
+    target = Math.max(0, Math.min(available, target));
+    long behind = Math.max(0, available - target);
+    long landed = copy.jumpToBehind(behind);
+    if (landed < 0) return false;
+    resetTimeshiftLoad();
+    return true;
+  }
+
+  /** Jumps to the live edge of the active copy and returns whether it moved. */
+  public boolean timeshiftGoLive() {
+    Timeshift copy = timeshift;
+    if (copy == null || isDisposed) return false;
+    long landed = copy.jumpToLive();
+    if (landed < 0) return false;
+    resetTimeshiftLoad();
+    return true;
+  }
+
+  /** A new load at the copy's pending offset: seekTo(0) when not already at 0. */
+  private void resetTimeshiftLoad() {
+    if (exoPlayer.getCurrentPosition() == 0) {
+      exoPlayer.stop();
+      exoPlayer.prepare();
+    } else {
+      exoPlayer.seekTo(0);
+    }
+    if (exoPlayerEventListener != null) exoPlayerEventListener.timeshiftJumped();
+  }
+
+  private static long number(Object value) {
+    return value instanceof Number ? ((Number) value).longValue() : 0L;
+  }
+
+  private void releaseTimeshift() {
+    Timeshift copy = timeshift;
+    if (copy != null) copy.release();
   }
 
   public void enableLiveRecovery() {
@@ -677,5 +798,7 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
       exoPlayerEventListener = null;
     }
     exoPlayer.release();
+    // After release: no loader reads the ring any more; the files go.
+    releaseTimeshift();
   }
 }

@@ -76,6 +76,12 @@ class AppConstants {
 
   /// Settings > Playback > Live buffer: live reserve in ms, -1 for Gradual.
   static const String keyLiveBufferMs = 'vesper_live_buffer_ms';
+
+  /// Settings > Playback > Live TV pause & rewind: rolling live copy in minutes.
+  static const String keyLiveRewindMinutes = 'vesper_live_rewind_min';
+
+  /// Settings > Playback > Skip buttons: seconds per skip tap.
+  static const String keySkipSeconds = 'vesper_skip_seconds';
   static const String keyTmdbApiKey = 'nox_tmdb_api_key';
   // Stremio-style subtitle add-ons (AddonService), JSON list.
   static const String keyAddons = 'vesper_addons';

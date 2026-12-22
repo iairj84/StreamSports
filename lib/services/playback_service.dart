@@ -17,6 +17,8 @@ import 'playlist_http_client.dart';
 
 import 'picture_in_picture_service.dart';
 import 'live_buffer.dart';
+import 'live_timeshift.dart';
+import '../utils/skip_step.dart';
 import 'buffering_failover.dart';
 import 'station_failover.dart';
 import 'playback_health.dart';
@@ -36,8 +38,9 @@ class PlaybackService extends ChangeNotifier {
         _storage.getPictureInPictureOnHome());
     try {
       unawaited(LiveBuffer.setDefault(_storage.getLiveBufferMs()));
+      skipSeconds.value = _storage.getSkipSeconds();
     } catch (_) {
-      // Storage not ready (tests): the 500 ms start stays.
+      // Storage not ready (tests): the 500 ms start and 10 s skip stay.
     }
   }
 
@@ -175,11 +178,16 @@ class PlaybackService extends ChangeNotifier {
 
   Future<bool> _readyToPlay(
       VideoPlayerHdrController c, int request, bool live,
-      {Channel? channel}) async {
+      {Channel? channel, bool catchUp = false}) async {
     if (!_owns(c, request)) return false;
     await PlaybackHealthBridge.configure(c, live);
     final target = channel ?? currentChannel;
     if (target != null) await LiveBuffer.configure(c, target);
+    if (shouldArmLiveTimeshift(
+        channel: target, live: live, catchUp: catchUp)) {
+      final minutes = _storage.getLiveRewindMinutes();
+      if (minutes > 0) await LiveTimeshift.configure(c, minutes: minutes);
+    }
     if (!_owns(c, request)) return false;
     notifyListeners();
     await SchedulerBinding.instance.endOfFrame;
@@ -617,7 +625,7 @@ class PlaybackService extends ChangeNotifier {
       // one frame, black until the next keyframe, then the picture
       // (Timeline guide).
       if (!await _readyToPlay(newController, request, isLive,
-          channel: channel)) {
+          channel: playable, catchUp: urlOverride != null)) {
         return;
       }
       tuneReadyMs = tune.elapsedMilliseconds;
@@ -735,7 +743,10 @@ class PlaybackService extends ChangeNotifier {
       initFuture = future;
       notifyListeners();
       await future;
-      if (!await _readyToPlay(next, request, true, channel: playable)) return;
+      if (!await _readyToPlay(next, request, true,
+          channel: playable, catchUp: _catchupUrl != null)) {
+        return;
+      }
       await next.play();
       if (!_owns(next, request)) return;
       reconnectStatus = null;
@@ -784,7 +795,11 @@ class PlaybackService extends ChangeNotifier {
     }
     if (profile == null || !profile.isXtream) return false;
 
-    final currentOrigin = _originOf(channel.url);
+    // A catch-up recording is retried on the backup server with its catch-up
+    // path too, never as the live stream (and never armed for timeshift).
+    final catchUpUrl = _catchupUrl;
+    final streamUrl = catchUpUrl ?? channel.url;
+    final currentOrigin = _originOf(streamUrl);
     final candidates = profile.serverCandidates
         .where((s) => _originOf(s) != currentOrigin)
         .toList();
@@ -816,7 +831,7 @@ class PlaybackService extends ChangeNotifier {
       await Future<void>.delayed(_backupServerDelay);
       if (_disposed || request != _request) return false;
 
-      final retryUrl = _swapOrigin(channel.url, server);
+      final retryUrl = _swapOrigin(streamUrl, server);
       final retryController = createController(channel, url: retryUrl);
       controller = retryController;
       try {
@@ -828,7 +843,7 @@ class PlaybackService extends ChangeNotifier {
         initFuture = future;
         await future;
         if (!await _readyToPlay(retryController, request, true,
-            channel: channel)) {
+            channel: channel, catchUp: catchUpUrl != null)) {
           return false;
         }
         await retryController.play();

@@ -13,8 +13,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:nox_iptv/services/app_preferences.dart';
 import 'package:nox_iptv/services/catalog_database.dart';
 import 'package:nox_iptv/services/epg_service.dart';
+import 'package:nox_iptv/services/playback_timeline.dart';
 import 'package:nox_iptv/services/playlist_manager.dart';
 import 'package:nox_iptv/services/storage_service.dart';
+import 'package:nox_iptv/utils/skip_step.dart';
 import 'package:nox_iptv/screens/settings/settings_menu_screen.dart';
 import 'package:nox_iptv/screens/settings/general_settings_screen.dart';
 import 'package:nox_iptv/screens/settings/epg_settings_screen.dart';
@@ -88,6 +90,7 @@ void main() {
     guide = Guide(storage);
   });
   tearDown(() {
+    skipSeconds.value = defaultSkipSeconds;
     prefs.dispose();
     playlist.dispose();
     guide.dispose();
@@ -304,6 +307,137 @@ void main() {
     expect(find.byType(PlaylistManagerScreen), findsOneWidget);
     expect(find.text('Refresh playlists'), findsOneWidget);
     expect(find.text('TV guide'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('live pause, rewind and skip settings persist', (tester) async {
+    const size = Size(390, 844);
+    await open(tester, const GeneralSettingsScreen(), size);
+    await revealTile(tester, find.text('Live TV pause & rewind'), size);
+    await tester.tap(find.text('Live TV pause & rewind'));
+    await tester.pumpAndSettle();
+    expect(find.text('10 minutes'), findsOneWidget);
+    await tester.tap(find.text('10 minutes'));
+    await tester.pumpAndSettle();
+    expect(storage.getLiveRewindMinutes(), 10);
+
+    await revealTile(tester, find.text('Skip buttons'), size);
+    await tester.tap(find.text('Skip buttons'));
+    await tester.pumpAndSettle();
+    expect(find.text('15 seconds'), findsOneWidget);
+    await tester.tap(find.text('15 seconds'));
+    await tester.pumpAndSettle();
+    expect(storage.getSkipSeconds(), 15);
+    expect(skipSeconds.value, 15);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('live pause & rewind shows storage cap and recommendation',
+      (tester) async {
+    const gb = 1024 * 1024 * 1024;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(PlaybackTimelineBridge.channel,
+        (call) async {
+      if (call.method != 'timeshiftBudget') return null;
+      return {
+        'memoryOnly': false,
+        'capBytes': 4 * gb,
+        'usableBytes': 8 * gb,
+        'totalBytes': 16 * gb,
+        'reserveBytes': 16 * gb ~/ 10,
+        'recommendedMinutes': 30,
+      };
+    });
+    addTearDown(() => messenger
+        .setMockMethodCallHandler(PlaybackTimelineBridge.channel, null));
+    const size = Size(390, 844);
+    await open(tester, const GeneralSettingsScreen(), size);
+    await revealTile(tester, find.text('Live TV pause & rewind'), size);
+    expect(find.textContaining('Uses up to 4.0 GB · 8.0 GB free'), findsOneWidget);
+    await tester.tap(find.text('Live TV pause & rewind'));
+    await tester.pumpAndSettle();
+    expect(find.text('Free storage: 8.0 GB'), findsOneWidget);
+    expect(find.textContaining('can use up to 4.0 GB and keeps at least 1.6 GB free'),
+        findsOneWidget);
+    expect(
+        find.text('Recommended: 30 minutes for typical HD (about 13 Mbit/s).'),
+        findsOneWidget);
+    await tester.tap(find.text('60 minutes'));
+    await tester.pumpAndSettle();
+    expect(storage.getLiveRewindMinutes(), 60);
+    expect(find.textContaining('60 minutes · Uses up to 4.0 GB'), findsOneWidget);
+    expect(find.textContaining('30 min recommended'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('low storage shows memory-only pause & rewind advice',
+      (tester) async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(PlaybackTimelineBridge.channel,
+        (call) async {
+      if (call.method != 'timeshiftBudget') return null;
+      return {
+        'memoryOnly': true,
+        'capBytes': 32 * 1024 * 1024,
+        'usableBytes': 100 * 1024 * 1024,
+        'totalBytes': 8 * 1024 * 1024 * 1024,
+        'reserveBytes': 1024 * 1024 * 1024,
+        'recommendedMinutes': 0,
+      };
+    });
+    addTearDown(() => messenger
+        .setMockMethodCallHandler(PlaybackTimelineBridge.channel, null));
+    const size = Size(390, 844);
+    await open(tester, const GeneralSettingsScreen(), size);
+    await revealTile(tester, find.text('Live TV pause & rewind'), size);
+    expect(find.textContaining('Memory only · 100 MB free'), findsOneWidget);
+    await tester.tap(find.text('Live TV pause & rewind'));
+    await tester.pumpAndSettle();
+    expect(find.text('Free storage: 100 MB'), findsOneWidget);
+    expect(find.textContaining('runs in memory only'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('dialog refresh updates the row after cancel, even at 0 MB free',
+      (tester) async {
+    var calls = 0;
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(PlaybackTimelineBridge.channel,
+        (call) async {
+      if (call.method != 'timeshiftBudget') return null;
+      calls++;
+      if (calls == 1) {
+        return {
+          'memoryOnly': false,
+          'capBytes': 4 * 1024 * 1024 * 1024,
+          'usableBytes': 8 * 1024 * 1024 * 1024,
+          'totalBytes': 16 * 1024 * 1024 * 1024,
+          'reserveBytes': 16 * 1024 * 1024 * 1024 ~/ 10,
+          'recommendedMinutes': 30,
+        };
+      }
+      return {
+        'memoryOnly': true,
+        'capBytes': 32 * 1024 * 1024,
+        'usableBytes': 0,
+        'totalBytes': 16 * 1024 * 1024 * 1024,
+        'reserveBytes': 16 * 1024 * 1024 * 1024 ~/ 10,
+        'recommendedMinutes': 0,
+      };
+    });
+    addTearDown(() => messenger
+        .setMockMethodCallHandler(PlaybackTimelineBridge.channel, null));
+    const size = Size(390, 844);
+    await open(tester, const GeneralSettingsScreen(), size);
+    await revealTile(tester, find.text('Live TV pause & rewind'), size);
+    expect(find.textContaining('Uses up to 4.0 GB · 8.0 GB free'), findsOneWidget);
+    await tester.tap(find.text('Live TV pause & rewind'));
+    await tester.pumpAndSettle();
+    expect(find.text('Free storage: 0 MB'), findsOneWidget);
+    expect(find.textContaining('runs in memory only'), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(
+        find.textContaining('Memory only · 0 MB free'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
   testWidgets('multiview can be enabled while media hub remains removed',

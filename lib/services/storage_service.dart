@@ -11,7 +11,9 @@ import '../models/playlist_profile.dart';
 import '../models/sports.dart';
 import '../models/station.dart';
 import '../utils/constants.dart';
+import '../utils/live_rewind.dart';
 import '../utils/playback_buffer.dart';
+import '../utils/skip_step.dart';
 
 /// Wraps [SharedPreferences] for small settings values, and the OS temp
 /// directory for larger cached payloads (parsed playlist/catalog JSON) —
@@ -417,6 +419,28 @@ class StorageService {
 
   Future<void> setLiveBufferMs(int ms) =>
       _prefs.setInt(AppConstants.keyLiveBufferMs, ms);
+
+  /// Settings > Playback > Live TV pause & rewind, in minutes. 0 is off;
+  /// an unknown stored value falls back to the 30-minute default.
+  int getLiveRewindMinutes() {
+    final stored = _prefs.getInt(AppConstants.keyLiveRewindMinutes);
+    return liveRewindChoices.any((choice) => choice.$1 == stored)
+        ? stored!
+        : defaultLiveRewindMinutes;
+  }
+
+  Future<void> setLiveRewindMinutes(int minutes) =>
+      _prefs.setInt(AppConstants.keyLiveRewindMinutes, minutes);
+
+  /// Settings > Playback > Skip buttons, in seconds. An unknown stored value
+  /// falls back to 10 seconds.
+  int getSkipSeconds() {
+    final stored = _prefs.getInt(AppConstants.keySkipSeconds);
+    return isValidSkipSeconds(stored ?? -1) ? stored! : defaultSkipSeconds;
+  }
+
+  Future<void> setSkipSeconds(int seconds) =>
+      _prefs.setInt(AppConstants.keySkipSeconds, seconds);
 
   /// Settings > Playback: the master switch for the no-picture verdict. Off
   /// by default, so a feed the check reads wrongly can be silenced for the

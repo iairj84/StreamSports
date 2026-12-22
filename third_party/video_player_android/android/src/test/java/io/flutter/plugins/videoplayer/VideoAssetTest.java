@@ -5,6 +5,8 @@
 package io.flutter.plugins.videoplayer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
@@ -120,6 +122,29 @@ public final class VideoAssetTest {
 
     verify(mockFactory).setAllowCrossProtocolRedirects(true);
     verify(mockFactory).setDefaultRequestProperties(headers);
+  }
+
+  @Test
+  public void progressiveRemoteGetsATimeshiftCopyAndHlsDoesNot() {
+    VideoAsset progressive =
+        VideoAsset.fromRemoteUrl(
+            "https://flutter.dev/live/test.ts",
+            VideoAsset.StreamingFormat.UNKNOWN,
+            new HashMap<>(),
+            null);
+    assertNull(progressive.timeshift());
+    ((HttpVideoAsset) progressive)
+        .getMediaSourceFactory(ApplicationProvider.getApplicationContext());
+    assertNotNull(progressive.timeshift());
+
+    VideoAsset hls =
+        VideoAsset.fromRemoteUrl(
+            "https://flutter.dev/live/test.m3u8",
+            VideoAsset.StreamingFormat.HTTP_LIVE,
+            new HashMap<>(),
+            null);
+    hls.getMediaSourceFactory(ApplicationProvider.getApplicationContext());
+    assertNull(hls.timeshift());
   }
 
   @Test

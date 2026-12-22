@@ -1,5 +1,61 @@
 # Design notes
 
+## Live TV pause, rewind and skip over one connection (Android MPEG-TS, 2026-12-22)
+
+Limits and design: `docs/superpowers/specs/2026-12-22-live-timeshift-design.md`;
+plan: `docs/superpowers/plans/2026-12-22-live-timeshift-plan.md`. Scope is the
+main Android platform-view player on progressive live MPEG-TS only. HLS, DASH,
+RTSP, local/finite streams, catch-up and VOD keep the existing path; Multiview
+and texture tiles never attach the copy.
+
+While a live channel plays and the setting is on, `TimeshiftDataSource` lets
+the player's one HTTP connection continue as the writer after Dart arms the
+copy. The writer appends to a rolling cache directory (`Timeshift`, 16 MB
+files, up to the device's adaptive cap or the setting's window; memory-only
+32 MB fallback when storage is short), and the player reads the copy. The cap
+is `min(6 GB, 75% of free space, free space - reserve)` where the reserve is
+10% of total storage clamped to 1–2 GB, so small or nearly full devices keep
+more headroom and large ones stay at 6 GB. Old rings from a killed run
+are deleted off the main thread. Pausing therefore stops the player, not the
+download; resume reads from the paused byte. Skip and slider
+seeks set a byte offset in the copy at a PCR keyframe and reload the player at
+that offset; Go live jumps near the newest keyframe. No second provider
+connection is opened.
+
+Settings > Playback adds Live TV pause & rewind (Off/10/30/60 min, default 30)
+and Skip buttons (5/10/15/30/60 s, default 10). The rewind setting arms on the
+next channel; skip step updates open controls at once. The settings row and
+dialog show free storage, the effective cap, the reserve, and a recommended
+window (the longest of 0/10/30/60 min that fits the cap for typical HD at
+about 13 Mbit/s; longer choices are shortened to the cap). The dialog fetches
+a fresh budget and updates the row too, including a full device (0 MB free,
+memory only). The existing
+`iptv-app/playback-timeline` channel carries `setTimeshift`, `timeshiftState`,
+`timeshiftJump`, `timeshiftBudget` (shared `Timeshift.storageBudget` policy
+with `arm`, requires no active player), and makes
+`snapshot`/`seek`/`goLive` timeshift-aware with a synthetic live timeline
+(`timeshift: true`, duration = kept window) so controls appear after 1 s of
+copy instead of the 30 s provider-DVR threshold.
+
+Known limits: progressive MPEG-TS with an unset length only; a provider that
+bursts more than the existing 8 s HTTP read timeout still fails like any live
+stream (the copy's writer reconnects and deduplicates resent TS packets with
+`TsResend`). Not ported: VesperTV's `TsSplice` for Tuliprox/PID changes; an
+encoder restart with changed PIDs/codec reloads through existing live recovery
+rather than splicing inside the copy. `VideoPlayer.seekTo` is ignored while
+the copy holds the stream so `video_player_hdr`'s resume-to-zero workaround
+cannot throw away a paused position. A failed arm or missing native support
+degrades to normal live playback.
+
+Tests: native `TimeshiftTest`, `PlaybackTimelineBridgeTest`,
+`VideoPlayerTest` and `VideoAssetTest` (Gradle
+`:video_player_android:testDebugUnitTest`); Dart `test/live_timeshift_test.dart`
+and the settings tests. The rolling copy was checked on an onn 4K Pro over ADB
+with a local MPEG-TS stream (single provider connection, pause freeze, forward
+and back skips, Go live, and ring cleanup). The adaptive storage advice is
+covered by native and Dart tests; the onn run used plenty of free storage and
+stayed at the 6 GB ceiling.
+
 ## Guide clean-up and refresh safety (2026-12-22)
 
 Our guide database already uses WAL and batched inserts, and the full-schedule

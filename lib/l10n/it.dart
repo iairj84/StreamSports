@@ -1294,4 +1294,31 @@ const Map<String, String> kIt = {
       "Il flusso è in riproduzione ma invia silenzio. Il fornitore potrebbe servire un segnaposto: prova un altro flusso.",
   "{from} has no sound — switched to {to}.":
       "{from} non ha audio: passato a {to}.",
+
+  // ── Live TV pause & rewind, skip buttons ────────────────────────────
+  'Back {seconds} seconds · hold for 1 minute':
+      'Indietro di {seconds} secondi · tieni premuto per 1 minuto',
+  'Forward {seconds} seconds · hold for 1 minute':
+      'Avanti di {seconds} secondi · tieni premuto per 1 minuto',
+  '{minutes} minutes': '{minutes} minuti',
+  '{seconds} seconds': '{seconds} secondi',
+  'Live TV pause & rewind': 'Pausa e riavvolgimento in diretta',
+  'Skip buttons': 'Pulsanti di salto',
+  'Keeps live channels on this device so you can pause, rewind and skip. Applies from the next channel.':
+      'Conserva i canali in diretta su questo dispositivo per mettere in pausa, riavvolgere e saltare. Si applica dal canale successivo.',
+  'Uses up to {cap} · {free} free': 'Usa fino a {cap} · {free} liberi',
+  '{minutes} min recommended': '{minutes} min consigliati',
+  'Memory only · {free} free': 'Solo in memoria · {free} liberi',
+  'Off recommended': 'Disattivato consigliato',
+  'Free storage: {free}': 'Spazio libero: {free}',
+  'Storage is too low for pause & rewind on disk. It runs in memory only (about 30 seconds). Free up space or choose Off.':
+      'Spazio insufficiente per pausa e riavvolgimento su disco. Funziona solo in memoria (circa 30 secondi). Libera spazio o scegli Disattivato.',
+  'Pause & rewind can use up to {cap} and keeps at least {reserve} free.':
+      'Pausa e riavvolgimento possono usare fino a {cap} e lasciano almeno {reserve} liberi.',
+  'Recommended: {minutes} minutes for typical HD (about 13 Mbit/s).':
+      'Consigliato per HD tipica (circa 13 Mbit/s): {minutes} minuti.',
+  'Recommended: Off. Even a 10-minute window may not fit at about 13 Mbit/s.':
+      'Consigliato: Disattivato. Anche una finestra di 10 minuti potrebbe non bastare a circa 13 Mbit/s.',
+  'Longer windows are shortened to stay within the limit.':
+      'Le finestre più lunghe vengono accorciate per rispettare il limite.',
 };

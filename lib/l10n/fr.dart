@@ -1317,10 +1317,32 @@ const Map<String, String> kFr = {
   "Picture-in-picture": "Image dans l’image",
   "channels": "chaînes",
   'Sports unavailable. Try again.': 'Sports indisponibles. Réessayez.',
-  'Back 10 seconds · hold for 1 minute':
-      'Reculer de 10 secondes · maintenir pour 1 minute',
-  'Forward 10 seconds · hold for 1 minute':
-      'Avancer de 10 secondes · maintenir pour 1 minute',
+  'Back {seconds} seconds · hold for 1 minute':
+      'Reculer de {seconds} secondes · maintenir pour 1 minute',
+  'Forward {seconds} seconds · hold for 1 minute':
+      'Avancer de {seconds} secondes · maintenir pour 1 minute',
+  '{minutes} minutes': '{minutes} minutes',
+  '{seconds} seconds': '{seconds} secondes',
+  'Live TV pause & rewind': 'Pause et retour en arrière en direct',
+  'Skip buttons': 'Boutons de saut',
+  'Keeps live channels on this device so you can pause, rewind and skip. Applies from the next channel.':
+      'Conserve les chaînes en direct sur cet appareil pour les mettre en pause, revenir en arrière et sauter. S’applique à partir de la chaîne suivante.',
+  'Uses up to {cap} · {free} free':
+      'Utilise jusqu’à {cap} · {free} libres',
+  '{minutes} min recommended': '{minutes} min recommandées',
+  'Memory only · {free} free': 'Mémoire seule · {free} libres',
+  'Off recommended': 'Désactivé recommandé',
+  'Free storage: {free}': 'Stockage libre : {free}',
+  'Storage is too low for pause & rewind on disk. It runs in memory only (about 30 seconds). Free up space or choose Off.':
+      'Stockage insuffisant pour la pause et le retour en arrière sur disque. Fonctionne uniquement en mémoire (environ 30 secondes). Libérez de l’espace ou choisissez Désactivé.',
+  'Pause & rewind can use up to {cap} and keeps at least {reserve} free.':
+      'La pause et le retour en arrière peuvent utiliser jusqu’à {cap} et laissent au moins {reserve} libres.',
+  'Recommended: {minutes} minutes for typical HD (about 13 Mbit/s).':
+      'Recommandé pour la HD typique (environ 13 Mbit/s) : {minutes} minutes.',
+  'Recommended: Off. Even a 10-minute window may not fit at about 13 Mbit/s.':
+      'Recommandé : Désactivé. Même une fenêtre de 10 minutes risque de ne pas tenir à environ 13 Mbit/s.',
+  'Longer windows are shortened to stay within the limit.':
+      'Les fenêtres plus longues sont raccourcies pour respecter la limite.',
   'Adjust volume': 'Régler le volume',
   'Hide volume': 'Masquer le volume',
   'Exit fullscreen': 'Quitter le plein écran',

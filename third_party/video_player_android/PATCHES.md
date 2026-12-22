@@ -66,12 +66,41 @@ The Dart side (`lib/widgets/native_tile_hole.dart`, `MultiviewSession`,
 `android/app/src/main/kotlin/com/nox/nox_iptv/MainActivity.kt` belong to the
 same change.
 
+### 6. Live TV pause, rewind and skip over one connection (Android MPEG-TS)
+Ported from VesperTV's rolling-copy design. For progressive live MPEG-TS on
+the main platform-view player only, the player's open provider connection
+becomes a writer that fills a rolling disk/memory copy; the player reads that
+copy, so pausing stops playback rather than downloading and skip/rewind moves a
+pointer in the copy. HLS, DASH, RTSP, local/finite streams and Multiview tiles
+keep the existing path.
+
+- `android/src/main/java/io/flutter/plugins/videoplayer/Timeshift.java` (new, GPL-3.0)
+- `android/src/main/java/io/flutter/plugins/videoplayer/TimeshiftDataSource.java` (new, GPL-3.0)
+- `android/src/main/java/io/flutter/plugins/videoplayer/TsResend.java` (new, GPL-3.0)
+- `android/src/main/java/io/flutter/plugins/videoplayer/LiveThreads.java` (new, GPL-3.0)
+- `android/src/main/java/io/flutter/plugins/videoplayer/HttpVideoAsset.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/VideoAsset.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/VideoPlayer.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/ExoPlayerEventListener.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/PlaybackTimelineBridge.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/VideoPlayerPlugin.java` (passes the cache dir for `timeshiftBudget`)
+- `android/src/main/java/io/flutter/plugins/videoplayer/platformview/PlatformViewVideoPlayer.java`
+- `android/src/test/java/io/flutter/plugins/videoplayer/TimeshiftTest.java` (new)
+- `android/src/test/java/io/flutter/plugins/videoplayer/PlaybackTimelineBridgeTest.java`
+- `android/src/test/java/io/flutter/plugins/videoplayer/VideoPlayerTest.java`
+- `android/src/test/java/io/flutter/plugins/videoplayer/VideoAssetTest.java`
+
+Not ported: VesperTV's `TsSplice` (PID/timestamp remapping for Tuliprox source
+switches). A changed codec/PID after an encoder restart is handled by the
+existing live recovery reload, not continued inside the copy. `HttpVideoAsset`
+keeps the repository's `LiveTsExtractors` (captions/corrupt-audio guard).
+
 ## Upgrading the fork
 
 1. Download the pristine upstream tag for the new version and diff it
    against `e839d1c:third_party/video_player_android` to confirm the
    baseline moved cleanly.
-2. Re-apply the five patches above in order (or cherry-pick the commits
+2. Re-apply the six patches above in order (or cherry-pick the commits
    onto the new tree and resolve conflicts).
 3. Regenerate the pigeon outputs if `pigeons/messages.dart` changed
    (`lib/src/messages.g.dart`, `Messages.kt`), update the version in this

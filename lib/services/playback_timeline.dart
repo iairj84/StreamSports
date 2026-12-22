@@ -11,17 +11,23 @@ class PlaybackTimeline {
       required this.position,
       required this.buffered,
       required this.defaultPosition,
-      this.windowStart});
-  final bool seekable, live;
+      this.windowStart,
+      this.timeshift = false});
+  final bool seekable, live, timeshift;
   final int duration, position, buffered, defaultPosition;
   final int? windowStart;
-  bool get hasDvr => live && seekable && duration >= 30000;
+  // A rolling live copy becomes useful as soon as a second is kept, so the
+  // controls appear while the window is still growing. A provider's own DVR
+  // timeline still waits for a real half-minute window.
+  bool get hasDvr =>
+      live && seekable && (timeshift ? duration >= 1000 : duration >= 30000);
   bool get behindLive => live && defaultPosition - position > 15000;
   factory PlaybackTimeline.fromMap(Map data) {
     int number(String key) => (data[key] as num?)?.toInt() ?? 0;
     return PlaybackTimeline(
         seekable: data['seekable'] == true,
         live: data['live'] == true,
+        timeshift: data['timeshift'] == true,
         duration: number('duration'),
         position: number('position'),
         buffered: number('buffered'),

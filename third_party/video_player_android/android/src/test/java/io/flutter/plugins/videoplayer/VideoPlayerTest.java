@@ -30,7 +30,9 @@ import com.google.common.collect.ImmutableList;
 import io.flutter.plugins.videoplayer.platformview.PlatformViewExoPlayerEventListener;
 import io.flutter.view.TextureRegistry.SurfaceProducer;
 import java.lang.reflect.Field;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -185,6 +187,101 @@ public final class VideoPlayerTest {
 
     videoPlayer.seekTo(10L);
     verify(mockExoPlayer).seekTo(10);
+
+    videoPlayer.dispose();
+  }
+
+  @Test
+  public void timeshiftArmsOnlyForLiveAndReleasesOnDispose() {
+    VideoPlayer videoPlayer = createVideoPlayer();
+    assertEquals("not a single stream (HLS)", videoPlayer.setTimeshift(true, 30));
+
+    Timeshift copy = mock(Timeshift.class);
+    videoPlayer.attachTimeshift(copy);
+    assertEquals("not live", videoPlayer.setTimeshift(true, 30));
+    verify(copy, never()).arm(anyInt());
+
+    when(mockExoPlayer.isCurrentMediaItemLive()).thenReturn(true);
+    assertNull(videoPlayer.setTimeshift(true, 30));
+    verify(copy).arm(30);
+    assertEquals("switched off", videoPlayer.setTimeshift(false, 30));
+    verify(copy).switchOff();
+
+    videoPlayer.dispose();
+    verify(copy).release();
+  }
+
+  @Test
+  public void seekToIsIgnoredWhileTheRollingCopyHoldsTheStream() {
+    VideoPlayer videoPlayer = createVideoPlayer();
+    Timeshift copy = mock(Timeshift.class);
+    videoPlayer.attachTimeshift(copy);
+    when(mockExoPlayer.isCurrentMediaItemLive()).thenReturn(true);
+    when(copy.isArmed()).thenReturn(true);
+    when(copy.isActive()).thenReturn(true);
+
+    videoPlayer.seekTo(0L);
+    verify(mockExoPlayer, never()).seekTo(anyLong());
+    assertTrue(videoPlayer.isTimeshiftActive());
+
+    videoPlayer.dispose();
+  }
+
+  @Test
+  public void seekToIsAlreadyIgnoredAfterArmingButBeforeTheCopyTakesOver() {
+    VideoPlayer videoPlayer = createVideoPlayer();
+    Timeshift copy = mock(Timeshift.class);
+    videoPlayer.attachTimeshift(copy);
+    when(mockExoPlayer.isCurrentMediaItemLive()).thenReturn(true);
+    when(copy.isArmed()).thenReturn(true);
+    when(copy.isActive()).thenReturn(false);
+
+    // Pausing before the copy's first read must not let resume reopen the stream.
+    videoPlayer.seekTo(0L);
+    verify(mockExoPlayer, never()).seekTo(anyLong());
+    assertFalse(videoPlayer.isTimeshiftActive());
+
+    videoPlayer.dispose();
+  }
+
+  @Test
+  public void timeshiftSeekUsesTheSlidingWindowAnchorAndJumpsAtAKeyframe() {
+    VideoPlayer videoPlayer = createVideoPlayer();
+    Timeshift copy = mock(Timeshift.class);
+    videoPlayer.attachTimeshift(copy);
+    when(mockExoPlayer.isCurrentMediaItemLive()).thenReturn(true);
+    Map<String, Object> state = new HashMap<>();
+    state.put("on", true);
+    state.put("availableMs", 60000L);
+    state.put("oldestMs", 105000L);
+    when(copy.state(anyLong())).thenReturn(state);
+    when(copy.jumpToBehind(15000L)).thenReturn(15000L);
+    when(copy.jumpToBehind(0L)).thenReturn(0L);
+
+    // Position 50 s from an older oldest (100 s), now oldest is 105 s: 45 s offset, 15 s behind.
+    assertTrue(videoPlayer.timeshiftSeek(50000L, 100000L, true));
+    verify(copy).jumpToBehind(15000L);
+    verify(mockExoPlayer).stop();
+    verify(mockExoPlayer, atLeastOnce()).prepare();
+
+    // Past the newest point clamps to live.
+    assertTrue(videoPlayer.timeshiftSeek(999999L, null, true));
+    verify(copy).jumpToBehind(0L);
+
+    videoPlayer.dispose();
+  }
+
+  @Test
+  public void timeshiftGoLiveSeeksToZeroUnlessAlreadyThere() {
+    VideoPlayer videoPlayer = createVideoPlayer();
+    Timeshift copy = mock(Timeshift.class);
+    videoPlayer.attachTimeshift(copy);
+    when(copy.jumpToLive()).thenReturn(1000L);
+    when(mockExoPlayer.getCurrentPosition()).thenReturn(1234L);
+
+    assertTrue(videoPlayer.timeshiftGoLive());
+    verify(mockExoPlayer).seekTo(0L);
+    verify(mockExoPlayer, never()).stop();
 
     videoPlayer.dispose();
   }
