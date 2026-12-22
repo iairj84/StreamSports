@@ -1,9 +1,12 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:nox_iptv/models/channel.dart';
 import 'package:nox_iptv/models/playlist_profile.dart';
 import 'package:nox_iptv/services/catalog_database.dart';
+import 'package:nox_iptv/services/playback_service.dart';
 import 'package:nox_iptv/services/playlist_manager.dart';
 import 'package:nox_iptv/services/storage_service.dart';
 import 'package:nox_iptv/utils/constants.dart';
@@ -206,6 +209,78 @@ void main() {
     expect(playlist.refreshed, isEmpty);
 
     playlist.dispose();
+  });
+
+  test('the probe waits while a stream plays and runs on the next check',
+      () async {
+    final store = await storage([_m3u('games')]);
+    final playlist = _ProbePlaylist(store, CatalogDatabase());
+    playlist.fingerprint = 'm3u 1000 -';
+    await playlist.probeForContentChanges();
+
+    await letTheIntervalPass(store, 'games');
+    var playing = true;
+    playlist.playbackBusy = () => playing;
+    playlist.fingerprint = 'm3u 1200 -';
+    await playlist.probeForContentChanges();
+
+    expect(playlist.probes, 1,
+        reason: 'A list swap while a stream plays could stutter the picture');
+    expect(playlist.refreshed, isEmpty);
+
+    playing = false;
+    await playlist.probeForContentChanges();
+    expect(playlist.probes, 3,
+        reason: 'The held probe checks, then confirms the new fingerprint');
+    expect(playlist.refreshed, ['games']);
+
+    playlist.dispose();
+  });
+
+  test('playback starting mid-probe holds the remaining playlists', () async {
+    final store = await storage([_m3u('one'), _m3u('two')]);
+    final playlist = _ProbePlaylist(store, CatalogDatabase());
+    playlist.fingerprint = 'm3u 1000 -';
+    await letTheIntervalPass(store, 'one');
+    await letTheIntervalPass(store, 'two');
+    final before = store.getLastContentCheck('two');
+    playlist.playbackBusy = () => playlist.probes >= 1;
+
+    await playlist.probeForContentChanges();
+
+    expect(playlist.probes, 1,
+        reason: 'The second playlist waits once a stream starts');
+    expect(store.getLastContentCheck('two'), before,
+        reason: 'The held playlist keeps its old check time');
+    playlist.dispose();
+  });
+
+  test('PlaybackService wires playbackBusy to the playlist manager', () async {
+    const wakelock =
+        'dev.flutter.pigeon.wakelock_plus_platform_interface.WakelockPlusApi.toggle';
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMessageHandler(wakelock,
+        (_) async => const StandardMessageCodec().encodeMessage([null]));
+    addTearDown(() => messenger.setMockMessageHandler(wakelock, null));
+    final store = await storage([]);
+    final playlist = _ProbePlaylist(store, CatalogDatabase());
+    final playback = PlaybackService(store, playlist);
+    addTearDown(() {
+      playback.currentChannel = null;
+      playback.dispose();
+      playlist.dispose();
+    });
+
+    expect(playlist.playbackBusy?.call(), isFalse);
+    playback.currentChannel = Channel(
+        id: 'p1::live',
+        rawId: 'live',
+        playlistId: 'p1',
+        name: 'One',
+        group: 'News',
+        url: 'https://example.invalid/one');
+    expect(playlist.playbackBusy?.call(), isTrue);
   });
 
   test('a catalogue playlist the schedule is about to fetch is left alone',

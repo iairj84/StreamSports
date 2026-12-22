@@ -6701,6 +6701,27 @@ class _ProgramBlockState extends State<_ProgramBlock> {
   final FocusNode _node = FocusNode();
   final _labelInset = ValueNotifier<double>(0);
 
+  /// Drawn: some of it may be on screen. Off to the side only its place and
+  /// its focus stay, so the remote still finds it. A 24/7 channel's short
+  /// episodes fill a row with blocks that were never seen.
+  bool _drawn = true;
+  double _screenWidth = double.infinity;
+
+  /// Measured with the whole screen's width, never the guide's own: that one
+  /// changes without a scroll (the groups column slides), and a block would
+  /// be missing.
+  bool get _nearScreen {
+    if (!widget.hScroll.hasClients) return true;
+    final left = widget.hScroll.offset;
+    return widget.blockLeft < left + _screenWidth &&
+        widget.blockLeft + widget.blockWidth > left;
+  }
+
+  void _onSideScroll() {
+    _updateLabelInset();
+    if (_nearScreen != _drawn) setState(() => _drawn = !_drawn);
+  }
+
   void _updateLabelInset() {
     final scroll = widget.hScroll.hasClients ? widget.hScroll.offset : 0.0;
     _labelInset.value = (scroll - widget.blockLeft)
@@ -6711,17 +6732,25 @@ class _ProgramBlockState extends State<_ProgramBlock> {
   void initState() {
     super.initState();
     widget.onRegister?.call(_node);
-    widget.hScroll.addListener(_updateLabelInset);
+    widget.hScroll.addListener(_onSideScroll);
     _updateLabelInset();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _screenWidth = MediaQuery.sizeOf(context).width;
+    _drawn = _nearScreen;
   }
 
   @override
   void didUpdateWidget(_ProgramBlock old) {
     super.didUpdateWidget(old);
     if (old.hScroll != widget.hScroll) {
-      old.hScroll.removeListener(_updateLabelInset);
-      widget.hScroll.addListener(_updateLabelInset);
+      old.hScroll.removeListener(_onSideScroll);
+      widget.hScroll.addListener(_onSideScroll);
     }
+    _drawn = _nearScreen;
     _updateLabelInset();
     if (old.program?.start != widget.program?.start ||
         old.program?.stop != widget.program?.stop) {
@@ -6733,7 +6762,7 @@ class _ProgramBlockState extends State<_ProgramBlock> {
   @override
   void dispose() {
     widget.onUnregister?.call(_node);
-    widget.hScroll.removeListener(_updateLabelInset);
+    widget.hScroll.removeListener(_onSideScroll);
     _labelInset.dispose();
     _node.dispose();
     super.dispose();
@@ -6757,8 +6786,26 @@ class _ProgramBlockState extends State<_ProgramBlock> {
     jumpToIfLaidOut(widget.hScroll, widget.blockLeft);
   }
 
+  void _onFocusChange(bool f) {
+    setState(() => _focused = f);
+    // Reveal each axis independently; keep the guide's minimal vertical
+    // movement when a column transition restores programme focus.
+    if (f) {
+      widget.onFocusGained?.call();
+      _revealHorizontally();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    // The hold and tap handling goes too: it costs more than the drawing.
+    if (!_drawn && !_focused) {
+      return Focus(
+          focusNode: _node,
+          includeSemantics: false,
+          onFocusChange: _onFocusChange,
+          child: const SizedBox.expand());
+    }
     final scheme = Theme.of(context).colorScheme;
     // Flat focus fill; selection keeps a quieter accent outline.
     final accent = scheme.primary;
@@ -6779,15 +6826,7 @@ class _ProgramBlockState extends State<_ProgramBlock> {
         onHold: widget.onShowOptions,
         child: Focus(
           focusNode: _node,
-          onFocusChange: (f) {
-            setState(() => _focused = f);
-            // Reveal each axis independently; keep the guide's minimal vertical
-            // movement when a column transition restores programme focus.
-            if (f) {
-              widget.onFocusGained?.call();
-              _revealHorizontally();
-            }
-          },
+          onFocusChange: _onFocusChange,
           child: InkWell(
             canRequestFocus: false,
             // One click/tap = preview in the corner box, a second one on

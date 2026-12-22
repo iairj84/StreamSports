@@ -1,5 +1,52 @@
 # Design notes
 
+## Guide clean-up and refresh safety (2026-12-22)
+
+Our guide database already uses WAL and batched inserts, and the full-schedule
+cache already drops its oldest channel instead of clearing the map when it is
+full (LRU eviction in `GuideProgrammeCache`), and our fork has no channel-name
+event pass. Three changes from upstream's guide clean-up still applied.
+
+`EpgDatabase.deleteEndedBefore` ran one `DELETE` after every successful guide
+refresh. On a large guide, the retained rows (`epgPastRetention`) across every
+channel are many thousands of rows, and one commit writes the whole change to
+the write-ahead log at once. Upstream measured this as an Android "isn't
+responding" freeze of 4-7.6 s on a SHIELD. The trim now asks the stop index
+which channels have expired rows (`GROUP BY +channel_id` keeps the planner on
+`idx_programme_stop` instead of walking the primary-key order) and deletes
+them group by group, about 500 rows per commit, with a short rest between slow
+steps. `deleteStaleFromSource` uses the same steps for rows a guide source
+stopped sending, since a provider that drops many channels can make that
+single delete just as large. The trim's delete SQL bounds `start` so each
+group's delete reads only the past end of the `(channel_id, start)` key range;
+stale-source batches use `+source_url` so the planner searches by that key
+instead of rescanning the source index for every batch. If the work stops
+halfway, the remaining rows are still expired and go with the next refresh.
+
+Upstream also stopped rebuilding guide rows on screen and stopped a group
+freeze from reading channel-name events on the UI thread; those parts did not
+apply here. What remained was programme blocks built in the half-hour
+overscan on each side of the visible timeline. `_ProgramBlockState` now draws
+only when the block overlaps the screen width (measured with `MediaQuery` and
+the horizontal scroll offset); an off-screen block keeps its `Focus` node so
+the remote can still reach it, with no `HoldToActivate`, `InkWell` or text.
+
+Finally, the 20-minute content probe could still start a channel-list download
+while a stream played. `PlaylistManager.playbackBusy` is wired in the
+`PlaybackService` constructor (`isPlayingSomething`), and both
+the content probe and `refreshLiveChannelsIfDue` check it at entry and between
+playlists. A held probe records no check, so the next tick tries again.
+
+Tests: `test/epg_guide_trim_test.dart` (trim matches the old sweep, repeat is
+clean, query plans use the stop index and channel key, stale-source delete
+keeps other rows), `test/playlist_change_probe_test.dart` (probe waits while
+playback is busy, including mid-pass, and `PlaybackService` wires the guard)
+and `test/playlist_live_refresh_tick_test.dart` (live-list tick waits while
+playing). `test/guide_offscreen_block_test.dart` covers the off-screen block
+cull on the TV guide: blocks beyond the screen edge draw no label, scrolling
+in either direction swaps the drawn set, and remote focus reaches a block
+that was a placeholder until the guide scrolled to it.
+
 ## Native SurfaceView tiles for TV Multiview
 
 The 0.2.205 track and buffer changes did not stop two 720p tiles stuttering

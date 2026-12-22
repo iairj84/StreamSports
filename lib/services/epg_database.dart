@@ -680,6 +680,88 @@ class EpgDatabase {
   }
 
   static const _staleSourceWhere = 'source_url = ? AND gen <> ?';
+  static const _staleSourceCountsSql =
+      'SELECT channel_id, COUNT(*) AS n FROM programme WHERE '
+      '$_staleSourceWhere GROUP BY +channel_id ORDER BY +channel_id';
+
+  /// Delete filter for stale rows, with `+source_url` so each batched delete
+  /// searches by `(channel_id, start)` instead of scanning every row of the
+  /// source for each batch.
+  @visibleForTesting
+  static const staleDeleteWhere = '+source_url = ? AND gen <> ?';
+
+  /// Rows per commit of a big delete ([_deleteInSteps]).
+  @visibleForTesting
+  static const stepRows = 500;
+
+  /// Channels with programmes that ended before `?`: how many. Uses the stop
+  /// index; `+channel_id` stops the planner using the table's own key order,
+  /// which would read every row of the guide.
+  @visibleForTesting
+  static const trimSql = 'SELECT channel_id, COUNT(*) AS n FROM programme '
+      'WHERE stop < ? GROUP BY +channel_id ORDER BY +channel_id';
+
+  /// Groups counts with `channel_id` and `n` into delete statements of about
+  /// [stepRows] rows each.
+  List<_StepDelete> _groupDeletes(List<Map<String, Object?>> counts,
+      _StepDelete Function(List<String> ids, int rows) build) {
+    final deletes = <_StepDelete>[];
+    var ids = <String>[];
+    var rows = 0;
+    void add() {
+      deletes.add(build(ids, rows));
+      ids = [];
+      rows = 0;
+    }
+
+    for (final row in counts) {
+      final id = row['channel_id'] as String;
+      final n = row['n'] as int;
+      if (ids.isNotEmpty && rows + n > stepRows) add();
+      ids.add(id);
+      rows += n;
+    }
+    if (ids.isNotEmpty) add();
+    return deletes;
+  }
+
+  /// Runs [deletes] about [stepRows] rows per commit, resting in between,
+  /// and returns the rows deleted. One transaction for all of them wrote the
+  /// whole change to the write-ahead log at once (about 80 MB on a large
+  /// guide) and held the disk for seconds. In steps the log stays small and
+  /// the guide's reads get their turn. Stopped halfway, the rest goes with
+  /// the next update.
+  Future<int> _deleteInSteps(
+      Database db, List<_StepDelete> deletes, String label) async {
+    if (deletes.isEmpty) return 0;
+    final total = Stopwatch()..start();
+    var removed = 0, steps = 0, longest = 0;
+    for (var i = 0; i < deletes.length;) {
+      final batch = db.batch();
+      var rows = 0;
+      do {
+        final d = deletes[i++];
+        batch.rawDelete(d.sql, d.args);
+        rows += d.rows;
+      } while (i < deletes.length && rows + deletes[i].rows <= stepRows);
+      final watch = Stopwatch()..start();
+      for (final n in await batch.commit()) {
+        if (n is int) removed += n;
+      }
+      final ms = watch.elapsedMilliseconds;
+      steps++;
+      if (ms > longest) longest = ms;
+      // Slow storage: as long a rest as the step took.
+      if (ms >= 50 && i < deletes.length) {
+        await Future<void>.delayed(Duration(milliseconds: ms > 250 ? 250 : ms));
+      }
+    }
+    if (total.elapsedMilliseconds >= 500) {
+      debugPrint('EpgDatabase: $label: $removed rows in $steps step(s), '
+          'longest $longest ms, ${total.elapsedMilliseconds} ms');
+    }
+    return removed;
+  }
 
   /// Like [insertBatch], but also returns the stored channel ids whose row was
   /// added or changed by this batch. Used after a guide refresh to invalidate
@@ -738,14 +820,8 @@ class EpgDatabase {
   Future<Set<String>> deleteStaleFromSourceTrackingChanges(
       String sourceUrl, int gen) async {
     final db = await _database;
-    final found = await db.rawQuery(
-        'SELECT DISTINCT channel_id FROM programme WHERE $_staleSourceWhere',
-        [sourceUrl, gen]);
-    final changed = {
-      for (final row in found) row['channel_id'] as String,
-    };
-    await deleteStaleFromSource(sourceUrl, gen);
-    return changed;
+    final stale = await db.rawQuery(_staleSourceCountsSql, [sourceUrl, gen]);
+    return _deleteStaleFromSource(db, sourceUrl, gen, stale);
   }
 
   /// After a *successful* refresh of [sourceUrl]: drops every row that
@@ -755,14 +831,44 @@ class EpgDatabase {
   /// previous data survives a network error.
   Future<void> deleteStaleFromSource(String sourceUrl, int gen) async {
     final db = await _database;
-    await db.delete('programme',
-        where: _staleSourceWhere, whereArgs: [sourceUrl, gen]);
+    final stale = await db.rawQuery(_staleSourceCountsSql, [sourceUrl, gen]);
+    await _deleteStaleFromSource(db, sourceUrl, gen, stale);
+  }
+
+  Future<Set<String>> _deleteStaleFromSource(Database db, String sourceUrl,
+      int gen, List<Map<String, Object?>> stale) async {
+    final changed = {
+      for (final row in stale) row['channel_id'] as String,
+    };
+    final deletes = _groupDeletes(stale, (ids, rows) => (
+          sql: 'DELETE FROM programme WHERE channel_id IN '
+              '(${List.filled(ids.length, '?').join(',')}) AND '
+              '$staleDeleteWhere',
+          args: [...ids, sourceUrl, gen],
+          rows: rows,
+        ));
+    await _deleteInSteps(db, deletes, 'stale source');
+    return changed;
   }
 
   /// Rolling-window trim: drops programmes that ended before [minStopMs].
+  ///
+  /// Works one channel group at a time in small commits ([_deleteInSteps]) and
+  /// finds the expired rows through the stop index, so a large clean-up does
+  /// not freeze the app after a guide refresh.
   Future<void> deleteEndedBefore(int minStopMs) async {
     final db = await _database;
-    await db.delete('programme', where: 'stop < ?', whereArgs: [minStopMs]);
+    final past = await db.rawQuery(trimSql, [minStopMs]);
+    // `start <`: a programme starts before it ends, so only the past end of
+    // a channel's key range is read.
+    final deletes = _groupDeletes(past, (ids, rows) => (
+          sql: 'DELETE FROM programme WHERE channel_id IN '
+              '(${List.filled(ids.length, '?').join(',')}) '
+              'AND start < ? AND stop < ?',
+          args: [...ids, minStopMs, minStopMs],
+          rows: rows,
+        ));
+    await _deleteInSteps(db, deletes, 'trim');
   }
 
   Future<void> clearAll() async {
@@ -770,5 +876,9 @@ class EpgDatabase {
     await db.delete('programme');
   }
 }
+
+/// One statement of a big delete, and about how many rows it takes
+/// ([EpgDatabase._deleteInSteps]).
+typedef _StepDelete = ({String sql, List<Object?> args, int rows});
 
 List<String> _sortGuideChannelIds(List<String> ids) => ids..sort();

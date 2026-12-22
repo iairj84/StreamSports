@@ -80,6 +80,20 @@ void main() {
     playlist.dispose();
   });
 
+  test('the live-list tick waits while a stream plays', () async {
+    final store = await storage([_profile('due')]);
+    await store.setLastLiveRefreshAt(
+        'due', DateTime.now().subtract(const Duration(hours: 13)));
+    final playlist = _TickPlaylist(store, CatalogDatabase());
+    playlist.playbackBusy = () => true;
+
+    await playlist.refreshLiveChannelsIfDue();
+
+    expect(playlist.refreshed, isEmpty,
+        reason: 'A list swap while a stream plays could stutter the picture');
+    playlist.dispose();
+  });
+
   test('a disabled playlist is never refreshed', () async {
     final store = await storage([_profile('off', enabled: false)]);
     final playlist = _TickPlaylist(store, CatalogDatabase());

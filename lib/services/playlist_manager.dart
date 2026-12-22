@@ -2549,11 +2549,12 @@ class PlaylistManager extends ChangeNotifier {
   /// walks a movie or series catalogue: that stays with the launch pass, so a
   /// background tick cannot turn into the blocking update screen.
   Future<void> refreshLiveChannelsIfDue() async {
-    if (_refreshingChannels) return;
+    if (_refreshingChannels || (playbackBusy?.call() ?? false)) return;
     _refreshingChannels = true;
     try {
       final now = DateTime.now();
       for (final profile in _storage.getPlaylists()) {
+        if (playbackBusy?.call() ?? false) return;
         if (!profile.enabled) continue;
         final last = _storage.getLastLiveRefreshAt(profile.id);
         if (last != null && now.difference(last) < profile.syncFrequency) {
@@ -2569,6 +2570,11 @@ class PlaylistManager extends ChangeNotifier {
   // --- Cheap change probe -------------------------------------------------
 
   bool _probing = false;
+
+  /// Whether a channel or title plays now (main.dart: PlaybackService): the
+  /// content probe waits for the next check then, so a provider list swap
+  /// cannot stutter the stream on screen.
+  bool Function()? playbackBusy;
 
   /// What the provider currently serves, for [probeForContentChanges]. Split
   /// out so tests can answer without a network, the way [loadPlaylist] is.
@@ -2596,11 +2602,12 @@ class PlaylistManager extends ChangeNotifier {
   /// runs. A panel that answers no validators (or refuses HEAD) returns null,
   /// and then the interval is back to being the only trigger.
   Future<void> probeForContentChanges() async {
-    if (_probing) return;
+    if (_probing || (playbackBusy?.call() ?? false)) return;
     _probing = true;
     try {
       final now = DateTime.now();
       for (final profile in _storage.getPlaylists()) {
+        if (playbackBusy?.call() ?? false) return;
         if (!profile.enabled) continue;
         final current = _sessionFor(profile.id);
         // A download already under way will record its own timestamp.

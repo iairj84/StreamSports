@@ -26,6 +26,8 @@ import '../l10n/l10n.dart';
 /// attach to the same playback session rather than opening duplicate decoders.
 class PlaybackService extends ChangeNotifier {
   PlaybackService(this._storage, this._playlistManager) {
+    // Background guide and playlist work waits while a stream plays.
+    _playlistManager.playbackBusy = () => isPlayingSomething;
     pictureInPicture.addListener(notifyListeners);
     health.addListener(_onHealthChanged);
     // Leaving the app with Home only opens a PiP window when the viewer asked
