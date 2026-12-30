@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.212 — 30 December 2026
+
+- Android live TV now restarts the picture by itself when the video decoder stops drawing frames while the sound keeps playing, for example after a provider reconnect while Live TV pause and rewind is on.
+- Multiview can now save frames when the box falls behind: silent tiles skip every other frame (or two in three with three or more screens) while the audible tile keeps every frame; streams must be H.264 or HEVC above 40 fps, and keyframes and referenced frames are never dropped. Settings > Playback adds Multiview frame saver (Auto, Always or Off; default Auto); Off disables both the frame saver and automatic lighter copies.
+- Multiview now switches one silent live screen above 720p to a known lighter copy from the same channel link, station or provider backup when several tiles drop frames with a full buffer. It uses labels or heights already seen, never probes a stream, never opens an extra provider connection, and tries each channel once per session.
+- TV Multiview now matches the display refresh rate to the audible stream (25/50 Hz to 50 Hz, 30/60 Hz and 29.97/59.94 to their 60 Hz mode) at the current resolution, and hands the display back to the TV on exit. This one needs a real TV check.
+
 ## 0.2.211 — 22 December 2026
 
 - Android live TV can now pause, rewind and use skip buttons over the one provider connection: while a live channel plays, the app keeps a rolling copy on the device and the player reads that copy instead of holding the download. Settings > Playback adds Live TV pause & rewind (Off, 10, 30 or 60 minutes; default 30) and Skip buttons (5, 10, 15, 30 or 60 seconds; default 10). Applies to progressive MPEG-TS live channels on the main player; HLS, catch-up, VOD and Multiview are unchanged.
