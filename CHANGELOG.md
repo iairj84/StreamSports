@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.213 — 30 December 2026
+
+- Kickoff reminders for followed teams: a banner appears at the top of the app 10 minutes before a game involving a team you follow, with the game title and a countdown. Only followed teams trigger it, and it auto-hides after 15 seconds; if several followed games are due, it moves to the next one.
+- On phones and tablets, Watch appears when channel matching already knows a channel and opens it (or switches the current fullscreen player). On TV the banner is passive, with no buttons or focus changes, so it never takes remote focus.
+- Turn reminders off under Settings > Sports > Reminders (on by default). Hiding the Sports hub suppresses them too, and they stay hidden while Multiview is open.
+- In-app only: no notification permission, no background work, and nothing runs while the app is closed or in the background.
+
 ## 0.2.212 — 30 December 2026
 
 - Android live TV now restarts the picture by itself when the video decoder stops drawing frames while the sound keeps playing, for example after a provider reconnect while Live TV pause and rewind is on.
