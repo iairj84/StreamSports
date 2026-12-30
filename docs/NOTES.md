@@ -55,6 +55,55 @@ a TV yet: real decoder thinning, automatic copy switches and refresh-mode
 switching depend on the box's decoder and display modes, so a device check is
 still needed.
 
+## Kickoff reminders for followed teams (2026-12-30)
+
+Design: `docs/superpowers/specs/2026-12-30-kickoff-reminders-design.md`; plan:
+`docs/superpowers/plans/2026-12-30-kickoff-reminders.md`.
+
+- In-app only, followed teams only. `KickoffReminders` polls the followed
+  teams' known leagues through `SportsService.gamesForDay` every 30 s (paused
+  while backgrounded, Sports hub hidden, or the setting off), keeps pre-game
+  fixtures in `(now, now + 10 min]`, dedupes conference/poll views, ignores
+  postponed/cancelled statuses and cancels the timer on teardown/retry. No
+  notification permission, background job or new package. App resume calls
+  `refreshNow()`.
+- `KickoffBanner` sits in `MaterialApp.builder`'s root Stack beside
+  `LiveResumeHint`, always returning a `Positioned`. One game at a time,
+  earliest start first, whole-minute countdown refreshed every 5 s; each game
+  auto-hides after 15 s and is dismissed for the session, then the next game
+  shows. Settings > Sports > Reminders
+  (`vesper_sports_kickoff_reminders`, per viewer, default on) turns it off;
+  hiding the Sports hub suppresses it. `MultiviewScreen.active` suspends the
+  banner while Multiview is open without consuming the reminder.
+- Channel matching is lazy and runs before publishing (15 s timeout), cached
+  per fixture/start key only on success using the same flow as the hub:
+  `SportsChannelMatcher.shared` + `matchChannels` + `matchDay([game])` +
+  `automaticSportsMatches` + `preferredPlaybackChannel`. Null, timeout or
+  failed lookups leave the key uncached for the next poll and still show the
+  reminder without Watch. Publication filters current dismissals after every
+  await, and the banner pauses its timer while backgrounded instead of
+  consuming a reminder unseen. The service is the single owner of the
+  reminders setting: `main.dart` passes only `prefs.hideSports` as `hidden`, so
+  toggling the setting back on cannot be masked by a stale MaterialApp build.
+  On phones/tablets Watch opens `PlayerScreen.open` from the root navigator,
+  or switches the current fullscreen player with `PlaybackService.play`;
+  Watch is hidden when no channel is known or on TV. TV is passive: no
+  buttons, no focus request and no auto-tune, because taking remote arrows is
+  worse than an unusual OK (same precedent as the remote-focus note above).
+  TV OK-to-watch/auto-tune stays a later decision.
+- Limits: no reminder while the app is closed or backgrounded; a game that
+  comes due while Multiview is open waits for Multiview to close (if still
+  upcoming); score cache entries near kickoff can be up to ~50 s old, so
+  provider schedule changes follow that timing; channel lookup failures leave
+  the reminder without Watch and retry on the next poll.
+- Tests: `test/kickoff_reminders_test.dart` (selection window, followed-only,
+  next-day rollover, league fetch, channel cache, null retry, dismissal during
+  an in-flight lookup, failure retry, hidden/off/no-follows),
+  `test/kickoff_banner_test.dart` (countdown, touch Watch/close, TV passivity,
+  auto-hide, hidden/Multiview suspend, background pause/resume, next game),
+  `test/sports_settings_test.dart` (default and key). Not checked on a phone
+  or TV device: banner placement, safe areas and remote focus behavior.
+
 ## Live TV pause, rewind and skip over one connection (Android MPEG-TS, 2026-12-22)
 
 Limits and design: `docs/superpowers/specs/2026-12-22-live-timeshift-design.md`;

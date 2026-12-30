@@ -211,6 +211,14 @@ const Map<String, String> kIt = {
   'Scores & display': "Punteggi e schermo",
   'Betting lines': "Quote scommesse",
   'Hide scores for my teams': "Nascondi i punteggi delle mie squadre",
+  'Reminders': "Promemoria",
+  'Kickoff reminders': "Promemoria d'inizio",
+  'Show a banner 10 minutes before your teams play.':
+      "Mostra un avviso 10 minuti prima delle partite delle tue squadre.",
+  'Kicks off in {minutes} min': "Calcio d'inizio tra {minutes} min",
+  'Starts in {minutes} min': "Inizia tra {minutes} min",
+  'Kicks off now': "Calcio d'inizio ora",
+  'Watch': "Guarda",
   'Pick the competitions Sports shows.':
       "Scegli le competizioni mostrate in Sport.",
   'Highlight the teams and athletes you follow.':

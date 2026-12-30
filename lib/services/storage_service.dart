@@ -735,6 +735,14 @@ class StorageService {
   Future<void> setSportsShowOdds(bool value) =>
       _prefs.setBool(_vk(AppConstants.keySportsShowOdds), value);
 
+  /// Sports options: show the in-app kickoff banner for followed teams
+  /// (on by default). In-app only: no notification permission or background
+  /// work is involved.
+  bool getSportsKickoffReminders() =>
+      _prefs.getBool(_vk(AppConstants.keySportsKickoffReminders)) ?? true;
+  Future<void> setSportsKickoffReminders(bool value) =>
+      _prefs.setBool(_vk(AppConstants.keySportsKickoffReminders), value);
+
   static const sportsCardSizes = {'small', 'standard', 'large'};
 
   /// Sports options: 'small', 'standard' (default) or 'large'.

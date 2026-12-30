@@ -70,6 +70,17 @@ void main() {
     expect(storage.getSportsShowOdds(), isFalse);
   });
 
+  testWidgets('kickoff reminders start on and write their own key',
+      (tester) async {
+    await open(tester);
+
+    expect(storage.getSportsKickoffReminders(), isTrue);
+    await flip(tester, 'sports-kickoff-reminders-switch');
+    expect(storage.getSportsKickoffReminders(), isFalse);
+    await flip(tester, 'sports-kickoff-reminders-switch');
+    expect(storage.getSportsKickoffReminders(), isTrue);
+  });
+
   testWidgets('card size starts from storage and the sheet saves a choice',
       (tester) async {
     await open(tester);

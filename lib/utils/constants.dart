@@ -339,6 +339,11 @@ class AppConstants {
 
   /// Sports tab, per viewer: show the book's line on game cards.
   static const String keySportsShowOdds = 'vesper_sports_show_odds';
+
+  /// Sports, per viewer: show the in-app kickoff banner before a followed
+  /// team's game (on by default).
+  static const String keySportsKickoffReminders =
+      'vesper_sports_kickoff_reminders';
   static const String keySportsChannelPicks = 'vesper_sports_channel_picks';
   static const String keySportsBoardMap = 'vesper_sports_board_map';
   static const String keySportsFollowedTeams = 'vesper_sports_followed_teams';

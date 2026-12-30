@@ -213,6 +213,14 @@ const Map<String, String> kEs = {
   'Scores & display': "Marcadores y pantalla",
   'Betting lines': "Líneas de apuestas",
   'Hide scores for my teams': "Ocultar marcadores de mis equipos",
+  'Reminders': "Avisos",
+  'Kickoff reminders': "Avisos de inicio",
+  'Show a banner 10 minutes before your teams play.':
+      "Muestra un aviso 10 minutos antes de los partidos de tus equipos.",
+  'Kicks off in {minutes} min': "Empieza en {minutes} min",
+  'Starts in {minutes} min': "Empieza en {minutes} min",
+  'Kicks off now': "Empieza ahora",
+  'Watch': "Ver",
   'Pick the competitions Sports shows.':
       "Elige las competiciones que muestra Deportes.",
   'Highlight the teams and athletes you follow.':

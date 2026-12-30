@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'models/channel.dart';
+import 'screens/multiview_screen.dart';
 import 'screens/player_screen.dart';
 import 'screens/setup_from_phone_screen.dart';
 import 'screens/settings/add_playlist_screen.dart';
@@ -20,6 +21,7 @@ import 'services/cloud_sync_service.dart';
 import 'services/database_runtime.dart';
 import 'services/device_memory_service.dart';
 import 'services/epg_service.dart';
+import 'services/kickoff_reminders.dart';
 
 import 'services/live_sports_channels.dart';
 import 'services/persistent_image_cache.dart';
@@ -40,6 +42,7 @@ import 'utils/tv_theme.dart';
 import 'screens/settings/app_update_screen.dart';
 import 'services/app_update_service.dart';
 import 'widgets/update_prompt.dart';
+import 'widgets/kickoff_banner.dart';
 import 'widgets/live_resume_hint.dart';
 import 'widgets/native_tile_hole.dart';
 import 'widgets/preview_pip_launcher.dart';
@@ -189,6 +192,9 @@ class _NoxIptvAppState extends State<NoxIptvApp>
       // A TV that sat in the background catches up on the household now
       // instead of waiting for the next tick.
       unawaited(_cloudSyncInstance?.onResume());
+      // Kickoff reminders are in-app only: catch up at once on return instead
+      // of waiting for the next 30-second poll.
+      KickoffReminders.instance.refreshNow();
     }
   }
 
@@ -328,6 +334,12 @@ class _NoxIptvAppState extends State<NoxIptvApp>
         _pendingWelcomeChoice = await _confirmNewUserWantsPlaylist();
       }
       if (mounted) setState(() => _ready = true);
+      // In-app kickoff banner for followed teams. Its first check is silent
+      // and never blocks the UI.
+      KickoffReminders.instance.start(
+          storage: _storage,
+          playlist: _playlistManager,
+          epg: _epgService);
       // Live keys now apply the moment they arrive; the fingerprint tick
       // sends this TV's own changes. Both need the services above.
       _cloudSync
@@ -417,6 +429,7 @@ class _NoxIptvAppState extends State<NoxIptvApp>
   /// timers, database work and decoder do not survive into the next one.
   /// Everything is best-effort: a teardown failure must never block Retry.
   void _disposeServices() {
+    KickoffReminders.instance.stop();
     _playlistProbeTimer?.cancel();
     _playlistProbeTimer = null;
     _playlistRefreshTimer?.cancel();
@@ -687,6 +700,23 @@ class _NoxIptvAppState extends State<NoxIptvApp>
     );
   }
 
+  /// Watch press on the kickoff banner (touch devices only). With a player
+  /// already fullscreen, switch its channel instead of stacking a second
+  /// player route. Otherwise open the player on the matched channel.
+  void _watchKickoff(KickoffReminder reminder) {
+    final channel = reminder.channel;
+    if (channel == null) return;
+    final playback = _playbackServiceInstance;
+    if (playback != null && playback.isFullscreenActive) {
+      unawaited(playback.play(channel));
+      return;
+    }
+    final navigator = _navigatorKey.currentState;
+    if (navigator != null) {
+      unawaited(PlayerScreen.open(navigator, channel, game: reminder.game));
+    }
+  }
+
   Widget _buildReadyContent(BuildContext context) {
     if (_newUserPromptPending) {
       return WelcomeAddPlaylistScreen(onRespond: _respondToNewUserPrompt);
@@ -721,6 +751,15 @@ class _NoxIptvAppState extends State<NoxIptvApp>
               if (child != null) child,
               PreviewPipLauncher(navigatorKey: _navigatorKey),
               LiveResumeHint(navigatorKey: _navigatorKey),
+              KickoffBanner(
+                reminders: KickoffReminders.instance,
+                // KickoffReminders clears itself when Settings turns reminders
+                // off; only the observable hub pref belongs here.
+                hidden: prefs.hideSports,
+                isTelevision: prefs.isTelevision,
+                suspended: MultiviewScreen.active,
+                onWatch: _watchKickoff,
+              ),
             ],
           ),
           // The selected app palette controls appearance independently of system light/dark

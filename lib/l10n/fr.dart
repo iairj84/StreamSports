@@ -204,6 +204,14 @@ const Map<String, String> kFr = {
   'Scores & display': "Scores et affichage",
   'Betting lines': "Lignes de paris",
   'Hide scores for my teams': "Masquer les scores de mes équipes",
+  'Reminders': "Rappels",
+  'Kickoff reminders': "Rappels de coup d’envoi",
+  'Show a banner 10 minutes before your teams play.':
+      "Affiche une bannière 10 minutes avant les matchs de vos équipes.",
+  'Kicks off in {minutes} min': "Coup d’envoi dans {minutes} min",
+  'Starts in {minutes} min': "Commence dans {minutes} min",
+  'Kicks off now': "Coup d’envoi maintenant",
+  'Watch': "Regarder",
   'Pick the competitions Sports shows.':
       "Choisissez les compétitions affichées dans Sports.",
   'Highlight the teams and athletes you follow.':

@@ -39,6 +39,13 @@ enum _MultiviewLayout {
 class MultiviewScreen extends StatefulWidget {
   const MultiviewScreen(
       {super.key, this.initialChannel, this.additionalChannel, this.session});
+
+  /// True while at least one Multiview route is mounted. The kickoff banner
+  /// stays hidden then: pushing a player over live tile streams would leave
+  /// them running behind it, and there is no safe Watch action inside
+  /// Multiview. Hiding does not consume the reminder.
+  static final ValueNotifier<bool> active = ValueNotifier<bool>(false);
+  static int _activeCount = 0;
   final Channel? initialChannel;
   final Channel? additionalChannel;
   @visibleForTesting
@@ -461,6 +468,8 @@ class _MultiviewScreenState extends State<MultiviewScreen>
   @override
   void initState() {
     super.initState();
+    MultiviewScreen._activeCount++;
+    MultiviewScreen.active.value = true;
     final storage = context.read<StorageService>();
     _layout = _MultiviewLayout.values.firstWhere(
         (layout) => layout.name == storage.getMultiviewLayout(),
@@ -529,6 +538,8 @@ class _MultiviewScreenState extends State<MultiviewScreen>
 
   @override
   void dispose() {
+    MultiviewScreen._activeCount--;
+    MultiviewScreen.active.value = MultiviewScreen._activeCount > 0;
     WidgetsBinding.instance.removeObserver(this);
     _healthTimer?.cancel();
     _refreshPoll?.cancel();

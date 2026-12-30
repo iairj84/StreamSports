@@ -29,8 +29,14 @@ The same file installs on 32-bit and 64-bit ARM phones and TVs running Android 7
 - **Per-playlist guide sources**, including custom XMLTV guides, with per-playlist user-agent settings.
 - **Sports settings anywhere**: **Settings → Sports** holds the hub's own
   configuration — show or hide the Sports hub, leagues, My Teams, team
-  channels, scores, betting lines and card size. Hiding the hub only hides
-  it: every league, team and channel pick stays saved.
+  channels, scores, betting lines, card size and kickoff reminders. Hiding
+  the hub only hides it: every league, team and channel pick stays saved.
+- **Kickoff reminders**: a banner appears at the top of the app 10 minutes
+  before a game involving a team you follow. Only followed teams trigger it.
+  On phones and tablets, **Watch** opens the matched channel when one is
+  known; on TV the banner stays passive so it never takes remote focus. Turn
+  it off in **Settings → Sports → Reminders**. In-app only: nothing runs when
+  the app is closed or in the background.
 - **Per-playlist Sports scope**: under Settings → Playlists & guide → <playlist> → Sports, choose **Match and browse** (the default), **Sports only** — matched by Sports while its channels stay out of Live TV, the guide's groups and its EPG, so a big provider's rough guide never reaches daily browsing but its coverage still finds your games — or **Off**, left out of Sports matching while staying browsable and searchable by hand. Movies and series are unaffected whichever you choose.
 - **Device transfer** over the local network, with no account and no server in the middle.
 - **Sync between TVs**: favorites, playlists, sports picks, channel names and settings follow the whole household with no account — **Settings → Devices & app → Sync between TVs**; one TV shows a code, the others join it. Pair with the phone in your pocket instead of typing: scan the code to open the page and copy the digits, or choose Pair with phone on the joining TV and send the code from the phone. Restoring a backup on a synced TV asks first: stop sync and restore only that TV, or restore and replace the household.

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../l10n/l10n.dart';
 import '../../services/app_preferences.dart';
+import '../../services/kickoff_reminders.dart';
 import '../../services/sports_follows.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/settings_scaffold.dart';
@@ -34,6 +35,7 @@ class _SportsSettingsScreenState extends State<SportsSettingsScreen> {
   late bool _hideScores;
   late bool _hideMyTeamsScores;
   late bool _showOdds;
+  late bool _kickoffReminders;
   late String _cardSize;
 
   @override
@@ -43,6 +45,7 @@ class _SportsSettingsScreenState extends State<SportsSettingsScreen> {
     _hideScores = _storage.getSportsHideScores();
     _hideMyTeamsScores = _storage.getSportsHideMyTeamsScores();
     _showOdds = _storage.getSportsShowOdds();
+    _kickoffReminders = _storage.getSportsKickoffReminders();
     _cardSize = _storage.getSportsCardSize();
   }
 
@@ -99,6 +102,19 @@ class _SportsSettingsScreenState extends State<SportsSettingsScreen> {
                     title: tr('Team channels'),
                     subtitle: tr('Give a team its own channel.'),
                     onTap: () => showTeamChannelMapping(context)),
+              ]),
+              SettingsSection(title: tr('Reminders'), children: [
+                TvSwitchListTile(
+                    key: const ValueKey('sports-kickoff-reminders-switch'),
+                    title: Text(tr('Kickoff reminders')),
+                    subtitle: Text(tr(
+                        'Show a banner 10 minutes before your teams play.')),
+                    value: _kickoffReminders,
+                    onChanged: (value) {
+                      setState(() => _kickoffReminders = value);
+                      _storage.setSportsKickoffReminders(value);
+                      KickoffReminders.instance.refreshNow();
+                    }),
               ]),
               SettingsSection(title: tr('Scores & display'), children: [
                 TvSwitchListTile(
