@@ -44,6 +44,9 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
   @UnstableApi @Nullable protected DefaultTrackSelector trackSelector;
   // VesperTV patch: Multiview tile output, bound before prepare. Null for other players.
   @Nullable protected SurfaceHolder nativeSurfaceHolder;
+  // StreamSports: Multiview grid frame saver and source frame-rate probe. Null elsewhere.
+  @Nullable protected FrameThinning frameThinning;
+  @Nullable protected FrameRateProbe frameRateProbe;
   // StreamSports: rolling live MPEG-TS copy, attached to the main platform player only.
   @Nullable private Timeshift timeshift;
 
@@ -325,6 +328,22 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
     if (exoPlayerEventListener != null) exoPlayerEventListener.enableLiveRecovery();
   }
 
+  /** Switches this player's Multiview frame saver; false when the player has none. */
+  public boolean setFrameThinning(boolean on, boolean strong) {
+    FrameThinning thinning = frameThinning;
+    if (thinning == null) return false;
+    boolean wasOn = thinning.isOn();
+    thinning.setOn(on);
+    thinning.setStrong(strong);
+    FrameRateProbe probe = frameRateProbe;
+    if (probe != null && wasOn && !on) {
+      // Silent tiles were measured through thinning; once audible, measure the full-rate
+      // source again before matching the display refresh rate.
+      probe.reset();
+    }
+    return true;
+  }
+
   public java.util.Map<String, Object> playbackHealth() {
     java.util.Map<String, Object> data = new java.util.HashMap<>();
     data.put("state", exoPlayer.getPlaybackState());
@@ -346,6 +365,19 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
     if (pictureCounters != null) {
       pictureCounters.ensureUpdated();
       data.put("videoFrames", pictureCounters.renderedOutputBufferCount);
+      data.put("droppedFrames", pictureCounters.droppedBufferCount);
+      data.put("skippedFrames", pictureCounters.skippedOutputBufferCount);
+      data.put("queuedFrames", pictureCounters.queuedInputBufferCount);
+    }
+    if (pictureFormat != null && pictureFormat.frameRate > 0) {
+      data.put("videoFrameRate", pictureFormat.frameRate);
+    }
+    FrameThinning thinning = frameThinning;
+    if (thinning != null) data.put("thinned", thinning.thinned());
+    FrameRateProbe probe = frameRateProbe;
+    if (probe != null) {
+      double sourceFps = probe.fps();
+      if (sourceFps > 0) data.put("sourceFps", sourceFps);
     }
     // Sound is the other half of the same evidence. A provider placeholder often
     // keeps decoding a black slide — the picture counters above climb normally —
@@ -386,6 +418,8 @@ public abstract class VideoPlayer implements VideoPlayerInstanceApi {
             + " audioPeak=" + data.get("audioPeak")
             + " dropped=" + c.droppedBufferCount
             + " skipped=" + c.skippedOutputBufferCount
+            + " thinned=" + (frameThinning == null ? 0 : frameThinning.thinned())
+            + " sourceFps=" + (frameRateProbe == null ? -1 : frameRateProbe.fps())
             + " processingOffset=" + c.totalVideoFrameProcessingOffsetUs
             + " processingCount=" + c.videoFrameProcessingOffsetCount);
       }

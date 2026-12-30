@@ -9,6 +9,7 @@ import '../../services/playback_service.dart';
 import '../../services/storage_service.dart';
 import '../../services/live_buffer.dart';
 import '../../utils/live_rewind.dart';
+import '../../utils/multiview_frame_saver.dart';
 import '../../utils/playback_buffer.dart';
 import '../../utils/skip_step.dart';
 import '../../utils/tv_theme.dart';
@@ -46,6 +47,7 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
   late int _liveBufferMs = _storage.getLiveBufferMs();
   late int _liveRewindMinutes = _storage.getLiveRewindMinutes();
   late int _skipStepSeconds = _storage.getSkipSeconds();
+  late String _multiviewFrameSaver = _storage.getMultiviewFrameSaver();
   late bool _detectDeadFeeds = _storage.getDetectDeadFeeds();
   late bool _musicIsPlaying = _storage.getTreatMusicAsPlaying();
   TimeshiftStorageBudget? _rewindBudget;
@@ -257,6 +259,40 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
     skipSeconds.value = choice;
   }
 
+  (String, String, String) _frameSaverChoice(String id) =>
+      multiviewFrameSaverChoices.firstWhere((choice) => choice.$1 == id,
+          orElse: () => multiviewFrameSaverChoices.first);
+
+  String get _frameSaverSubtitle {
+    final choice = _frameSaverChoice(_multiviewFrameSaver);
+    return '${tr(choice.$2)} · ${tr(choice.$3)}';
+  }
+
+  Future<void> _pickMultiviewFrameSaver() async {
+    final choice = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => SimpleDialog(
+              title: Text(tr('Multiview frame saver')),
+              children: [
+                for (final (id, label, detail) in multiviewFrameSaverChoices)
+                  TvMenuTile(
+                    icon: Icons.filter_frames_outlined,
+                    autofocus: id == _multiviewFrameSaver,
+                    title: tr(label),
+                    subtitle: tr(detail),
+                    trailing: id == _multiviewFrameSaver
+                        ? Icon(Icons.check,
+                            color: Theme.of(dialogContext).colorScheme.primary)
+                        : null,
+                    onTap: () => Navigator.of(dialogContext).pop(id),
+                  ),
+              ],
+            ));
+    if (choice == null || !mounted) return;
+    setState(() => _multiviewFrameSaver = choice);
+    await _storage.setMultiviewFrameSaver(choice);
+  }
+
   Future<void> _pickBuffer() async {
     final choice = await showDialog<String>(
         context: context,
@@ -462,6 +498,12 @@ class _GeneralSettingsScreenState extends State<GeneralSettingsScreen> {
                       onChanged: (value) => context
                           .read<AppPreferences>()
                           .setHideMultiview(!value),
+                    ),
+                    TvMenuTile(
+                      icon: Icons.filter_frames_outlined,
+                      title: tr('Multiview frame saver'),
+                      subtitle: _frameSaverSubtitle,
+                      onTap: _pickMultiviewFrameSaver,
                     ),
                   ]),
                   SectionLabel(tr('Resume reminder')),

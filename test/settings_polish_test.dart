@@ -452,4 +452,35 @@ void main() {
     expect(tile.value, isTrue);
     expect(tile.onChanged, isNotNull);
   });
+  testWidgets('multiview frame saver setting persists auto, always and off',
+      (tester) async {
+    const size = Size(390, 844);
+    await open(tester, const GeneralSettingsScreen(), size);
+    await revealTile(tester, find.text('Multiview frame saver'), size);
+    expect(find.textContaining('Auto · Starts when screens fall behind'),
+        findsOneWidget);
+    await tester.tap(find.text('Multiview frame saver'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(SimpleDialog);
+    expect(find.descendant(of: dialog, matching: find.text('Full quality, no lighter copies')),
+        findsOneWidget);
+    await tester.tap(find.descendant(of: dialog, matching: find.text('Always')));
+    await tester.pumpAndSettle();
+    expect(storage.getMultiviewFrameSaver(), 'always');
+    expect(find.textContaining('Always · Starts with the first screen'),
+        findsOneWidget);
+    await tester.tap(find.text('Multiview frame saver'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.text('Off')));
+    await tester.pumpAndSettle();
+    expect(storage.getMultiviewFrameSaver(), 'off');
+    expect(find.textContaining('Off · Full quality, no lighter copies'),
+        findsOneWidget);
+    await tester.tap(find.text('Multiview frame saver'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: find.byType(SimpleDialog), matching: find.text('Auto')));
+    await tester.pumpAndSettle();
+    expect(storage.getMultiviewFrameSaver(), 'auto');
+    expect(tester.takeException(), isNull);
+  });
 }

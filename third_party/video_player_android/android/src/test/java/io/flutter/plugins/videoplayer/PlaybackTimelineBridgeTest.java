@@ -113,4 +113,32 @@ public final class PlaybackTimelineBridgeTest {
     noCache.onMethodCall(new MethodCall("timeshiftBudget", null), missing);
     verify(missing).success(null);
   }
+
+  @Test public void setFrameThinningReachesThinCapablePlayersOnly() {
+    LongSparseArray<VideoPlayer> players = new LongSparseArray<>();
+    var texture = mock(io.flutter.plugins.videoplayer.texture.TextureVideoPlayer.class);
+    when(texture.getExoPlayer()).thenReturn(player);
+    when(texture.setFrameThinning(true, true)).thenReturn(true);
+    players.put(7L, texture);
+    var platform = mock(VideoPlayer.class);
+    when(platform.getExoPlayer()).thenReturn(player);
+    when(platform.setFrameThinning(true, true)).thenReturn(false);
+    players.put(8L, platform);
+    PlaybackTimelineBridge bridge = new PlaybackTimelineBridge(mock(BinaryMessenger.class), players);
+
+    MethodChannel.Result result = mock(MethodChannel.Result.class);
+    Map<String, Object> args = new java.util.HashMap<>();
+    args.put("playerId", 7);
+    args.put("on", true);
+    args.put("strong", true);
+    bridge.onMethodCall(new MethodCall("setFrameThinning", args), result);
+    verify(texture).setFrameThinning(true, true);
+    verify(result).success(true);
+
+    MethodChannel.Result platformResult = mock(MethodChannel.Result.class);
+    args.put("playerId", 8);
+    bridge.onMethodCall(new MethodCall("setFrameThinning", args), platformResult);
+    verify(platform).setFrameThinning(true, true);
+    verify(platformResult).success(false);
+  }
 }

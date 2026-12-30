@@ -147,4 +147,31 @@ public final class MultiviewTilesTest {
     tiles.setActivity(null);
     assertEquals(0, content.getChildCount());
   }
+
+  @Test
+  public void resetRefreshHandsTheDisplayBackToTheTv() {
+    MultiviewTiles.setPreferredDisplayModeIdForTest(activity, 7);
+    assertEquals(7, activity.getWindow().getAttributes().preferredDisplayModeId);
+    MethodChannel.Result result = mock(MethodChannel.Result.class);
+    tiles.onMethodCall(new MethodCall("resetRefresh", null), result);
+    assertEquals(0, activity.getWindow().getAttributes().preferredDisplayModeId);
+    verify(result).success(null);
+  }
+
+  @Test
+  public void detachingTheActivityClearsAPreferredDisplayMode() {
+    MultiviewTiles.setPreferredDisplayModeIdForTest(activity, 5);
+    tiles.setActivity(null);
+    assertEquals(0, activity.getWindow().getAttributes().preferredDisplayModeId);
+  }
+
+  @Test
+  public void matchRefreshWithoutAnActivityReportsNoChange() {
+    tiles.setActivity(null);
+    MethodChannel.Result result = mock(MethodChannel.Result.class);
+    Map<String, Object> args = new HashMap<>();
+    args.put("fps", 50.0);
+    tiles.onMethodCall(new MethodCall("matchRefresh", args), result);
+    verify(result).success(false);
+  }
 }

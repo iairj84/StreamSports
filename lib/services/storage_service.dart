@@ -12,6 +12,7 @@ import '../models/sports.dart';
 import '../models/station.dart';
 import '../utils/constants.dart';
 import '../utils/live_rewind.dart';
+import '../utils/multiview_frame_saver.dart';
 import '../utils/playback_buffer.dart';
 import '../utils/skip_step.dart';
 
@@ -98,6 +99,12 @@ class StorageService {
   Future<void> setMultiviewFill(bool fill) async {
     await _prefs.setBool('multiview_fill', fill);
   }
+
+  /// Settings > Playback > Multiview frame saver: auto (default), always, off.
+  String getMultiviewFrameSaver() => normalizeMultiviewFrameSaver(
+      _prefs.getString('multiview_frame_saver'));
+  Future<void> setMultiviewFrameSaver(String mode) =>
+      _prefs.setString('multiview_frame_saver', normalizeMultiviewFrameSaver(mode));
 
   /// Remote button remapping (Settings > Remote control): JSON
   /// `{"<physical key id>": {"action": "<id>", "label": "Media Play / pause"}}`.

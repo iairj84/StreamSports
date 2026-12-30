@@ -1425,4 +1425,9 @@ const Map<String, String> kFr = {
       "Le flux se lit mais envoie du silence. Le fournisseur sert peut-être un flux de remplacement — essayez-en un autre.",
   "{from} has no sound — switched to {to}.":
       "{from} n'a pas de son — basculé sur {to}.",
+  'Always': "Toujours",
+  'Multiview frame saver': "Économiseur d'images Multivue",
+  'Starts when screens fall behind': "S'active quand les écrans prennent du retard",
+  'Starts with the first screen': "S'active dès le premier écran",
+  'Full quality, no lighter copies': "Qualité complète, aucune copie allégée",
 };

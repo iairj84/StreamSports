@@ -13,11 +13,15 @@
 package io.flutter.plugins.videoplayer;
 
 import android.app.Activity;
+import android.os.Build;
 import android.util.Log;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -49,6 +53,7 @@ final class MultiviewTiles implements MethodChannel.MethodCallHandler {
 
   void dispose() {
     methods.setMethodCallHandler(null);
+    clearDisplayMode(activity);
     clearTiles();
   }
 
@@ -67,6 +72,7 @@ final class MultiviewTiles implements MethodChannel.MethodCallHandler {
     if (this.activity == activity) return;
     // Players keep running across a config change, but their surfaces cannot follow to a new
     // Activity.
+    clearDisplayMode(this.activity);
     clearTiles();
     this.activity = activity;
   }
@@ -150,6 +156,41 @@ final class MultiviewTiles implements MethodChannel.MethodCallHandler {
             result.success(null);
             return;
           }
+        case "matchRefresh":
+          {
+            Object raw = call.argument("fps");
+            double fps = raw instanceof Number ? ((Number) raw).doubleValue() : 0;
+            Activity act = activity;
+            if (act == null) {
+              result.success(false);
+              return;
+            }
+            act.runOnUiThread(
+                () -> {
+                  boolean matched = false;
+                  try {
+                    matched = matchRefresh(act, fps);
+                  } catch (RuntimeException e) {
+                    Log.w(TAG, "matchRefresh failed", e);
+                  }
+                  result.success(matched);
+                });
+            return;
+          }
+        case "resetRefresh":
+          {
+            Activity act = activity;
+            if (act == null) {
+              result.success(null);
+              return;
+            }
+            act.runOnUiThread(
+                () -> {
+                  clearDisplayMode(act);
+                  result.success(null);
+                });
+            return;
+          }
         default:
           result.notImplemented();
       }
@@ -197,6 +238,65 @@ final class MultiviewTiles implements MethodChannel.MethodCallHandler {
 
   private static long num(Object o) {
     return o instanceof Number ? ((Number) o).longValue() : 0;
+  }
+
+  /** Refresh rate only, at the current resolution: 50/25 fps to 50 Hz, 30/60 fps to 60 Hz. */
+  private static boolean matchRefresh(@NonNull Activity activity, double fps) {
+    Display display = displayOf(activity);
+    if (display == null) return false;
+    Display.Mode current = display.getMode();
+    Display.Mode[] supported = display.getSupportedModes();
+    if (current == null || supported == null || supported.length == 0) return false;
+    List<DisplayModePolicy.Mode> modes = new ArrayList<>();
+    for (Display.Mode mode : supported) {
+      modes.add(
+          new DisplayModePolicy.Mode(
+              mode.getModeId(),
+              mode.getPhysicalWidth(),
+              mode.getPhysicalHeight(),
+              mode.getRefreshRate()));
+    }
+    int target =
+        DisplayModePolicy.pick(
+            modes,
+            new DisplayModePolicy.Mode(
+                current.getModeId(),
+                current.getPhysicalWidth(),
+                current.getPhysicalHeight(),
+                current.getRefreshRate()),
+            fps);
+    if (target < 0) return false;
+    setPreferredDisplayModeId(activity, target);
+    return true;
+  }
+
+  private static Display displayOf(@NonNull Activity activity) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return activity.getDisplay();
+    return defaultDisplay(activity);
+  }
+
+  @SuppressWarnings("deprecation")
+  private static Display defaultDisplay(@NonNull Activity activity) {
+    return activity.getWindowManager().getDefaultDisplay();
+  }
+
+  /** Asks the window for [modeId]; 0 hands the display back to the TV's own choice. */
+  private static void setPreferredDisplayModeId(@NonNull Activity activity, int modeId) {
+    Window window = activity.getWindow();
+    if (window == null) return;
+    WindowManager.LayoutParams params = window.getAttributes();
+    if (params.preferredDisplayModeId == modeId) return;
+    params.preferredDisplayModeId = modeId;
+    window.setAttributes(params);
+  }
+
+  private static void clearDisplayMode(@Nullable Activity activity) {
+    if (activity != null) setPreferredDisplayModeId(activity, 0);
+  }
+
+  @androidx.annotation.VisibleForTesting
+  static void setPreferredDisplayModeIdForTest(@NonNull Activity activity, int modeId) {
+    setPreferredDisplayModeId(activity, modeId);
   }
 
   private void removeTile(long id) {

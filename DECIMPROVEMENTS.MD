@@ -23,7 +23,10 @@ themes, and Tuliprox/Dispatcharr-specific code.
    can share native code. Limit: upstream supports only progressive MPEG-TS,
    not HLS, and not Multiview.
 
-2. **V-Pulse** — *Size: large*
+2. **V-Pulse** — *Size: large* — **Not now**
+   **Not now (22 December 2026).** Keep this item on the list for later. We
+   already have the OK Scores strip in the player; the missing pieces are the
+   hold-Down card actions and per-game pin and hide.
    A RedZone-style strip of live game cards over the full-screen TV player.
    Left/Right moves through live games and changes the channel, using one
    stream and a short rest between swaps. Hold Down opens: Add to Multiview
@@ -102,7 +105,6 @@ themes, and Tuliprox/Dispatcharr-specific code.
     profiles. These add new surfaces outside the live-sports core. Do them
     only if testers ask.
 
-**Suggested order:** do #3 first because it is small and removes a freeze
-risk. Then #1 and #2 for the biggest sports impact. #4 and #5 next, with a
-real TV check. Use #7 to measure the results before and after those playback
-changes.
+**Suggested order:** #1, #3 and #4 are shipped. #2 is on hold for now. Do #5
+next, with a real TV check. Use #7 to measure the results before and after
+those playback changes.

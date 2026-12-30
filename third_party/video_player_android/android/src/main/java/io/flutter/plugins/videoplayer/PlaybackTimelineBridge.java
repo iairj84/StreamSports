@@ -135,6 +135,12 @@ final class PlaybackTimelineBridge implements MethodChannel.MethodCallHandler {
           }
           result.success(texture);
           break;
+        case "setFrameThinning":
+          result.success(
+              video.setFrameThinning(
+                  Boolean.TRUE.equals(call.argument("on")),
+                  Boolean.TRUE.equals(call.argument("strong"))));
+          break;
         case "health": result.success(video.playbackHealth()); break;
         case "snapshot": {
           Map<String, Object> timeshift = video.timeshiftState();

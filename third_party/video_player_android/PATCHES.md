@@ -95,12 +95,60 @@ switches). A changed codec/PID after an encoder restart is handled by the
 existing live recovery reload, not continued inside the copy. `HttpVideoAsset`
 keeps the repository's `LiveTsExtractors` (captions/corrupt-audio guard).
 
+### 7. Multiview frame saver, lighter copies and display refresh matching
+Ported from VesperTV's Multiview overload handling. Grid texture players
+(marked with `mixWithOthers`) swap the stock `MediaCodecVideoRenderer` for
+`ThinningVideoRenderer`, which skips only non-reference H.264/HEVC frames
+(1 in 2, or 1 in 3 when strong) and never keyframes, referenced frames,
+interlaced or unreadable-SPS streams, low-frame-rate or other codecs.
+`setFrameThinning` on the existing `iptv-app/playback-timeline` channel
+controls it; turning thinning off resets the probe. `health` adds decoder drop
+and thinning counters plus `sourceFps` from the 16-frame PTS `FrameRateProbe`.
+`MultiviewTiles` adds `matchRefresh`/`resetRefresh` at the current resolution
+through the shared `DisplayModePolicy` (50/60 Hz families only):
+
+- `android/src/main/java/io/flutter/plugins/videoplayer/FrameThinning.java` (new)
+- `android/src/main/java/io/flutter/plugins/videoplayer/FrameRateProbe.java` (new)
+- `android/src/main/java/io/flutter/plugins/videoplayer/DisplayModePolicy.java` (new)
+- `android/src/main/java/io/flutter/plugins/videoplayer/ThinningVideoRenderer.java` (new)
+- `android/src/main/java/io/flutter/plugins/videoplayer/MultiviewTiles.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/PlaybackTimelineBridge.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/VideoPlayer.java`
+- `android/src/main/java/io/flutter/plugins/videoplayer/texture/TextureVideoPlayer.java`
+- `android/src/test/java/io/flutter/plugins/videoplayer/ThinningVideoRendererTest.java` (new)
+- `android/src/test/java/io/flutter/plugins/videoplayer/FrameRateProbeTest.java` (new)
+- `android/src/test/java/io/flutter/plugins/videoplayer/DisplayModePolicyTest.java` (new)
+- `android/src/test/java/io/flutter/plugins/videoplayer/MultiviewTilesTest.java`
+- `android/src/test/java/io/flutter/plugins/videoplayer/PlaybackTimelineBridgeTest.java`
+- `android/src/test/java/io/flutter/plugins/videoplayer/TextureVideoPlayerTest.java`
+
+The Dart side (`lib/utils/multiview_frame_saver.dart`,
+`lib/services/multiview_overload.dart`, `lib/utils/refresh_rate.dart`,
+`lib/services/playlist_manager.dart`, `lib/services/storage_service.dart`,
+`lib/widgets/native_tile_hole.dart`, `lib/screens/multiview_screen.dart`,
+`lib/screens/settings/general_settings_screen.dart` and the l10n dictionaries)
+belongs to the same change.
+
+### 8. Frozen-picture recovery on the main live player
+
+A provider reconnect while the rolling copy is active can stop the hardware
+decoder drawing frames while audio keeps the player clock moving. The main
+player now starts the existing frozen-video watchdog when live recovery is
+enabled (`enableLiveRecovery`): unchanged rendered-frame count across two 2 s
+samples while the position advanced at least 3 s stops and re-prepares the
+player in place. The watchdog only arms after rendered frames advance, and
+waits for new frames after a recovery, so still or non-rendering tracks do not
+restart forever. VOD is unchanged; tiles already ran the watchdog:
+
+- `android/src/main/java/io/flutter/plugins/videoplayer/ExoPlayerEventListener.java`
+- `android/src/test/java/io/flutter/plugins/videoplayer/LivePlaybackRecoveryTest.java`
+
 ## Upgrading the fork
 
 1. Download the pristine upstream tag for the new version and diff it
    against `e839d1c:third_party/video_player_android` to confirm the
    baseline moved cleanly.
-2. Re-apply the six patches above in order (or cherry-pick the commits
+2. Re-apply the eight patches above in order (or cherry-pick the commits
    onto the new tree and resolve conflicts).
 3. Regenerate the pigeon outputs if `pigeons/messages.dart` changed
    (`lib/src/messages.g.dart`, `Messages.kt`), update the version in this

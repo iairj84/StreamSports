@@ -5,6 +5,7 @@
 package io.flutter.plugins.videoplayer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
@@ -12,6 +13,7 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.Format;
 import androidx.media3.common.PlaybackParameters;
 import androidx.media3.common.Player;
 import androidx.media3.common.VideoSize;
@@ -268,6 +270,27 @@ public final class TextureVideoPlayerTest {
       assertEquals(960, parameters.maxVideoWidth);
       assertEquals(540, parameters.maxVideoHeight);
       assertEquals(30, parameters.maxVideoFrameRate);
+      verify(builderMock).setRenderersFactory(any());
+      verify(mockExoPlayer).setVideoFrameMetadataListener(any(FrameRateProbe.class));
+      assertTrue(player.setFrameThinning(true, true));
+      assertTrue(player.frameThinning.isOn());
+      assertTrue(player.frameThinning.isStrong());
+
+      // Turning thinning off clears a thinned-output estimate so the probe can
+      // report the full source rate once the tile is audible.
+      FrameRateProbe probe = player.frameRateProbe;
+      assertTrue(probe != null);
+      Format format = new Format.Builder().setSampleMimeType("video/avc").build();
+      for (int i = 0; i < 16; i++) {
+        probe.onVideoFrameAboutToBeRendered(i * 50_000L, 0, format, null);
+      }
+      assertTrue(probe.fps() > 19 && probe.fps() < 21);
+      assertTrue(player.setFrameThinning(false, false));
+      assertEquals(-1.0, probe.fps(), 0.0);
+      for (int i = 0; i < 16; i++) {
+        probe.onVideoFrameAboutToBeRendered(i * 16_667L, 0, format, null);
+      }
+      assertTrue(probe.fps() > 59 && probe.fps() < 61);
       player.dispose();
     }
   }

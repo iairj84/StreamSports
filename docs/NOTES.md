@@ -1,5 +1,60 @@
 # Design notes
 
+## Multiview frame saver, lighter copies and display refresh matching (2026-12-22)
+
+Ported from VesperTV's Multiview overload handling. Settings > Playback adds
+Multiview frame saver (Auto, Always, Off; default Auto, stored as
+`multiview_frame_saver`). The audible/selected tile is never thinned. Silent
+Grid tiles (`mixWithOthers` marks a grid controller) get a
+`ThinningVideoRenderer` instead of the stock `MediaCodecVideoRenderer`, driven
+by the `FrameThinning` switch on `VideoPlayer.setFrameThinning` through the
+existing `iptv-app/playback-timeline` channel. It only skips non-reference
+H.264/HEVC frames: keyframes, referenced frames, interlaced streams (H.264
+`frame_mbs_only_flag` or HEVC progressive/interlaced SPS flags; an unreadable
+or missing SPS also keeps every frame), 40 fps or lower and other codecs keep
+every frame. Thinning keeps 1 frame in 2, or 1 frame in 3 when three or four
+screens play (`strong`).
+
+Multiview samples `health` every 10 s (`droppedFrames`, `skippedFrames`,
+`queuedFrames`, `videoHeight`, `bufferedMs`, `thinned`, `sourceFps` from the
+16-frame PTS `FrameRateProbe`). Turning thinning off resets the probe, so a
+silent tile measured through thinned output re-measures its full source rate
+once it becomes audible. A tile is starved when a
+10 s sample has at least 100 dropped frames while holding at least 3 s of
+buffer. With three or more tiles playing, two bad samples (or one when a tile
+is the audible one) engage Auto once; Auto and Always ask for one lighter
+copy at a time (one try per channel per session, debounced, paused while a
+copy is opening), and Auto disengages below three tiles. A target is a silent
+live tile above 720p, starved tiles first, then the tile whose thinning count
+grew least. No untried target shows one hint, never repeated.
+
+Lighter copies come from `PlaylistManager.lighterCopyCandidatesFor` (the
+viewer's channel link, station members and the provider's same-playlist backup
+pair) and `MultiviewLighterCopy`: a measured 240-720p stream from
+`MultiviewCopyHeights` (memory map keyed by URL, capped at 512) first, else
+an unmeasured copy only when its whole-word label is strictly lower HD/720p
+or SD. Unlabelled copies are never guessed, occupied channels/URLs are
+excluded, and no stream is probed, so no extra provider connection opens.
+The sample's channel identity is checked before switching. A copy that fails
+to open restores the original channel and says so instead of reporting
+success. Off disables both the frame saver and lighter copies. Auto disengages
+as soon as fewer than three tiles remain, not only at the next health sample.
+
+On Android TV `NativeMultiviewTiles.matchRefresh`/`resetRefresh` carry
+`sourceFps` to `MultiviewTiles`, which snaps to a display mode at the current
+resolution through `DisplayModePolicy` (25/50 to 50 Hz, 29.97/59.94 to
+59.94 Hz, 30/60 to 60 Hz; 24p untouched). The screen polls the audible tile
+after it becomes ready and when audio/fullscreen changes, requests only when
+the target family changes, and resets the TV's own mode on exit or dispose.
+
+Tests: native `ThinningVideoRendererTest`, `FrameRateProbeTest`,
+`DisplayModePolicyTest`, `MultiviewTilesTest`, `PlaybackTimelineBridgeTest`
+and `TextureVideoPlayerTest`; Dart `test/multiview_overload_test.dart`,
+`test/multiview_saver_wiring_test.dart` and the settings tests. Not checked on
+a TV yet: real decoder thinning, automatic copy switches and refresh-mode
+switching depend on the box's decoder and display modes, so a device check is
+still needed.
+
 ## Live TV pause, rewind and skip over one connection (Android MPEG-TS, 2026-12-22)
 
 Limits and design: `docs/superpowers/specs/2026-12-22-live-timeshift-design.md`;
@@ -55,6 +110,21 @@ with a local MPEG-TS stream (single provider connection, pause freeze, forward
 and back skips, Go live, and ring cleanup). The adaptive storage advice is
 covered by native and Dart tests; the onn run used plenty of free storage and
 stayed at the 6 GB ceiling.
+
+The main live player can freeze its picture while audio carries on after the
+writer reopens a dropped provider connection: the provider's resend is
+spliced into the copy, and the box's hardware decoder stopped drawing frames
+at the splice while ExoPlayer's position kept advancing with the audio (onn 4K
+Pro over ADB, 2026-12-30: `VesperTimeshift` reopened at 09:41:57, frame output
+stopped at 09:42:18, and the media session stayed PLAYING until the viewer
+pressed Live). The frozen-video watchdog that Multiview tiles already use is
+now started for the main player when `enableLiveRecovery` is on: no new
+rendered decoder frame across two 2 s samples while the position moved at
+least 3 s stops and re-prepares the player in place, which resumes at the
+copy's read head near live. It only arms after rendered frames have advanced,
+and waits for new frames after a recovery before it can fire again, so a
+still or non-rendering video track (a radio slate) does not restart in a loop.
+VOD and players without live recovery keep the existing behavior.
 
 ## Guide clean-up and refresh safety (2026-12-22)
 
@@ -137,8 +207,7 @@ Phones and tablets keep the opaque window and texture path (`enabled` is
 false). `nextIsTile` returns true only when native has an Activity and content
 view to make the tile; a missing plugin, a refused request or an older plugin
 answer keeps the player on the texture path. Not
-ported: the main player's native surface, the frame saver and the automatic
-lighter-copy switch. Known trade-offs, same as upstream: a transparent
+ported: the main player's native surface. Known trade-offs, same as upstream: a transparent
 Flutter view costs extra GPU on weak boxes, opaque overlays cover a hole, and
 translucent overlays cannot dim the SurfaceView. Needs a TV check; the
 emulator does not exercise the TV hardware path.

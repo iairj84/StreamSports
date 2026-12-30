@@ -1321,4 +1321,9 @@ const Map<String, String> kIt = {
       'Consigliato: Disattivato. Anche una finestra di 10 minuti potrebbe non bastare a circa 13 Mbit/s.',
   'Longer windows are shortened to stay within the limit.':
       'Le finestre più lunghe vengono accorciate per rispettare il limite.',
+  'Always': "Sempre",
+  'Multiview frame saver': "Risparmio fotogrammi in Multivista",
+  'Starts when screens fall behind': "Si attiva quando le schermate vanno in ritardo",
+  'Starts with the first screen': "Si attiva dalla prima schermata",
+  'Full quality, no lighter copies': "Qualità completa, nessuna copia più leggera",
 };

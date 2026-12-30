@@ -1434,6 +1434,34 @@ class PlaylistManager extends ChangeNotifier {
     return targets;
   }
 
+  /// Known lighter-copy candidates for Multiview's automatic switch: the
+  /// viewer's channel link, the other station members, and the provider's own
+  /// backup copy in the same playlist. Only enabled live channels are offered.
+  /// No stream is probed here, so no extra provider connection is opened.
+  List<Channel> lighterCopyCandidatesFor(Channel channel) {
+    final targets = <Channel>[];
+    final seenIds = {channel.id};
+    final seenUrls = {channel.url};
+    void offer(Channel? candidate) {
+      if (candidate == null) return;
+      if (!isPlaylistEnabled(candidate.playlistId)) return;
+      if (!Channel.isLiveId(candidate.rawId)) return;
+      if (candidate.url.isEmpty || candidate.url == channel.url) return;
+      if (seenIds.add(candidate.id) && seenUrls.add(candidate.url)) {
+        targets.add(candidate);
+      }
+    }
+
+    for (final candidate in failoverTargetsFor(channel)) {
+      offer(candidate);
+    }
+    final playlistChannels = mergedChannels(category: 'tv')
+        .where((candidate) => candidate.playlistId == channel.playlistId)
+        .toList();
+    offer(backupCopyInPlaylist(channel, playlistChannels));
+    return targets;
+  }
+
   /// Gives [channel] its own station and records the blocks that stop seeding
   /// from putting it back with the others.
   Future<void> splitStation(Channel channel) async {

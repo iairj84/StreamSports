@@ -5,6 +5,7 @@
 package io.flutter.plugins.videoplayer.texture;
 
 import android.content.Context;
+import android.os.Handler;
 import android.view.Surface;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -16,17 +17,24 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.Renderer;
 import androidx.media3.exoplayer.audio.AudioSink;
 import androidx.media3.exoplayer.audio.DefaultAudioSink;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+import androidx.media3.exoplayer.video.VideoRendererEventListener;
 import io.flutter.plugins.videoplayer.AudioLevelMeter;
 import io.flutter.plugins.videoplayer.BufferBudget;
 import io.flutter.plugins.videoplayer.ExoPlayerEventListener;
+import io.flutter.plugins.videoplayer.FrameRateProbe;
+import io.flutter.plugins.videoplayer.FrameThinning;
 import io.flutter.plugins.videoplayer.MultiviewBudget;
+import io.flutter.plugins.videoplayer.ThinningVideoRenderer;
 import io.flutter.plugins.videoplayer.VideoAsset;
 import io.flutter.plugins.videoplayer.VideoPlayer;
 import io.flutter.plugins.videoplayer.VideoPlayerCallbacks;
 import io.flutter.plugins.videoplayer.VideoPlayerOptions;
 import io.flutter.view.TextureRegistry.SurfaceProducer;
+import java.util.ArrayList;
 
 /**
  * A subclass of {@link VideoPlayer} that adds functionality related to texture view as a way of
@@ -60,6 +68,11 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
       @NonNull SurfaceProducer surfaceProducer,
       @NonNull VideoAsset asset,
       @NonNull VideoPlayerOptions options) {
+    // mixWithOthers marks a Multiview grid tile (VideoPlayerOptions has no grid field yet).
+    // Only grid tiles get the frame saver and the frame-rate probe.
+    final boolean grid = options.mixWithOthers;
+    final FrameThinning thinning = grid ? new FrameThinning() : null;
+    final FrameRateProbe frameRateProbe = grid ? new FrameRateProbe() : null;
     return new TextureVideoPlayer(
         events,
         surfaceProducer,
@@ -130,6 +143,53 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
           final AudioLevelMeter audioMeter = new AudioLevelMeter();
           DefaultRenderersFactory renderersFactory =
               new DefaultRenderersFactory(context) {
+                @Override
+                protected void buildVideoRenderers(
+                    Context rendererContext,
+                    int extensionMode,
+                    MediaCodecSelector selector,
+                    boolean fallback,
+                    @Nullable Handler handler,
+                    @Nullable VideoRendererEventListener listener,
+                    long joiningMs,
+                    ArrayList<Renderer> out) {
+                  if (!grid) {
+                    super.buildVideoRenderers(
+                        rendererContext,
+                        extensionMode,
+                        selector,
+                        fallback,
+                        handler,
+                        listener,
+                        joiningMs,
+                        out);
+                    return;
+                  }
+                  // The stock MediaCodec video renderer becomes the thinning one; extension
+                  // renderers stay as they are.
+                  ArrayList<Renderer> stock = new ArrayList<>();
+                  super.buildVideoRenderers(
+                      rendererContext,
+                      extensionMode,
+                      selector,
+                      fallback,
+                      handler,
+                      listener,
+                      joiningMs,
+                      stock);
+                  ThinningVideoRenderer.replaceStockRenderer(
+                      stock,
+                      out,
+                      rendererContext,
+                      getCodecAdapterFactory(),
+                      selector,
+                      fallback,
+                      handler,
+                      listener,
+                      joiningMs,
+                      thinning);
+                }
+
                 @Nullable
                 @Override
                 protected AudioSink buildAudioSink(
@@ -161,8 +221,13 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
               .setRenderersFactory(renderersFactory);
           ExoPlayer builtPlayer = builder.build();
           AudioLevelMeter.bind(builtPlayer, audioMeter);
+          if (frameRateProbe != null) {
+            builtPlayer.setVideoFrameMetadataListener(frameRateProbe);
+          }
           return builtPlayer;
-        });
+        },
+        thinning,
+        frameRateProbe);
   }
 
   // TODO: Migrate to stable API, see https://github.com/flutter/flutter/issues/147039.
@@ -174,7 +239,27 @@ public final class TextureVideoPlayer extends VideoPlayer implements SurfaceProd
       @NonNull MediaItem mediaItem,
       @NonNull VideoPlayerOptions options,
       @NonNull ExoPlayerProvider exoPlayerProvider) {
+    this(
+        events,
+        surfaceProducer,
+        mediaItem,
+        options,
+        exoPlayerProvider,
+        new FrameThinning(),
+        new FrameRateProbe());
+  }
+
+  private TextureVideoPlayer(
+      @NonNull VideoPlayerCallbacks events,
+      @NonNull SurfaceProducer surfaceProducer,
+      @NonNull MediaItem mediaItem,
+      @NonNull VideoPlayerOptions options,
+      @NonNull ExoPlayerProvider exoPlayerProvider,
+      @Nullable FrameThinning thinning,
+      @Nullable FrameRateProbe frameRateProbe) {
     super(events, mediaItem, options, surfaceProducer, exoPlayerProvider);
+    this.frameThinning = thinning;
+    this.frameRateProbe = frameRateProbe;
 
     surfaceProducer.setCallback(this);
 

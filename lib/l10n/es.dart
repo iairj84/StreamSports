@@ -1317,4 +1317,9 @@ const Map<String, String> kEs = {
       'Recomendado: Desactivado. Ni siquiera una ventana de 10 minutos puede caber a unos 13 Mbit/s.',
   'Longer windows are shortened to stay within the limit.':
       'Las ventanas más largas se acortan para respetar el límite.',
+  'Always': "Siempre",
+  'Multiview frame saver': "Ahorro de fotogramas en Multivista",
+  'Starts when screens fall behind': "Se activa cuando las pantallas se retrasan",
+  'Starts with the first screen': "Se activa desde la primera pantalla",
+  'Full quality, no lighter copies': "Calidad completa, sin copias más ligeras",
 };

@@ -10,10 +10,14 @@ import '../models/channel.dart';
 import '../services/app_preferences.dart';
 import '../services/immersive_system_ui.dart';
 import '../services/device_memory_service.dart';
+import '../services/multiview_overload.dart';
 import '../services/multiview_session.dart';
+import '../services/playback_health.dart';
 import '../services/playback_service.dart';
+import '../services/playback_timeline.dart';
 import '../services/storage_service.dart';
 import '../services/subtitle_tracks.dart';
+import '../utils/refresh_rate.dart';
 import '../widgets/hold_to_activate.dart';
 import '../widgets/multiview_channel_picker.dart';
 import '../widgets/native_tile_hole.dart';
@@ -87,6 +91,312 @@ class _MultiviewScreenState extends State<MultiviewScreen>
     for (var i = 0; i < _audible.length; i++) {
       _audible[i].value = _session.active == i && !_session.muted;
     }
+    _applyFrameSaver();
+    _scheduleRefreshOnActiveChange();
+  }
+
+  /// Multiview decoder health: frame saver, automatic lighter copies, and
+  /// refresh-rate matching. All state is per Multiview screen.
+  final _overload = MultiviewOverloadTracker();
+  final _thinned = <VideoPlayerHdrController, int>{};
+  late String _frameSaverMode;
+  Timer? _healthTimer;
+  Timer? _refreshPoll;
+  int _refreshRevision = 0;
+  int? _lastActiveCell;
+  Object? _lastActivePlayer;
+  double? _refreshRequested;
+  bool _sampling = false;
+  bool _lighterBusy = false;
+
+  /// Applies the frame saver to silent tiles only. The audible/selected tile
+  /// always keeps every frame; 3+ screens thin silent tiles a little harder.
+  void _applyFrameSaver() {
+    final visible = _session.cells.take(_count).toList();
+    final playing = visible.where((cell) => cell.controller != null).length;
+    _overload.notePlayingCount(playing);
+    final thinSilent = _frameSaverMode == 'always' ||
+        (_frameSaverMode == 'auto' && _overload.saverEngaged);
+    final activeControllers = {
+      for (final cell in visible)
+        if (cell.controller != null) cell.controller!,
+    };
+    _thinned.removeWhere(
+        (controller, _) => !activeControllers.contains(controller));
+    for (var i = 0; i < visible.length; i++) {
+      final controller = visible[i].controller;
+      if (controller == null) continue;
+      final want = !thinSilent || i == _session.active
+          ? 0
+          : (playing >= 3 ? 2 : 1);
+      if (_thinned[controller] == want) continue;
+      _thinned[controller] = want;
+      unawaited(_sendFrameThinning(controller, want));
+    }
+  }
+
+  Future<void> _sendFrameThinning(
+      VideoPlayerHdrController controller, int want) async {
+    final playerId = SubtitleTracks.playerIdOf(controller);
+    if (playerId < 0) return;
+    try {
+      await PlaybackTimelineBridge.channel.invokeMethod<bool>(
+          'setFrameThinning', {
+        'playerId': playerId,
+        'on': want > 0,
+        'strong': want == 2,
+      }).timeout(const Duration(seconds: 1));
+    } catch (_) {
+      // Another platform or a released player keeps its current rate.
+    }
+  }
+
+  /// Samples DecoderCounters every 10 s. A tile is starved when it drops about
+  /// 10 frames/s while holding 3+ s of buffer (decoder latency, not provider).
+  Future<void> _sampleHealth() async {
+    if (_sampling || _leaving || !_ready || !mounted) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null &&
+        lifecycle != AppLifecycleState.resumed &&
+        lifecycle != AppLifecycleState.inactive) {
+      return;
+    }
+    _sampling = true;
+    try {
+      final samples = <MultiviewCellSample>[];
+      final heights = <int, int>{};
+      final sampledChannels = <int, String>{};
+      final fpsByCell = <int, double>{};
+      for (var i = 0; i < _count; i++) {
+        final cell = _session.cells[i];
+        final controller = cell.controller;
+        final channel = cell.channel;
+        if (controller == null ||
+            channel == null ||
+            !controller.value.isInitialized) {
+          continue;
+        }
+        final data = await PlaybackHealthBridge.read(controller);
+        if (!mounted || _leaving) return;
+        if (!identical(_session.cells[i].controller, controller) ||
+            _session.cells[i].channel?.id != channel.id) {
+          continue;
+        }
+        if (data == null) continue;
+        final height = (data['videoHeight'] as num?)?.toInt() ?? 0;
+        final fps = (data['sourceFps'] as num?)?.toDouble() ?? 0;
+        final dropped = (data['droppedFrames'] as num?)?.toInt() ?? 0;
+        final buffered = (data['bufferedMs'] as num?)?.toInt() ?? 0;
+        final thinned = (data['thinned'] as num?)?.toInt() ?? 0;
+        if (height > 0) {
+          heights[i] = height;
+          sampledChannels[i] = channel.id;
+          MultiviewCopyHeights.record(channel, height);
+        }
+        if (fps > 0) fpsByCell[i] = fps;
+        samples.add(MultiviewCellSample(
+          index: i,
+          player: controller,
+          channelId: channel.id,
+          live: Channel.isLiveId(channel.rawId),
+          height: height,
+          dropped: dropped,
+          bufferedMs: buffered,
+          thinned: thinned,
+        ));
+      }
+      if (!mounted || _leaving) return;
+      final active = _session.active;
+      final verdict = _overload.observe(
+        samples: samples,
+        activeIndex: active,
+        mode: _frameSaverMode,
+        lighterBusy: _lighterBusy,
+      );
+      _applyFrameSaver();
+      switch (verdict.action) {
+        case MultiviewOverloadAction.engageSaver:
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            duration: Duration(seconds: 6),
+            content: Text(
+                'Frame saver on: silent screens skip every other frame so this box can keep up.'),
+          ));
+        case MultiviewOverloadAction.tryLighterCopy:
+          final target = verdict.target;
+          if (target != null) {
+            unawaited(_tryLighterCopy(
+                target, heights[target] ?? 0, sampledChannels[target]));
+          }
+        case MultiviewOverloadAction.showHint:
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+            duration: Duration(seconds: 10),
+            content: Text(
+                'This box can\'t decode this many full-HD screens at once. Close a screen, or pick an HD or SD version of a channel.'),
+          ));
+        case MultiviewOverloadAction.none:
+          break;
+      }
+      final activeFps = fpsByCell[active];
+      if (activeFps != null && activeFps > 0) {
+        await _maybeMatchRefreshForActive(activeFps);
+      }
+    } finally {
+      _sampling = false;
+    }
+  }
+
+  /// Moves one silent live tile above 720p to a known lighter copy. It never
+  /// probes a stream, so it never opens an extra provider connection.
+  Future<void> _tryLighterCopy(
+      int index, int currentHeight, String? sampledChannelId) async {
+    if (_lighterBusy || _leaving || !mounted) return;
+    if (index == _session.active || index < 0 || index >= _count) return;
+    final cell = _session.cells[index];
+    final channel = cell.channel;
+    if (channel == null ||
+        channel.id != sampledChannelId ||
+        !Channel.isLiveId(channel.rawId) ||
+        currentHeight <= 720) {
+      return;
+    }
+    final manager = context.read<PlaylistManager>();
+    final candidates = manager.lighterCopyCandidatesFor(channel);
+    final occupiedIds = <String>{};
+    final occupiedUrls = <String>{};
+    for (var i = 0; i < _count; i++) {
+      if (i == index) continue;
+      final other = _session.cells[i];
+      final otherChannel = other.channel;
+      if (otherChannel == null) continue;
+      if (other.loading ||
+          other.controller != null ||
+          i == _session.active) {
+        occupiedIds.add(otherChannel.id);
+        occupiedUrls.add(otherChannel.url);
+      }
+    }
+    final pick = MultiviewLighterCopy.pick(
+      channel: channel,
+      currentHeight: currentHeight,
+      candidates: candidates,
+      occupiedIds: occupiedIds,
+      occupiedUrls: occupiedUrls,
+      triedIds: _overload.lighterTried,
+    );
+    if (pick == null) {
+      debugPrint('Multiview: no lighter copy for ${channel.name}');
+      return;
+    }
+    _lighterBusy = true;
+    _overload.markTried(pick.id);
+    try {
+      debugPrint(
+          'Multiview: screen ${index + 1} ${channel.name} -> lighter copy ${pick.name}');
+      await _assign(index, pick);
+      if (!mounted || _leaving) return;
+      var after = _session.cells[index];
+      final opened = after.channel?.id == pick.id &&
+          after.controller != null &&
+          after.error == null;
+      if (opened) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          duration: const Duration(seconds: 6),
+          content: Text(
+              'Screen ${index + 1} now plays a lighter copy: ${pick.name}'),
+        ));
+        return;
+      }
+      // The lighter copy did not open: put the original working channel back
+      // and report the failure instead of claiming success.
+      debugPrint(
+          'Multiview: lighter copy ${pick.name} failed; restoring ${channel.name}');
+      await _assign(index, channel);
+      if (!mounted || _leaving) return;
+      after = _session.cells[index];
+      final restored = after.channel?.id == channel.id &&
+          after.controller != null &&
+          after.error == null;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        duration: const Duration(seconds: 6),
+        content: Text(restored
+            ? 'Screen ${index + 1} could not open a lighter copy; still on ${channel.name}.'
+            : 'Screen ${index + 1} could not open a lighter copy or restore ${channel.name}.'),
+      ));
+    } finally {
+      _lighterBusy = false;
+    }
+  }
+
+  /// Refresh-rate matching follows the audible tile (fullscreen selects its
+  /// own sound). It never changes resolution and only switches 50/60 Hz families.
+  void _scheduleRefreshOnActiveChange() {
+    if (!_tv) return;
+    final index = _session.active;
+    final controller = index >= 0 && index < _session.cells.length
+        ? _session.cells[index].controller
+        : null;
+    if (index == _lastActiveCell && identical(controller, _lastActivePlayer)) {
+      return;
+    }
+    _lastActiveCell = index;
+    _lastActivePlayer = controller;
+    _refreshPoll?.cancel();
+    _refreshPoll = null;
+    final revision = ++_refreshRevision;
+    if (controller == null) {
+      unawaited(_resetDisplayRefresh());
+      return;
+    }
+    if (!_ready || _leaving) return;
+    _refreshPoll =
+        Timer(const Duration(seconds: 2), () => _pollRefresh(revision, 0));
+  }
+
+  Future<void> _pollRefresh(int revision, int attempt) async {
+    if (!mounted || _leaving || !_tv || revision != _refreshRevision) return;
+    final index = _session.active;
+    if (index < 0 || index >= _count) return;
+    final cell = _session.cells[index];
+    final controller = cell.controller;
+    if (controller == null ||
+        cell.channel == null ||
+        !controller.value.isInitialized) {
+      if (attempt < 5) {
+        _refreshPoll = Timer(const Duration(seconds: 2),
+            () => _pollRefresh(revision, attempt + 1));
+      }
+      return;
+    }
+    final data = await PlaybackHealthBridge.read(controller);
+    if (!mounted || _leaving || revision != _refreshRevision) return;
+    if (!identical(_session.cells[index].controller, controller)) return;
+    final fps = (data?['sourceFps'] as num?)?.toDouble() ?? 0;
+    if (fps > 0) {
+      await _maybeMatchRefreshForActive(fps);
+      return;
+    }
+    if (attempt < 5) {
+      _refreshPoll = Timer(const Duration(seconds: 2),
+          () => _pollRefresh(revision, attempt + 1));
+    }
+  }
+
+  Future<void> _maybeMatchRefreshForActive(double fps) async {
+    if (!mounted || _leaving || !_tv) return;
+    final target = multiviewRefreshTarget(fps);
+    if (target == null) {
+      if (_refreshRequested != null) await _resetDisplayRefresh();
+      return;
+    }
+    if (_refreshRequested == target) return;
+    _refreshRequested = target;
+    await NativeMultiviewTiles.matchRefresh(target);
+  }
+
+  Future<void> _resetDisplayRefresh() async {
+    if (_refreshRequested == null) return;
+    _refreshRequested = null;
+    await NativeMultiviewTiles.resetRefresh();
   }
 
   _MultiviewLayout _layout = _MultiviewLayout.automatic;
@@ -156,6 +466,7 @@ class _MultiviewScreenState extends State<MultiviewScreen>
         (layout) => layout.name == storage.getMultiviewLayout(),
         orElse: () => _MultiviewLayout.automatic);
     _fillVideo = storage.getMultiviewFill();
+    _frameSaverMode = storage.getMultiviewFrameSaver();
     _session = widget.session ??
         MultiviewSession(
             httpHeadersForChannel:
@@ -194,6 +505,10 @@ class _MultiviewScreenState extends State<MultiviewScreen>
         unawaited(_assign(1, widget.additionalChannel!));
       }
     }
+    _healthTimer?.cancel();
+    _healthTimer = Timer.periodic(
+        const Duration(seconds: 10), (_) => _sampleHealth());
+    _scheduleRefreshOnActiveChange();
     final memory = await DeviceMemoryService.getMemoryInfo();
     if (mounted) {
       setState(() => _smallDevice =
@@ -208,12 +523,17 @@ class _MultiviewScreenState extends State<MultiviewScreen>
       unawaited(_session.suspend(true));
     } else if (state == AppLifecycleState.resumed) {
       unawaited(_session.suspend(false));
+      _scheduleRefreshOnActiveChange();
     }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _healthTimer?.cancel();
+    _refreshPoll?.cancel();
+    _refreshRevision++;
+    unawaited(_resetDisplayRefresh());
     _releaseSystemUi?.call();
     _session.removeListener(_syncAudioIndicators);
     _session.dispose();
@@ -249,6 +569,11 @@ class _MultiviewScreenState extends State<MultiviewScreen>
     }
     if (_leaving) return;
     setState(() => _leaving = true);
+    _healthTimer?.cancel();
+    _refreshPoll?.cancel();
+    _refreshPoll = null;
+    _refreshRevision++;
+    unawaited(_resetDisplayRefresh());
     await _session.close();
     await WidgetsBinding.instance.endOfFrame;
     if (mounted) Navigator.of(context).pop();
@@ -525,6 +850,7 @@ class _MultiviewScreenState extends State<MultiviewScreen>
       _layout = selected;
       _focused.value = _focused.value.clamp(0, count - 1);
     });
+    _applyFrameSaver();
     unawaited(context.read<StorageService>().setMultiviewLayout(selected.name));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _nodes[_focused.value].requestFocus();

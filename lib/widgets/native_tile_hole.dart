@@ -37,6 +37,31 @@ class NativeMultiviewTiles {
     return claimed ?? false;
   }
 
+  /// Asks the TV window for a refresh rate matching [fps] at the current
+  /// resolution. True when a supported mode was selected; false leaves it.
+  static Future<bool> matchRefresh(double fps) async {
+    try {
+      return await _channel
+              .invokeMethod<bool>('matchRefresh', {'fps': fps}) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Hands the display mode back to the TV's own choice.
+  static Future<void> resetRefresh() async {
+    try {
+      await _channel.invokeMethod<void>('resetRefresh');
+    } on MissingPluginException {
+      // Desktop and test builds have no native tile channel.
+    } on PlatformException {
+      // A detached Activity cannot restore a window mode.
+    }
+  }
+
   static final List<_NativeTileHoleState> _holes = [];
   static bool _hooked = false;
   static String? _sent;
