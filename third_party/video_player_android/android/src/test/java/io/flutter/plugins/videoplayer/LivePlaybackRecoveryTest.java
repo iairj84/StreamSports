@@ -39,6 +39,13 @@ public class LivePlaybackRecoveryTest {
   }
   @After public void tearDown() { listener.dispose(); }
   private void waitSeconds(int n) { Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(n)); }
+  private androidx.media3.exoplayer.DecoderCounters decoderCounters(int rendered) {
+    androidx.media3.exoplayer.DecoderCounters counters =
+        new androidx.media3.exoplayer.DecoderCounters();
+    counters.renderedOutputBufferCount = rendered;
+    when(player.getVideoDecoderCounters()).thenReturn(counters);
+    return counters;
+  }
   private void networkError() { listener.onPlayerError(new PlaybackException("Network interruption", null, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED)); }
   @Test public void liveEofClosesBeforeDelayedPrepareAndNeverCompletes() {
     listener.onPlaybackStateChanged(Player.STATE_ENDED);
@@ -58,6 +65,105 @@ public class LivePlaybackRecoveryTest {
   }
   @Test public void frozenClockEventuallyRetriesEvenWhenReportedPlaying() {
     when(player.isPlaying()).thenReturn(true); position.addAndGet(2000); waitSeconds(2); waitSeconds(10); verify(player).stop(); verify(player, never()).prepare(); waitSeconds(2); verify(player).prepare();
+  }
+  @Test public void frozenPictureRecoversWhenClockKeepsMoving() {
+    androidx.media3.exoplayer.DecoderCounters counters = decoderCounters(42);
+    when(player.isPlaying()).thenReturn(true);
+    waitSeconds(2); // first sample: 42 frames at position 1000 ms
+    counters.renderedOutputBufferCount = 100; // the picture is moving
+    position.set(3000);
+    waitSeconds(2);
+    position.set(5000);
+    waitSeconds(2);
+    position.set(7000);
+    waitSeconds(2); // frames stay at 100 while position moved: picture is frozen
+    verify(player).stop();
+    verify(player).seekToDefaultPosition();
+    verify(player).prepare();
+    verify(events, never()).onError(anyString(), anyString(), any());
+  }
+  @Test public void movingPictureDoesNotTriggerFrozenVideoRecovery() {
+    androidx.media3.exoplayer.DecoderCounters counters = decoderCounters(42);
+    when(player.isPlaying()).thenReturn(true);
+    waitSeconds(2);
+    counters.renderedOutputBufferCount = 100;
+    position.set(3000);
+    waitSeconds(2);
+    counters.renderedOutputBufferCount = 200;
+    position.set(5000);
+    waitSeconds(2);
+    counters.renderedOutputBufferCount = 300;
+    position.set(7000);
+    waitSeconds(2);
+    verify(player, never()).stop();
+    verify(player, never()).prepare();
+  }
+  @Test public void stillPictureDoesNotTriggerFrozenVideoRecovery() {
+    decoderCounters(1);
+    when(player.isPlaying()).thenReturn(true);
+    for (int i = 0; i < 6; i++) {
+      position.addAndGet(2000);
+      waitSeconds(2);
+    }
+    verify(player, never()).stop();
+    verify(player, never()).prepare();
+  }
+  @Test public void pictureFreezeRecoversAgainAfterFramesResume() {
+    androidx.media3.exoplayer.DecoderCounters counters = decoderCounters(42);
+    when(player.isPlaying()).thenReturn(true);
+    waitSeconds(2);
+    counters.renderedOutputBufferCount = 100;
+    position.set(3000);
+    waitSeconds(2);
+    position.set(5000);
+    waitSeconds(2);
+    position.set(7000);
+    waitSeconds(2);
+    verify(player).stop();
+    // The re-prepared decoder draws frames again, then the picture freezes a second time.
+    counters.renderedOutputBufferCount = 10;
+    position.set(9000);
+    waitSeconds(2);
+    counters.renderedOutputBufferCount = 110;
+    position.set(11000);
+    waitSeconds(2);
+    position.set(13000);
+    waitSeconds(2);
+    position.set(15000);
+    waitSeconds(2);
+    verify(player, times(2)).stop();
+    verify(player, times(2)).prepare();
+  }
+  @Test public void frozenPictureDoesNotRecoverWithoutLiveRecovery() {
+    listener.dispose();
+    androidx.media3.exoplayer.DecoderCounters counters = decoderCounters(42);
+    when(player.isPlaying()).thenReturn(true);
+    listener = new PlatformViewExoPlayerEventListener(player, events);
+    waitSeconds(2);
+    counters.renderedOutputBufferCount = 100;
+    position.set(3000);
+    waitSeconds(2);
+    position.set(5000);
+    waitSeconds(2);
+    position.set(7000);
+    waitSeconds(2);
+    verify(player, never()).stop();
+    verify(player, never()).prepare();
+  }
+  @Test public void disposeCancelsFrozenPictureWatchdogStartedByLiveRecovery() {
+    androidx.media3.exoplayer.DecoderCounters counters = decoderCounters(42);
+    when(player.isPlaying()).thenReturn(true);
+    waitSeconds(2);
+    counters.renderedOutputBufferCount = 100;
+    position.set(3000);
+    waitSeconds(2);
+    listener.dispose();
+    position.set(5000);
+    waitSeconds(2);
+    position.set(7000);
+    waitSeconds(2);
+    verify(player, never()).stop();
+    verify(player, never()).prepare();
   }
   @Test public void pauseAndAudioFocusSuppressionAreRespected() {
     intent.set(false); waitSeconds(60); intent.set(true);

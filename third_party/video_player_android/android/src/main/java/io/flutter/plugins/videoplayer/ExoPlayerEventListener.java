@@ -64,6 +64,7 @@ public abstract class ExoPlayerEventListener implements Player.Listener {
 
   public void enableLiveRecovery() {
     if (liveRecovery == null) liveRecovery = new LivePlaybackRecovery(exoPlayer, events);
+    startFrozenVideoWatchdog();
   }
 
   public void playRequested() { if (liveRecovery != null) liveRecovery.playRequested(); }
@@ -99,7 +100,10 @@ public abstract class ExoPlayerEventListener implements Player.Listener {
    * keeps moving) should be reconnected in place. Seen on a Fire Stick's hardware decoder in
    * Multiview: the picture froze, audio played on, and ~2 min later the undecoded video filled the
    * load budget, audio starved and the player flipped BUFFERING/READY forever. media3's own
-   * stuck-player check never fires for this because the (audio) clock is still advancing.
+   * stuck-player check never fires for this because the (audio) clock is still advancing. Also
+   * enabled for the main live player by enableLiveRecovery: a provider reconnect and resend splice
+   * can stop the hardware decoder the same way while the rolling live copy keeps audio playing
+   * (onn 4K Pro, 2026-12-30).
    */
   protected boolean recoverFrozenVideo() {
     return false;
@@ -180,15 +184,24 @@ public abstract class ExoPlayerEventListener implements Player.Listener {
           exoPlayer.prepare();
         };
     if (recoverFrozenVideo()) {
-      mainHandler.postDelayed(frozenVideoCheck, FROZEN_CHECK_INTERVAL_MS);
+      startFrozenVideoWatchdog();
     }
   }
 
   // Frozen-video watchdog (see recoverFrozenVideo): rendered video frames and position, sampled
   // every 2 s; frozen = no new frame across two samples (~4 s) while the position moved >= 3 s.
   private static final long FROZEN_CHECK_INTERVAL_MS = 2000;
+  private boolean frozenVideoWatchdogStarted;
+  private boolean videoMovedSinceRecovery;
   private long[] olderSample;
   private long[] lastSample;
+
+  /** Starts the watchdog once: on construction for tiles, on live opt-in for the main player. */
+  private void startFrozenVideoWatchdog() {
+    if (frozenVideoWatchdogStarted) return;
+    frozenVideoWatchdogStarted = true;
+    mainHandler.postDelayed(frozenVideoCheck, FROZEN_CHECK_INTERVAL_MS);
+  }
   private final Runnable frozenVideoCheck =
       new Runnable() {
         @Override
@@ -200,7 +213,14 @@ public abstract class ExoPlayerEventListener implements Player.Listener {
             frames = counters.renderedOutputBufferCount;
           }
           long[] now = {frames, exoPlayer.getCurrentPosition()};
+          if (lastSample != null && frames >= 0 && lastSample[0] >= 0
+              && frames - lastSample[0] >= 2) {
+            // New frames are being drawn: the picture is moving (not a still/radio slate), and
+            // a later freeze may be recovered again.
+            videoMovedSinceRecovery = true;
+          }
           if (olderSample != null
+              && videoMovedSinceRecovery
               && exoPlayer.isPlaying()
               && frames >= 0
               && now[0] == olderSample[0]
@@ -208,6 +228,9 @@ public abstract class ExoPlayerEventListener implements Player.Listener {
               && allowRetry()) {
             // stop() closes the connection first, so the retry delay keeps the provider's
             // connection count honest (see TextureExoPlayerEventListener.errorRetryDelayMs).
+            // Wait for new frames before another freeze can fire, so a still or non-rendering
+            // video track cannot restart forever.
+            videoMovedSinceRecovery = false;
             exoPlayer.stop();
             scheduleRecovery();
             olderSample = null;
